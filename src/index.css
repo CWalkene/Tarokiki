@@ -1,7 +1,7 @@
 @import "tailwindcss";
 
 @theme {
-  --font-display: "Playfair Display", "Cormorant Garamond", "Iowan Old Style", "Palatino Linotype", Georgia, "Songti SC", "Noto Serif SC", serif;
+  --font-display: "Playfair Display", "Noto Serif SC", "Cormorant Garamond", "Iowan Old Style", "Palatino Linotype", Georgia, "Songti SC", serif;
   --font-script: "Caveat", "Playfair Display", Georgia, serif;
   --font-body: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Segoe UI", system-ui, sans-serif;
 }
@@ -101,7 +101,7 @@ h6 {
 }
 
 .font-editorial-cn {
-  font-family: "Source Han Serif SC", "Noto Serif SC", "STZhongsong", "Songti SC", "STSong", "Kaiti SC", "KaiTi", Georgia, serif;
+  font-family: "Noto Serif SC", "Source Han Serif SC", "STZhongsong", "Songti SC", "STSong", "Kaiti SC", "KaiTi", Georgia, serif;
 }
 
 .font-handwriting-cn {
