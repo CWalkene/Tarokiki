@@ -1,6 +1,6 @@
 """
-将 musics-/ 下的全部真实音频批量转码为适配 GitHub Pages 的 112kbps 立体声 .mp3 到 public/audio/，
-自动生成对应的暖奶油梦境风 .webp 封面，并按实际时长写入 public/playlist.json。
+将 music/ 下的全部真实音频同步到 public/audio/，为缺失封面的曲目生成暖奶油梦境风 .webp 占位封面，
+并在保留已有官方封面与署名元数据的前提下按实际时长更新 public/playlist.json。
 """
 
 import json
@@ -13,7 +13,7 @@ from pathlib import Path
 from urllib.parse import quote
 
 ROOT = Path(__file__).resolve().parent.parent
-SRC_DIR = ROOT / "musics-"
+SRC_DIR = ROOT / "music"
 AUDIO_DIR = ROOT / "public" / "audio"
 COVERS_DIR = ROOT / "public" / "images" / "covers"
 PLAYLIST_JSON = ROOT / "public" / "playlist.json"
@@ -572,10 +572,16 @@ def main() -> None:
     AUDIO_DIR.mkdir(parents=True, exist_ok=True)
     COVERS_DIR.mkdir(parents=True, exist_ok=True)
 
+    existing_by_id: dict[str, dict] = {}
+    if PLAYLIST_JSON.exists():
+        try:
+            for prev in json.loads(PLAYLIST_JSON.read_text(encoding="utf-8")):
+                if isinstance(prev, dict) and prev.get("id"):
+                    existing_by_id[prev["id"]] = prev
+        except Exception:
+            existing_by_id = {}
+
     for f in AUDIO_DIR.iterdir():
-        if f.is_file():
-            f.unlink()
-    for f in COVERS_DIR.iterdir():
         if f.is_file():
             f.unlink()
 
@@ -593,7 +599,19 @@ def main() -> None:
         shutil.copy2(src_file, out_mp3)
 
         dur = probe_duration(out_mp3)
-        render_cover_webp(out_webp, 500 + idx, item["motif"])
+
+        prev = existing_by_id.get(item["id"], {})
+        prev_cover = prev.get("cover")
+        if isinstance(prev_cover, str) and (ROOT / "public" / prev_cover).exists():
+            cover_rel = prev_cover
+        else:
+            if not out_webp.exists():
+                render_cover_webp(out_webp, 500 + idx, item["motif"])
+            cover_rel = f"images/covers/{item['id']}.webp"
+
+        merged_links = dict(item["links"])
+        if isinstance(prev.get("links"), dict):
+            merged_links.update(prev["links"])
 
         size_bytes = out_mp3.stat().st_size
         total_audio_bytes += size_bytes
@@ -604,7 +622,7 @@ def main() -> None:
             "title": item["title"],
             "subtitle": item["subtitle"],
             "artist": item["artist"],
-            "album": item["album"],
+            "album": prev.get("album") or item["album"],
             "contextLine": item["contextLine"],
             "roleTag": item["roleTag"],
             "category": item["category"],
@@ -613,22 +631,24 @@ def main() -> None:
             "duration": dur,
             "description": item["description"],
             "featured": bool(item.get("featured", False)),
-            "cover": f"images/covers/{item['id']}.webp",
+            "cover": cover_rel,
             "audio": f"audio/{item['id']}.mp3",
-            "links": item["links"],
+            "links": merged_links,
         }
         if item.get("collaborators"):
             entry["collaborators"] = item["collaborators"]
+        if prev.get("credits"):
+            entry["credits"] = prev["credits"]
 
         playlist.append(entry)
         print(f"  [{entry['orderLabel']}] {entry['title']} -> {size_bytes/1024/1024:.2f}MB ({dur}s)")
 
-    # 校验 musics-/ 中所有音频均已收录
+    # 校验 music/ 中所有音频均已收录
     catalog_srcs = {item["src"] for item in TRACK_CATALOG}
     actual_srcs = {f.name for f in SRC_DIR.iterdir() if f.is_file() and f.suffix.lower() in {".mp3", ".flac", ".wav", ".m4a", ".ogg"}}
     missing = actual_srcs - catalog_srcs
     if missing:
-        print(f"WARNING: Unmapped files in musics-/: {missing}")
+        print(f"WARNING: Unmapped files in music/: {missing}")
 
     PLAYLIST_JSON.write_text(json.dumps(playlist, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     print(f"Synced {len(playlist)} tracks to {PLAYLIST_JSON}. Total audio: {total_audio_bytes/1024/1024:.2f} MB")

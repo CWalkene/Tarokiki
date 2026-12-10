@@ -245,6 +245,7 @@ def main() -> None:
         out_webp = COVERS_DIR / f"{tid}.webp"
         if img_url and download_and_convert_webp(img_url, out_webp):
             found_count += 1
+            track["cover"] = f"images/covers/{tid}.webp"
             # 若搜索到了精确的网易云直链且当前还是搜索链接，顺手升级为直链
             if found_netease_id and "/search/" in track.get("links", {}).get("netease", ""):
                 track["links"]["netease"] = f"https://music.163.com/#/song?id={found_netease_id}"
