@@ -73,8 +73,10 @@ export const RadioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const fadeRafRef = useRef<number | null>(null);
+  const fadeResolveRef = useRef<(() => void) | null>(null);
   const skipTimerRef = useRef<number | null>(null);
   const noticeTimerRef = useRef<number | null>(null);
+  const handleTrackFailureRef = useRef<(failedTrack: Track) => void>(() => {});
   const tracksRef = useRef<Track[]>([]);
   const currentIndexRef = useRef<number>(-1);
   const playModeRef = useRef<PlayMode>('shuffle');
@@ -130,6 +132,11 @@ export const RadioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       window.cancelAnimationFrame(fadeRafRef.current);
       fadeRafRef.current = null;
     }
+    if (fadeResolveRef.current) {
+      const resolve = fadeResolveRef.current;
+      fadeResolveRef.current = null;
+      resolve();
+    }
   }, []);
 
   const clearSkipTimer = useCallback(() => {
@@ -153,6 +160,7 @@ export const RadioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       }
 
       return new Promise((resolve) => {
+        fadeResolveRef.current = resolve;
         const start = performance.now();
         audio.volume = safeFrom;
 
@@ -168,6 +176,7 @@ export const RadioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
             fadeRafRef.current = window.requestAnimationFrame(step);
           } else {
             fadeRafRef.current = null;
+            fadeResolveRef.current = null;
             resolve();
           }
         };
@@ -271,6 +280,18 @@ export const RadioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         if (switchTokenRef.current !== token) return;
         const name = err instanceof DOMException ? err.name : '';
         if (name === 'AbortError') return;
+
+        // 媒体加载或解码失败时保留播放意图，交由 handleTrackFailure 统一提示并自动跳下一首
+        if (name === 'NotSupportedError' || audio.error) {
+          const failedTrackId = audio.getAttribute('data-track-id');
+          const failedTrack =
+            (failedTrackId ? tracksRef.current.find((t) => t.id === failedTrackId) : undefined) ??
+            tracksRef.current[currentIndexRef.current];
+          if (failedTrack && (!targetTrackIdRef.current || failedTrack.id === targetTrackIdRef.current)) {
+            handleTrackFailureRef.current(failedTrack);
+          }
+          return;
+        }
 
         shouldBePlayingRef.current = false;
         userPausedRef.current = true;
@@ -377,6 +398,7 @@ export const RadioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     },
     [clearSkipTimer, flashNotice, loadAndPlayIndex, pickNextIndex],
   );
+  handleTrackFailureRef.current = handleTrackFailure;
 
   // 初始化顶层唯一原生 Audio 实例与事件监听
   useEffect(() => {
@@ -536,9 +558,10 @@ export const RadioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         const currentTrack = tracksRef.current[currentIndexRef.current];
         if (currentTrack) {
           flashNotice('网络已恢复，正在续播…', 2000);
+          audio.setAttribute('data-track-id', currentTrack.id);
+          pendingSeekRef.current = resumePos > 0 ? resumePos : null;
           audio.src = resolveAsset(currentTrack.audio);
           audio.load();
-          audio.currentTime = resumePos;
           const token = ++switchTokenRef.current;
           void attemptPlayWithFadeIn(token);
         }
@@ -834,7 +857,12 @@ export const RadioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         if (clamped > 0 && audio.muted) {
           audio.muted = false;
         }
-        if (volumeWritableRef.current && !audio.paused) {
+        if (
+          volumeWritableRef.current &&
+          !audio.paused &&
+          shouldBePlayingRef.current &&
+          !userPausedRef.current
+        ) {
           cancelFade();
           audio.volume = clamped * duckFactorRef.current;
         }
@@ -859,7 +887,12 @@ export const RadioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     const audio = audioRef.current;
     if (audio) {
       audio.muted = nextMuted;
-      if (volumeWritableRef.current && !audio.paused) {
+      if (
+        volumeWritableRef.current &&
+        !audio.paused &&
+        shouldBePlayingRef.current &&
+        !userPausedRef.current
+      ) {
         cancelFade();
         audio.volume = nextMuted ? 0 : nextVol * duckFactorRef.current;
       }
@@ -875,7 +908,15 @@ export const RadioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
       if (!volumeWritableRef.current) return;
       const audio = audioRef.current;
-      if (!audio || audio.paused || isMutedRef.current) return;
+      if (
+        !audio ||
+        audio.paused ||
+        isMutedRef.current ||
+        !shouldBePlayingRef.current ||
+        userPausedRef.current
+      ) {
+        return;
+      }
       const target = volumeRef.current * duckFactorRef.current;
       void fadeVolume(audio.volume, target, active ? 80 : 320);
     },

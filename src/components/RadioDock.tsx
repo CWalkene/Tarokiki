@@ -80,6 +80,7 @@ const RadioProgressBar: React.FC<{
   const hasChangedRef = useRef(false);
   const settleTimerRef = useRef<number | null>(null);
   const cleanupWindowListenersRef = useRef<(() => void) | null>(null);
+  const finishScrubRef = useRef<((commit: boolean) => void) | null>(null);
 
   const clearSettleTimer = useCallback(() => {
     if (settleTimerRef.current !== null) {
@@ -115,9 +116,17 @@ const RadioProgressBar: React.FC<{
   const progressPercent =
     effectiveDuration > 0 ? Math.min(100, Math.max(0, (clampedTime / effectiveDuration) * 100)) : 0;
 
-  const handlePointerDown = () => {
+  const handlePointerDown = (e: React.PointerEvent<HTMLInputElement>) => {
     clearSettleTimer();
     clearWindowListeners();
+
+    const inputEl = e.currentTarget;
+    const pointerId = e.pointerId;
+    try {
+      inputEl.setPointerCapture(pointerId);
+    } catch {
+      // 忽略不支持指针捕获的输入设备
+    }
 
     const startVal = settledTime ?? currentTime;
     isScrubbingRef.current = true;
@@ -128,6 +137,14 @@ const RadioProgressBar: React.FC<{
 
     const finishScrub = (commit: boolean) => {
       clearWindowListeners();
+      finishScrubRef.current = null;
+      if (inputEl.hasPointerCapture?.(pointerId)) {
+        try {
+          inputEl.releasePointerCapture(pointerId);
+        } catch {
+          // 忽略已释放的指针捕获
+        }
+      }
       if (!isScrubbingRef.current) return;
       isScrubbingRef.current = false;
       setIsScrubbing(false);
@@ -145,14 +162,17 @@ const RadioProgressBar: React.FC<{
       hasChangedRef.current = false;
     };
 
+    finishScrubRef.current = finishScrub;
     const onUp = () => finishScrub(true);
     const onCancel = () => finishScrub(false);
 
     window.addEventListener('pointerup', onUp, { once: true });
     window.addEventListener('pointercancel', onCancel, { once: true });
+    window.addEventListener('blur', onUp, { once: true });
     cleanupWindowListenersRef.current = () => {
       window.removeEventListener('pointerup', onUp);
       window.removeEventListener('pointercancel', onCancel);
+      window.removeEventListener('blur', onUp);
     };
   };
 
@@ -178,6 +198,7 @@ const RadioProgressBar: React.FC<{
           data-scrubbing={isScrubbing ? 'true' : 'false'}
           aria-label="播放进度"
           onPointerDown={handlePointerDown}
+          onLostPointerCapture={() => finishScrubRef.current?.(true)}
           onChange={(e) => {
             const val = Number(e.target.value);
             scrubTimeRef.current = val;
