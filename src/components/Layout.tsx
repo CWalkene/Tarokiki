@@ -492,7 +492,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
                   <StarSparkle size={18} className="text-[var(--color-rose)]" />
                   <p className="font-display text-dream text-2xl font-semibold">Tarokiki</p>
                 </div>
-                <p className="font-handwriting-cn mt-4 text-[clamp(1.35rem,5.4vw,2rem)] leading-relaxed tracking-[0.02em] text-[var(--color-ink)] sm:whitespace-nowrap md:text-[1.95rem] lg:text-[2.6rem]">
+                <p className="font-handwriting-cn mt-4 whitespace-nowrap text-[clamp(0.92rem,4.35vw,1.95rem)] leading-relaxed tracking-[0.02em] text-[var(--color-ink)] md:text-[1.95rem] lg:text-[2.6rem]">
                   德才兼备芋头琦，你看又唱暖人心
                 </p>
               </div>
