@@ -72,12 +72,17 @@
     <script>
       // 配合 public/404.html 恢复 GitHub Pages 直接访问子路由时的原始路径
       (function () {
-        var redirect = sessionStorage.getItem('__spa_redirect__');
-        if (redirect) {
-          sessionStorage.removeItem('__spa_redirect__');
-          if (redirect !== window.location.pathname + window.location.search + window.location.hash) {
-            window.history.replaceState(null, '', redirect);
+        var redirect = null;
+        try {
+          redirect = sessionStorage.getItem('__spa_redirect__');
+          if (redirect) {
+            sessionStorage.removeItem('__spa_redirect__');
           }
+        } catch (e) {
+          redirect = null;
+        }
+        if (redirect && redirect !== window.location.pathname + window.location.search + window.location.hash) {
+          window.history.replaceState(null, '', redirect);
         }
 
         // 根路径会先进入启动页，关闭浏览器自动滚动恢复，避免进入首页后停留在刷新前的滚动位置

@@ -10,13 +10,19 @@
         var path = window.location.pathname;
         var search = window.location.search;
         var hash = window.location.hash;
-        sessionStorage.setItem('__spa_redirect__', path + search + hash);
+        try {
+          sessionStorage.setItem('__spa_redirect__', path + search + hash);
+        } catch (e) {
+          // 忽略禁用存储环境下的写入异常，直接回退首页
+        }
 
-        var knownRoutes = ['/music', '/live', '/gallery', '/about'];
+        var knownRoutes = ['/music', '/live', '/shows', '/gallery', '/about'];
         var basePath = '/';
         for (var i = 0; i < knownRoutes.length; i++) {
-          var idx = path.indexOf(knownRoutes[i]);
-          if (idx > 0) {
+          var route = knownRoutes[i];
+          var idx = path.indexOf(route);
+          var endIdx = idx + route.length;
+          if (idx > 0 && (endIdx === path.length || path.charAt(endIdx) === '/')) {
             basePath = path.slice(0, idx) + '/';
             break;
           }
