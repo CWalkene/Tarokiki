@@ -50,6 +50,7 @@ export interface ConcertRecord {
   statusLabel: string;
   highlight: string;
   cover: string;
+  originalCover?: string;
   setlist?: {
     title: string;
     note?: string;
@@ -65,6 +66,16 @@ export interface ConcertRecord {
 export interface GalleryItem {
   id: string;
   image: string;
+}
+
+export interface ConcertPhotoItem {
+  id: string;
+  title: string;
+  image: string;
+  originalImage: string;
+  width: number;
+  height: number;
+  row: 1 | 2 | 3;
 }
 
 export interface MilestoneItem {

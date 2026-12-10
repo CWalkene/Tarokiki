@@ -54,38 +54,18 @@ export const DreamyBackdrop: React.FC = () => {
       {concertMounted && (
         <div
           aria-hidden="true"
-          className={`pointer-events-none fixed inset-0 z-0 overflow-hidden bg-[#030714] [contain:strict] ${
+          className={`concert-backdrop-layer pointer-events-none fixed inset-0 z-0 overflow-hidden bg-[#030714] [contain:strict] ${
             isLivePage
               ? 'visible opacity-100 [transform:translateZ(0)]'
               : 'invisible opacity-0 transition-[opacity,visibility] duration-500 ease-out'
           }`}
         >
           <img
-            src={resolveAsset('images/live-concert-bg.webp')}
+            src={resolveAsset('images/concerts/originals/shanghai.png')}
             alt=""
             decoding="async"
             fetchPriority={isLivePage ? 'high' : 'low'}
             className="h-full w-full object-cover object-center"
-          />
-          {/* 左侧柔和阅读暗幕，同时保持右侧舞台与荧光棒星海清透 */}
-          <div
-            className="absolute inset-0"
-            style={{
-              background: [
-                'linear-gradient(90deg, rgba(2, 7, 20, 0.76) 0%, rgba(3, 10, 26, 0.44) 34%, rgba(4, 12, 30, 0.08) 66%, rgba(2, 7, 20, 0.22) 100%)',
-                'linear-gradient(180deg, rgba(2, 6, 18, 0.46) 0%, rgba(2, 6, 18, 0.04) 26%, rgba(2, 7, 20, 0.28) 72%, rgba(2, 6, 16, 0.82) 100%)',
-              ].join(', '),
-            }}
-          />
-          {/* 微弱冰蓝星辉晕染 */}
-          <div
-            className="absolute inset-0 opacity-55"
-            style={{
-              backgroundImage: [
-                'radial-gradient(45% 40% at 14% 34%, rgba(56, 139, 253, 0.14), transparent 70%)',
-                'radial-gradient(38% 35% at 64% 52%, rgba(96, 178, 255, 0.12), transparent 72%)',
-              ].join(', '),
-            }}
           />
         </div>
       )}

@@ -35,7 +35,7 @@ export function preloadConcertBackdrop(): void {
   img.decoding = 'async';
   img.onload = notifyReady;
   img.onerror = notifyReady;
-  img.src = resolveAsset('images/live-concert-bg.webp');
+  img.src = resolveAsset('images/concerts/originals/shanghai.png');
   if (typeof img.decode === 'function') {
     img.decode().then(notifyReady).catch(() => {});
   }

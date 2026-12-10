@@ -1,4 +1,10 @@
-import type { ConcertRecord, GalleryItem, MilestoneItem, ProfileFact } from '../types/music';
+import type {
+  ConcertPhotoItem,
+  ConcertRecord,
+  GalleryItem,
+  MilestoneItem,
+  ProfileFact,
+} from '../types/music';
 
 export const ARTIST_LINKS = {
   bilibili: 'https://space.bilibili.com/16497690',
@@ -68,7 +74,8 @@ export const CONCERTS: ConcertRecord[] = [
     status: 'past',
     statusLabel: '巡演首站',
     highlight: '作为《鸣潮》首度全球巡回演唱会的开幕首站连开三场，在浦发银行东方体育中心的湛蓝星海中拉开序幕，清澈声线与现场乐队交织出令人难忘的启程之夜。',
-    cover: 'images/live-concert-bg.webp',
+    cover: 'images/concerts/shanghai.webp',
+    originalCover: 'images/concerts/originals/shanghai.png',
     videoLinks: [
       {
         label: 'B站上海站官方录像',
@@ -94,6 +101,7 @@ export const CONCERTS: ConcertRecord[] = [
     statusLabel: '海外首站',
     highlight: '海外巡演第一站落地东京花园剧院，与交响编制同台演绎多首高人气作品，通透空灵的现场声线让整座剧场安静如夜空，安可时灯光汇成温柔星海。',
     cover: 'images/concerts/tokyo.webp',
+    originalCover: 'images/concerts/originals/tokyo.jpg',
     videoLinks: [
       {
         label: 'B站搜索东京站实录',
@@ -119,6 +127,7 @@ export const CONCERTS: ConcertRecord[] = [
     statusLabel: '亚洲巡演',
     highlight: '巡演接棒登陆首尔高丽大学化汀体育馆，现场气氛炽热真挚，在乐队张力与细腻人声之间将角色故事与旅途记忆娓娓道来。',
     cover: 'images/concerts/seoul.webp',
+    originalCover: 'images/concerts/originals/seoul.jpg',
     videoLinks: [
       {
         label: 'B站搜索首尔站实录',
@@ -144,6 +153,7 @@ export const CONCERTS: ConcertRecord[] = [
     statusLabel: '往期高光',
     highlight: '在桃园会展中心北馆展现气声与弱混声的丝滑过渡，无修音 Live 稳健度引爆全场欢呼与合唱，定格温暖而震撼的舞台夜晚。',
     cover: 'images/concerts/taipei.webp',
+    originalCover: 'images/concerts/originals/taipei.jpg',
     videoLinks: [
       {
         label: 'B站搜索台北站实录',
@@ -169,6 +179,7 @@ export const CONCERTS: ConcertRecord[] = [
     statusLabel: '东南亚专场',
     highlight: '走进新加坡滨海艺术中心剧院，在清澈通透的剧院声场中细腻诠释每一段旋律起伏，与东南亚漂泊者共赴夏末的音乐之约。',
     cover: 'images/concerts/singapore.webp',
+    originalCover: 'images/concerts/originals/singapore.jpg',
     videoLinks: [
       {
         label: 'B站搜索新加坡站实录',
@@ -194,6 +205,7 @@ export const CONCERTS: ConcertRecord[] = [
     statusLabel: '巡演收官',
     highlight: '全球巡演最终站落地洛杉矶孔雀剧院。虽在演出前夕因美签突发状况遗憾未能亲临现场，Tarokiki 仍以特别录制的影像与歌声跨越山海亮相舞台，为整场巡演画下动人句点。',
     cover: 'images/concerts/los-angeles.webp',
+    originalCover: 'images/concerts/originals/los-angeles.jpg',
     videoLinks: [
       {
         label: 'B站搜索洛杉矶站实录',
@@ -206,6 +218,81 @@ export const CONCERTS: ConcertRecord[] = [
         url: 'https://www.youtube.com/results?search_query=Tarokiki+Wuthering+Waves+Los+Angeles+Concert+2026',
       },
     ],
+  },
+];
+
+export const CONCERT_PHOTO_WALL: ConcertPhotoItem[] = [
+  {
+    id: 'stage-blue-beams',
+    title: '湛蓝光束 · 粉裙登场',
+    image: 'images/concerts/tarokiki/stage-blue-beams.webp',
+    originalImage: 'images/concerts/tarokiki/originals/stage-blue-beams.jpg',
+    width: 1200,
+    height: 800,
+    row: 1,
+  },
+  {
+    id: 'stage-singing-closeup',
+    title: '追光特写 · 璀璨声线',
+    image: 'images/concerts/tarokiki/stage-singing-closeup.webp',
+    originalImage: 'images/concerts/tarokiki/originals/stage-singing-closeup.jpg',
+    width: 800,
+    height: 1200,
+    row: 1,
+  },
+  {
+    id: 'stage-pink-dress-full',
+    title: '粉羽蓬裙 · 舞台全貌',
+    image: 'images/concerts/tarokiki/stage-pink-dress-full.webp',
+    originalImage: 'images/concerts/tarokiki/originals/stage-pink-dress-full.jpg',
+    width: 800,
+    height: 1200,
+    row: 2,
+  },
+  {
+    id: 'stage-singing-smile',
+    title: '闭眼高歌 · 沉浸瞬间',
+    image: 'images/concerts/tarokiki/stage-singing-smile.webp',
+    originalImage: 'images/concerts/tarokiki/originals/stage-singing-smile.png',
+    width: 1200,
+    height: 802,
+    row: 2,
+  },
+  {
+    id: 'stage-radiant-gaze',
+    title: '望向星海 · 温柔笑颜',
+    image: 'images/concerts/tarokiki/stage-radiant-gaze.webp',
+    originalImage: 'images/concerts/tarokiki/originals/stage-radiant-gaze.jpg',
+    width: 800,
+    height: 1200,
+    row: 2,
+  },
+  {
+    id: 'stage-wide-backdrop',
+    title: '巨幕流光 · 舞台全景',
+    image: 'images/concerts/tarokiki/stage-wide-backdrop.webp',
+    originalImage: 'images/concerts/tarokiki/originals/stage-wide-backdrop.jpg',
+    width: 1200,
+    height: 804,
+    row: 3,
+  },
+  {
+    id: 'backstage-floral-gown',
+    title: '侧台花纱 · 幕后留影',
+    image: 'images/concerts/tarokiki/backstage-floral-gown.webp',
+    originalImage: 'images/concerts/tarokiki/originals/backstage-floral-gown.jpg',
+    width: 800,
+    height: 1200,
+    row: 3,
+  },
+  {
+    id: 'backstage-flower-bouquet',
+    title: '粉白花束 · 签名贺卡',
+    image: 'images/concerts/tarokiki/backstage-flower-bouquet.webp',
+    originalImage: 'images/concerts/tarokiki/originals/backstage-flower-bouquet.jpg',
+    width: 900,
+    height: 1200,
+    row: 3,
   },
 ];
 
