@@ -1,108 +1,64 @@
 # Tarokiki · By CWalkene
 
-为独立歌手 **Tarokiki**（《鸣潮》《战双帕弥什》声乐演绎者、词曲创作者）打造的 **暖奶油杂志刊物风** 纯静态个人专题站，零外部对象存储、零海外字体/CDN 依赖，直接托管于 **GitHub Pages**。
+为独立歌手 **Tarokiki**（《鸣潮》《战双帕弥什》声乐演绎者、词曲创作者）打造的暖奶油杂志刊物风个人专题站。站点采用纯静态架构，零海外字体与第三方 CDN 依赖，绑定域名 `tarokiki.cn` 并通过 GitHub Pages 托管。
 
 > **版权说明**：站内所有音乐、歌词、演出影像及视觉物料版权均归 Tarokiki 及原版权方所有。
 
 ---
 
-## 核心特色
+## 站点栏目与功能
 
-- **杂志刊物式叙事体验（非传统流媒体音乐站）**
-  - 以 Tarokiki 的声音故事、代表作语境、现场日程与镜头画册为核心，采用暖奶油粉紫梦境色系（`#fff7f2` / `#fceef2` / `#3d2a4d` / `#e8a4bd` / `#b89ac4` / `#b4d4e0` / `#e8c898`），搭配星尘、流星、纸飞机线稿、首字下沉与浮空胶囊导航；
-  - 优先链接经核实的国内官方直达通道（Tarokiki Bilibili 空间、QQ 音乐与网易云音乐官方艺人页及单曲直链），同时兼容 YouTube / Spotify / Apple Music。
-- **静默陪伴的全局背景电台（切页不断播）**
-  - 原生 `new Audio()` + React Context 顶层挂载，`preload="metadata"` 按需加载；
-  - 进站随机挑曲尝试播放；若被浏览器拦截（`NotAllowedError`），不弹遮罩，在首次任意手势交互时平滑淡入开播；
-  - `requestAnimationFrame` 平滑音量淡入淡出（默认 `0.45`，开播 `550ms` 渐强，暂停/切歌 `400ms` 渐弱），内置 `2.5s` 错误自动跳曲、`online` 断网恢复与 `visibilitychange` 切回续播；
-  - 双形态 UI：右下角默认安静收起为 4 条声波跳动拉手，展开显示跑马灯歌名 + 播放/下一首，点击歌名打开完整歌单抽屉，并与「声乐档案」「现场日程」双向联动。
-- **国内直连零阻塞 & 路径全兼容**
-  - 零 Google Fonts、海外 CDN、Unsplash 外链与海外 iframe；展示衬线体（Playfair Display）与手写体（Caveat）全部本地自托管于 `public/fonts/*.woff2`；
-  - 所有静态资源路径统一通过 `src/utils/assets.ts` 的 `resolveAsset()` 经 `import.meta.env.BASE_URL` 解析，兼容根路径 `/` 与子路径 `/repo/`，配合 `public/404.html` 保证 SPA 刷新不 404。
+### 1. 开屏引导与视觉氛围
+- **启动门页（`OpeningGate`）**：从根路径 `/` 访问时展示启动封面，点击进入后通过共享元素过渡动画平滑展开首页，并在同一次交互中起播背景电台；直接访问子路由（如 `/music`、`/live` 等）则会跳过门页直达对应内容。
+- **双色系视觉切换**：日常栏目采用暖奶油粉紫梦境色系与星尘动效背景；进入「演出」页时切换为暗夜星海舞台氛围，并在支持 View Transitions / 胶囊扩散转场的环境下呈现沉浸式切页。
 
----
+### 2. 五大页面
+- **首页（`/`）**：杂志封面式排版，展示头像、手写座右铭、主打精选曲目试听及各栏目入口。
+- **音乐 · 声乐档案（`/music`）**：支持按「全部作品」「飞行雪绒」「《鸣潮》」「《战双帕弥什》」分类筛选，每首曲目支持站内试听及跳转 Bilibili、QQ 音乐、网易云音乐等官方通道。
+- **演出 · 现场档案（`/live`）**：围绕《鸣潮》“致予新世界”全球巡回演唱会整理巡演各站场馆、日期与现场录像链接；每次会话首次进入时自动切至主题曲《Brand New Sky》陪伴浏览。
+- **画廊（`/gallery`）**：精选影像画册，支持点击放大灯箱预览、键盘方向键与触屏左右滑动切图。
+- **关于（`/about`）**：记录个人简介、音乐履历、时间线里程碑及各大官方平台主页入口。
 
-## 本地开发与构建
+### 3. 全局背景电台（`RadioDock`）
+- **跨页不断播**：顶层 `RadioProvider` 驱动原生音频播放，切换页面不中断。
+- **完整播控**：右下角支持收起为声波气泡与展开为迷你播放条，点击打开歌单抽屉；支持顺序 / 随机 / 单曲循环切换、进度拖拽、音量调节与静音、错误自动跳曲及切回页面续播。
 
-```bash
-# 安装依赖
-npm install
-
-# 本地开发预览
-npm run dev
-
-# 生产构建（默认根路径 '/'）
-npm run build
-
-# 如需构建子路径版本（例如仓库名 Tarokiki -> https://xxx.github.io/Tarokiki/）
-# PowerShell:
-$env:VITE_BASE_PATH="/Tarokiki/"; npm run build
-```
+### 4. 菲比啾比桌宠（`PhoebePet`）
+- 页面内可互动的悬浮桌宠，支持拖拽、抛掷物理反弹，在首页与关于页可栖息于头像框或页面文字元素上。
+- 点击可随机播放语音彩蛋（`public/audio/phoebe/`）并呼出快捷操作菜单。
 
 ---
 
-## 如何压缩和添加新歌 / 替换真实照片
+## 目录结构
 
-GitHub Pages 推荐保持仓库轻量化：音频转为 **96~128kbps 立体声 `.mp3`**（或截取 30~60 秒副歌试听片段），封面与画廊照片统一压为 **`.webp`**。
-
-### 1. 压缩音频为轻量 `.mp3`（FFmpeg）
-
-```bash
-# 压缩完整音频（推荐 112kbps）
-ffmpeg -i input.flac -codec:a libmp3lame -b:a 112k -ar 44100 -ac 2 public/audio/my-song.mp3
-
-# 截取 45 秒副歌精华片段并自动添加首尾 1.5s 淡入淡出
-ffmpeg -ss 00:00:55 -t 45 -i input.flac -af "afade=t=in:st=0:d=1.5,afade=t=out:st=43.5:d=1.5" -codec:a libmp3lame -b:a 112k -ar 44100 public/audio/my-song.mp3
+```text
+Tarokiki/
+├── .github/workflows/deploy.yml   # 推送 main 分支后自动构建并发布至 GitHub Pages
+├── music/                         # 原始音频源文件
+├── public/                        # 静态资源（随构建原样输出）
+│   ├── audio/                     # 站内播放的轻量 .mp3 音频及 phoebe/ 语音
+│   ├── fonts/                     # 本地自托管展示衬线体与手写字体 (.woff2)
+│   ├── images/                    # 头像、专辑封面、画廊与演出站点配图 (.webp)
+│   ├── playlist.json              # 声乐档案曲目数据清单
+│   ├── 404.html                   # SPA 子路由刷新防 404 重定向脚本
+│   └── CNAME                      # 自定义域名配置 (tarokiki.cn)
+├── scripts/                       # 内容维护辅助脚本
+│   ├── sync-musics.py             # 音频转码为轻量 .mp3 并同步更新 public/playlist.json
+│   ├── fetch-covers.py            # 拉取并转码官方专辑封面至 public/images/covers/
+│   └── generate-assets.py         # 本地生成占位音频与配图素材
+└── src/
+    ├── components/                # 通用组件（导航布局、开屏门页、电台、桌宠、曲目卡片等）
+    ├── context/                   # RadioContext 全局电台状态管理
+    ├── data/siteData.ts           # 演出记录、画廊列表、个人履历与里程碑数据
+    ├── pages/                     # HomePage / MusicPage / LivePage / GalleryPage / AboutPage
+    ├── types/music.ts             # 曲目与站点数据类型定义
+    └── utils/                     # 静态资源路径解析、桌宠语音与页面辅助工具
 ```
-
-### 2. 压缩封面与画廊照片为 `.webp`
-
-```bash
-# 专辑封面（最大边 520px）
-ffmpeg -i cover.png -vf "scale='min(520,iw)':'min(520,ih)':force_original_aspect_ratio=decrease" -c:v libwebp -quality 82 public/images/covers/my-song.webp
-
-# 画廊照片（直接替换 public/images/gallery/frame-01.webp ~ frame-06.webp）
-ffmpeg -i photo.jpg -vf "scale='min(1200,iw)':-2" -c:v libwebp -quality 82 public/images/gallery/frame-01.webp
-```
-
-### 3. 在 `public/playlist.json` 中新增或修改曲目
-
-在 `public/playlist.json` 数组顶部插入新曲（按发行时间倒序，并更新 `orderLabel` 如 `"01"`）：
-
-```json
-{
-  "id": "my-song",
-  "orderLabel": "01",
-  "title": "新曲名",
-  "subtitle": "English Subtitle",
-  "artist": "Tarokiki",
-  "collaborators": "合作者（可选）",
-  "album": "所属专辑或版本",
-  "contextLine": "《鸣潮》版本 角色主题曲",
-  "roleTag": "关联角色 / 剧情标签",
-  "category": "鸣潮 OST",
-  "categoryKey": "wuthering-waves",
-  "releaseDate": "2026-06",
-  "duration": 45,
-  "description": "一句话听感与背景记录。",
-  "featured": false,
-  "cover": "images/covers/my-song.webp",
-  "audio": "audio/my-song.mp3",
-  "links": {
-    "bilibili": "https://www.bilibili.com/video/...",
-    "qqmusic": "https://y.qq.com/n/ryqq/songDetail/...",
-    "netease": "https://music.163.com/#/song?id=..."
-  }
-}
-```
-
-> 替换现有占位音频时，只需将压缩好的 `.mp3` 覆盖 `public/audio/<id>.mp3`，并同步更新 `public/playlist.json` 中的 `duration` 秒数即可。
 
 ---
 
-## 部署到 GitHub Pages
+## 日常运营维护
 
-1. 将仓库推送到 GitHub（默认分支 `main`）；
-2. 在仓库 **Settings → Pages → Build and deployment** 中将 Source 设为 **GitHub Actions**；
-3. 推送 `main` 后，`.github/workflows/deploy.yml` 会自动构建并发布至根路径 `/`；
-4. 若未来改为子路径仓库（如 `xxx.github.io/Tarokiki/`），只需把 `.github/workflows/deploy.yml` 中的 `VITE_BASE_PATH` 改为 `'/Tarokiki/'` 即可。
+- **更新演出、画廊与个人履历**：直接编辑 `src/data/siteData.ts`。
+- **更新或新增曲目**：编辑 `public/playlist.json` 并将音频/封面放入 `public/audio/` 与 `public/images/covers/`，或利用 `scripts/sync-musics.py` 与 `scripts/fetch-covers.py` 批量处理。
+- **本地预览**：运行 `npm run dev` 即可在本地查看效果；代码推送至 `main` 分支后由 GitHub Actions 自动完成构建与发布。
