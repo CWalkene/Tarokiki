@@ -121,6 +121,19 @@ class PhoebeVoicePlayer {
     }
   }
 
+  private isValidAudioResponse(resp: Response): boolean {
+    if (!resp.ok) return false;
+    const contentType = resp.headers.get('content-type')?.toLowerCase() ?? '';
+    return !contentType.includes('text/html');
+  }
+
+  private canPlayNow(options?: PlayVoiceOptions): boolean {
+    if (typeof window === 'undefined' || options?.muted) return false;
+    const now = performance.now();
+    const cooldownMs = options?.cooldownMs ?? 240;
+    return now - this.lastPlayedAt >= cooldownMs;
+  }
+
   private fetchBytes(url: string): Promise<ArrayBuffer | null> {
     const raw = this.rawBufferCache.get(url);
     if (raw) return Promise.resolve(raw);
@@ -132,14 +145,17 @@ class PhoebeVoicePlayer {
       try {
         const cache = await this.openVoiceCache();
         const cachedResp = await cache?.match(url);
-        if (cachedResp && cachedResp.ok) {
-          const buf = await cachedResp.arrayBuffer();
-          this.rawBufferCache.set(url, buf);
-          return buf;
+        if (cachedResp) {
+          if (this.isValidAudioResponse(cachedResp)) {
+            const buf = await cachedResp.arrayBuffer();
+            this.rawBufferCache.set(url, buf);
+            return buf;
+          }
+          void cache?.delete(url).catch(() => {});
         }
 
         const resp = await fetch(url);
-        if (!resp.ok) return null;
+        if (!this.isValidAudioResponse(resp)) return null;
         if (cache) {
           void cache.put(url, resp.clone()).catch(() => {});
         }
@@ -175,7 +191,9 @@ class PhoebeVoicePlayer {
         return decoded;
       })
       .catch(() => {
+        this.rawBufferCache.delete(url);
         this.loadingPromises.delete(url);
+        void this.openVoiceCache().then((cache) => cache?.delete(url)).catch(() => {});
         return null;
       });
 
@@ -257,18 +275,18 @@ class PhoebeVoicePlayer {
     this.speakingCb?.(true);
     audio.play().catch(() => {
       if (this.playToken === token) {
+        audio.onended = null;
+        if (this.activeFallbackAudio === audio) {
+          this.activeFallbackAudio = null;
+        }
         this.speakingCb?.(false);
       }
     });
   }
 
   private playPath(path: string, options?: PlayVoiceOptions) {
-    if (typeof window === 'undefined' || options?.muted) return;
-
-    const now = performance.now();
-    const cooldownMs = options?.cooldownMs ?? 240;
-    if (now - this.lastPlayedAt < cooldownMs) return;
-    this.lastPlayedAt = now;
+    if (!this.canPlayNow(options)) return;
+    this.lastPlayedAt = performance.now();
 
     this.clearIdleSuspend();
     const token = ++this.playToken;
@@ -282,9 +300,24 @@ class PhoebeVoicePlayer {
       return;
     }
 
-    const startBuffer = (buffer: AudioBuffer) => {
+    const startBuffer = async (buffer: AudioBuffer) => {
       if (this.playToken !== token || !this.ctx || !this.gainNode) return;
-      const source = this.ctx.createBufferSource();
+      const audioCtx = this.ctx;
+      // AudioContext 休眠后必须确认恢复为 running 再启动节点，防止挂起态下 onended 永不触发导致背景音一直被压低
+      if (audioCtx.state === 'suspended') {
+        try {
+          await audioCtx.resume();
+        } catch {
+          // 策略拦截交由下方状态判断回退
+        }
+        if (this.playToken !== token || this.ctx !== audioCtx || !this.gainNode) return;
+      }
+      if (audioCtx.state !== 'running') {
+        this.playWithFallback(url, token);
+        return;
+      }
+
+      const source = audioCtx.createBufferSource();
       source.buffer = buffer;
       source.connect(this.gainNode);
       source.onended = () => {
@@ -301,14 +334,14 @@ class PhoebeVoicePlayer {
 
     const cached = this.bufferCache.get(url);
     if (cached) {
-      startBuffer(cached);
+      void startBuffer(cached);
       return;
     }
 
     void this.loadBuffer(ctx, url).then((decoded) => {
       if (this.playToken !== token) return;
       if (decoded) {
-        startBuffer(decoded);
+        void startBuffer(decoded);
       } else {
         this.playWithFallback(url, token);
       }
@@ -316,13 +349,16 @@ class PhoebeVoicePlayer {
   }
 
   public playIntro(options?: Omit<PlayVoiceOptions, 'cooldownMs'>) {
+    const playOpts: PlayVoiceOptions = { ...options, cooldownMs: 0 };
+    if (!this.canPlayNow(playOpts)) return;
     // 同步记为最近播放项，避免刚播完出场句后下一次随机立刻连续重复
     this.lastRandomIndex = 0;
     this.randomQueue = this.randomQueue.filter((idx) => idx !== 0);
-    this.playPath(INTRO_CLIP, { ...options, cooldownMs: 0 });
+    this.playPath(INTRO_CLIP, playOpts);
   }
 
   public playRandom(options?: PlayVoiceOptions) {
+    if (!this.canPlayNow(options)) return;
     if (this.randomQueue.length === 0) {
       this.randomQueue = shuffleIndices(RANDOM_CLIPS.length, this.lastRandomIndex);
     }

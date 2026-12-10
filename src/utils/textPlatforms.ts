@@ -192,8 +192,8 @@ export function collectTextPlatforms(vw: number, vh: number): TextPlatform[] {
       const insetX = Math.min(8, rect.width * 0.12);
       const left = Math.max(0, rect.left + insetX);
       const right = Math.min(vw, rect.right - insetX);
-      if (right - left >= MIN_PLATFORM_WIDTH) {
-        const top = rect.top + 1;
+      const top = rect.top + 1;
+      if (right - left >= MIN_PLATFORM_WIDTH && top >= 12 && top <= vh - 18) {
         platforms.push({
           el,
           left,

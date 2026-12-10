@@ -24,6 +24,7 @@ interface StandingSurface {
   left: number;
   right: number;
   top: number;
+  useDocAnchor: boolean;
 }
 
 type PetPhase = 'hidden' | 'peeking' | 'active';
@@ -113,9 +114,22 @@ function syncStandingRect(surface: StandingSurface): boolean {
   return true;
 }
 
+function isInFixedOrStickyContext(el: HTMLElement): boolean {
+  let cur: HTMLElement | null = el;
+  while (cur && cur !== document.body && cur !== document.documentElement) {
+    const pos = window.getComputedStyle(cur).position;
+    if (pos === 'fixed' || pos === 'sticky') {
+      return true;
+    }
+    cur = cur.parentElement;
+  }
+  return false;
+}
+
 export const PhoebePet: React.FC<PhoebePetProps> = ({ ready = true }) => {
   const { pathname } = useLocation();
-  const { isMuted, setDucking } = useRadio();
+  const { isMuted, volume, setDucking } = useRadio();
+  const isEffectivelyMuted = isMuted || volume <= 0.001;
   const [phase, setPhase] = useState<PetPhase>('hidden');
   const [isDragging, setIsDragging] = useState(false);
   const [isDismissing, setIsDismissing] = useState(false);
@@ -125,8 +139,8 @@ export const PhoebePet: React.FC<PhoebePetProps> = ({ ready = true }) => {
   const [menuVisible, setMenuVisible] = useState(false);
   const [menuPlacement, setMenuPlacement] = useState<MenuPlacement>('above');
 
-  const isMutedRef = useRef<boolean>(isMuted);
-  isMutedRef.current = isMuted;
+  const isMutedRef = useRef<boolean>(isEffectivelyMuted);
+  isMutedRef.current = isEffectivelyMuted;
 
   const speakIntro = useCallback(() => {
     phoebeVoice.playIntro({ muted: isMutedRef.current, onSpeakingChange: setDucking });
@@ -144,10 +158,10 @@ export const PhoebePet: React.FC<PhoebePetProps> = ({ ready = true }) => {
   );
 
   useEffect(() => {
-    if (isMuted) {
+    if (isEffectivelyMuted) {
       phoebeVoice.stop();
     }
-  }, [isMuted]);
+  }, [isEffectivelyMuted]);
 
   useEffect(() => {
     if (!ready) return;
@@ -177,6 +191,8 @@ export const PhoebePet: React.FC<PhoebePetProps> = ({ ready = true }) => {
 
   const platformsRef = useRef<TextPlatform[]>([]);
   const standingRef = useRef<StandingSurface | null>(null);
+  const docAnchoredRef = useRef<boolean>(false);
+  const docAnchorPosRef = useRef<{ x: number; y: number } | null>(null);
   const ignorePlatformsUntilFloorRef = useRef<boolean>(false);
   const lastScrollAtRef = useRef<number>(-Infinity);
 
@@ -245,9 +261,49 @@ export const PhoebePet: React.FC<PhoebePetProps> = ({ ready = true }) => {
     return Number.isFinite(h) ? Math.max(0, Math.round(h)) : 0;
   }, []);
 
-  const clearPeekLayer = useCallback(() => {
+  const getDocOrigin = useCallback(() => {
+    const parentEl = layerRef.current?.parentElement;
+    if (parentEl) {
+      const parentRect = parentEl.getBoundingClientRect();
+      return { left: parentRect.left, top: parentRect.top };
+    }
+    return { left: -window.scrollX, top: -window.scrollY };
+  }, []);
+
+  const setDocAnchored = useCallback((enabled: boolean) => {
+    if (docAnchoredRef.current === enabled) return;
+    docAnchoredRef.current = enabled;
+    docAnchorPosRef.current = null;
+    const layerEl = layerRef.current;
+    if (!layerEl) return;
+    if (enabled) {
+      // 落脚在文档流文字上时切为文档绝对定位，由浏览器合成器原生随页面零延迟滚动
+      layerEl.style.position = 'absolute';
+      layerEl.style.inset = '0';
+    } else if (peekRef.current.phase !== 'peeking') {
+      layerEl.style.position = '';
+      layerEl.style.inset = '';
+    }
+  }, []);
+
+  const setStandingSurface = useCallback(
+    (surface: StandingSurface | null) => {
+      standingRef.current = surface;
+      const shouldDocAnchor =
+        Boolean(surface?.useDocAnchor) &&
+        peekRef.current.phase === 'active' &&
+        !physRef.current.dragging &&
+        !isDismissingRef.current;
+      setDocAnchored(shouldDocAnchor);
+    },
+    [setDocAnchored],
+  );
+
+  const clearPeekLayer = useCallback((promoteToViewport = false) => {
     const layerEl = layerRef.current;
     peekLayerCacheRef.current = null;
+    docAnchoredRef.current = false;
+    docAnchorPosRef.current = null;
     if (!layerEl) return;
     layerEl.style.maskImage = '';
     layerEl.style.webkitMaskImage = '';
@@ -255,7 +311,24 @@ export const PhoebePet: React.FC<PhoebePetProps> = ({ ready = true }) => {
     layerEl.style.top = '';
     layerEl.style.width = '';
     layerEl.style.height = '';
+    if (promoteToViewport) {
+      // 在 React 提交 fixed inset-0 类名之前先同步切至全视口定位，避免 absolute 容器坍缩导致 1 帧消失
+      layerEl.style.position = 'fixed';
+      layerEl.style.inset = '0';
+    } else {
+      layerEl.style.position = '';
+      layerEl.style.inset = '';
+    }
   }, []);
+
+  useLayoutEffect(() => {
+    const layerEl = layerRef.current;
+    if (!layerEl || docAnchoredRef.current) return;
+    if (layerEl.style.position || layerEl.style.inset) {
+      layerEl.style.position = '';
+      layerEl.style.inset = '';
+    }
+  }, [phase]);
 
   const refreshPlatforms = useCallback((force = false) => {
     const now = performance.now();
@@ -334,6 +407,21 @@ export const PhoebePet: React.FC<PhoebePetProps> = ({ ready = true }) => {
     }
   }, []);
 
+  const applyMenuAnchorTransform = useCallback(
+    (anchor: { x: number; y: number }) => {
+      if (!menuAnchorRef.current) return;
+      let offsetX = 0;
+      let offsetY = 0;
+      if (peekRef.current.phase === 'active' && docAnchoredRef.current) {
+        const origin = getDocOrigin();
+        offsetX = -origin.left;
+        offsetY = -origin.top;
+      }
+      menuAnchorRef.current.style.transform = `translate3d(${(anchor.x + offsetX).toFixed(1)}px, ${(anchor.y + offsetY).toFixed(1)}px, 0)`;
+    },
+    [getDocOrigin],
+  );
+
   const openActionMenu = useCallback(() => {
     if (peekRef.current.phase !== 'active' || isDismissingRef.current) return;
 
@@ -367,9 +455,7 @@ export const PhoebePet: React.FC<PhoebePetProps> = ({ ready = true }) => {
     setMenuPlacement(next.placement);
     setMenuMounted(true);
 
-    if (menuAnchorRef.current) {
-      menuAnchorRef.current.style.transform = `translate3d(${next.x.toFixed(1)}px, ${next.y.toFixed(1)}px, 0)`;
-    }
+    applyMenuAnchorTransform(next);
 
     if (wasOpen || reducedMotionRef.current) {
       setMenuVisible(true);
@@ -381,7 +467,7 @@ export const PhoebePet: React.FC<PhoebePetProps> = ({ ready = true }) => {
         }
       });
     }
-  }, [clearLongPressTimer, computeMenuAnchor]);
+  }, [applyMenuAnchorTransform, clearLongPressTimer, computeMenuAnchor]);
 
   const applyDomTransforms = useCallback(
     (vp?: { vw: number; vh: number }) => {
@@ -391,8 +477,22 @@ export const PhoebePet: React.FC<PhoebePetProps> = ({ ready = true }) => {
       const shadowEl = shadowRef.current;
       if (!rootEl || !bodyEl || !shadowEl) return;
 
-      rootEl.style.transform = `translate3d(${p.x.toFixed(2)}px, ${p.y.toFixed(2)}px, 0)`;
+      const docAnchored = peekRef.current.phase === 'active' && docAnchoredRef.current;
+      let offsetX = 0;
+      let offsetY = 0;
+      if (docAnchored) {
+        const origin = getDocOrigin();
+        offsetX = -origin.left;
+        offsetY = -origin.top;
+      }
+
+      const renderX = p.x + offsetX;
+      const renderY = p.y + offsetY;
+      rootEl.style.transform = `translate3d(${renderX.toFixed(2)}px, ${renderY.toFixed(2)}px, 0)`;
       bodyEl.style.transform = `rotate(${p.angle.toFixed(2)}deg) scale3d(${p.scaleX.toFixed(4)}, ${p.scaleY.toFixed(4)}, 1)`;
+      if (docAnchored) {
+        docAnchorPosRef.current = { x: renderX, y: renderY };
+      }
 
       // 探头躲在头像背面期间隐藏投影，跳出后投影落到下方最近文字或地板
       if (peekRef.current.phase !== 'active') {
@@ -431,15 +531,15 @@ export const PhoebePet: React.FC<PhoebePetProps> = ({ ready = true }) => {
       const heightAboveSurface = Math.max(0, surfaceY - footY);
       const factor = clamp(1 - heightAboveSurface / 420, 0.2, 1);
 
-      shadowEl.style.transform = `translate3d(${footX.toFixed(2)}px, ${(surfaceY + 1).toFixed(2)}px, 0) translate(-50%, -50%) scale(${(factor * p.scaleX).toFixed(3)}, ${factor.toFixed(3)})`;
+      shadowEl.style.transform = `translate3d(${(footX + offsetX).toFixed(2)}px, ${(surfaceY + 1 + offsetY).toFixed(2)}px, 0) translate(-50%, -50%) scale(${(factor * p.scaleX).toFixed(3)}, ${factor.toFixed(3)})`;
       shadowEl.style.opacity = (0.32 * factor).toFixed(3);
 
       if (menuOpenRef.current && menuAnchorRef.current) {
         const anchor = computeMenuAnchor(resolvedVp, menuPlacementRef.current);
-        menuAnchorRef.current.style.transform = `translate3d(${anchor.x.toFixed(1)}px, ${anchor.y.toFixed(1)}px, 0)`;
+        menuAnchorRef.current.style.transform = `translate3d(${(anchor.x + offsetX).toFixed(1)}px, ${(anchor.y + offsetY).toFixed(1)}px, 0)`;
       }
     },
-    [computeMenuAnchor],
+    [computeMenuAnchor, getDocOrigin],
   );
 
   /**
@@ -630,7 +730,7 @@ export const PhoebePet: React.FC<PhoebePetProps> = ({ ready = true }) => {
             footX <= standing.right + PLATFORM_EDGE_TOLERANCE;
 
           if (!valid || !onSpan || standY < bounds.minY - 6 || standY > bounds.maxY + 2) {
-            standingRef.current = null;
+            setStandingSurface(null);
             standing = null;
             if (!valid || standY < bounds.minY - 6) {
               ignorePlatformsUntilFloorRef.current = true;
@@ -737,7 +837,7 @@ export const PhoebePet: React.FC<PhoebePetProps> = ({ ready = true }) => {
                   p.vx *= 0.88;
                 } else {
                   p.vy = 0;
-                  standingRef.current = {
+                  setStandingSurface({
                     el: plat.el,
                     leftOffset: plat.leftOffset,
                     rightOffset: plat.rightOffset,
@@ -745,7 +845,8 @@ export const PhoebePet: React.FC<PhoebePetProps> = ({ ready = true }) => {
                     left: plat.left,
                     right: plat.right,
                     top: plat.top,
-                  };
+                    useDocAnchor: !isInFixedOrStickyContext(plat.el),
+                  });
                 }
                 landedOnPlatform = true;
                 break;
@@ -803,7 +904,7 @@ export const PhoebePet: React.FC<PhoebePetProps> = ({ ready = true }) => {
                 footX < standing.left - PLATFORM_EDGE_TOLERANCE ||
                 footX > standing.right + PLATFORM_EDGE_TOLERANCE
               ) {
-                standingRef.current = null;
+                setStandingSurface(null);
                 refreshPlatforms(true);
               }
             }
@@ -863,7 +964,7 @@ export const PhoebePet: React.FC<PhoebePetProps> = ({ ready = true }) => {
         rafRef.current = null;
       }
     },
-    [applyDomTransforms, refreshPlatforms, speakRandom, syncPeekToAvatar],
+    [applyDomTransforms, refreshPlatforms, setStandingSurface, speakRandom, syncPeekToAvatar],
   );
 
   const wakeLoop = useCallback(() => {
@@ -904,7 +1005,7 @@ export const PhoebePet: React.FC<PhoebePetProps> = ({ ready = true }) => {
     peek.hoverBoost = 0;
     peek.nudgeStartTime = 0;
     clearNudgeTimer();
-    clearPeekLayer();
+    clearPeekLayer(true);
     setPhase('active');
     refreshPlatforms(true);
 
@@ -940,7 +1041,8 @@ export const PhoebePet: React.FC<PhoebePetProps> = ({ ready = true }) => {
     p.dragging = false;
     p.pointerId = -1;
     p.samples = [];
-    standingRef.current = null;
+    setStandingSurface(null);
+    applyDomTransforms();
     setIsDragging(false);
 
     if (shadowRef.current) {
@@ -975,14 +1077,14 @@ export const PhoebePet: React.FC<PhoebePetProps> = ({ ready = true }) => {
     isDismissingRef.current = true;
     setIsDismissing(true);
     dismissTimerRef.current = window.setTimeout(finishDismiss, DISMISS_ANIM_MS);
-  }, [clearLongPressTimer, closeActionMenu, stopLoop]);
+  }, [applyDomTransforms, clearLongPressTimer, closeActionMenu, setStandingSurface, stopLoop]);
 
   // 菜单首次挂载到 DOM 时在绘制前同步初始锚点坐标，避免首帧闪烁
   useLayoutEffect(() => {
     if (!menuMounted || !menuAnchorRef.current) return;
     const anchor = computeMenuAnchor(undefined, menuPlacementRef.current);
-    menuAnchorRef.current.style.transform = `translate3d(${anchor.x.toFixed(1)}px, ${anchor.y.toFixed(1)}px, 0)`;
-  }, [computeMenuAnchor, menuMounted, menuPlacement]);
+    applyMenuAnchorTransform(anchor);
+  }, [applyMenuAnchorTransform, computeMenuAnchor, menuMounted, menuPlacement]);
 
   // 菜单展开时监听外部点击与 Escape 键关闭
   useEffect(() => {
@@ -1025,8 +1127,9 @@ export const PhoebePet: React.FC<PhoebePetProps> = ({ ready = true }) => {
         refreshPlatforms(true);
         const standing = standingRef.current;
         if (standing && !syncStandingRect(standing)) {
-          standingRef.current = null;
+          setStandingSurface(null);
           ignorePlatformsUntilFloorRef.current = false;
+          applyDomTransforms();
           wakeLoop();
         }
       }, 80);
@@ -1148,6 +1251,7 @@ export const PhoebePet: React.FC<PhoebePetProps> = ({ ready = true }) => {
       clearNudgeTimer();
     };
   }, [
+    applyDomTransforms,
     clearLongPressTimer,
     clearNudgeTimer,
     clearPeekLayer,
@@ -1157,45 +1261,59 @@ export const PhoebePet: React.FC<PhoebePetProps> = ({ ready = true }) => {
     readSafeBottom,
     ready,
     refreshPlatforms,
+    setStandingSurface,
     stopLoop,
     syncPeekToAvatar,
     wakeLoop,
   ]);
 
-  // 监听滚动与视口/布局变化：自由态紧跟文字平台滚动，探头态仅在视口或布局变化时校准文档坐标
+  // 监听滚动与视口/布局变化：文档流文字由图层原生跟随滚动，这里同步处理进出视口边界与吸顶元素
   useEffect(() => {
-    const runScrollSync = () => {
-      scrollRafRef.current = null;
+    const syncStandingOnScroll = () => {
       if (peekRef.current.phase !== 'active') return;
 
       const p = physRef.current;
-      if (p.dragging) {
-        refreshPlatforms(false);
-        return;
-      }
+      if (p.dragging) return;
 
       const standing = standingRef.current;
-      if (standing) {
-        const vp = getViewportSize();
-        const bounds = getBounds(vp.vw, vp.vh, p.size, p.safeBottom);
-        const footInset = getFootInset(p.size);
-        const valid = syncStandingRect(standing);
-        const standY = standing.top - (p.size - footInset);
+      if (!standing) return;
 
-        if (!valid || standY < bounds.minY) {
-          // 坐着的文字滚出屏幕顶部或消失时，直接掉到最下面，不再中途落脚
-          standingRef.current = null;
-          ignorePlatformsUntilFloorRef.current = true;
-          p.y = Math.max(bounds.minY, standY);
-          wakeLoop();
-        } else if (standY >= bounds.maxY) {
-          // 文字滚出屏幕底部时，菲比留在地板上不随文字消失
-          standingRef.current = null;
-          ignorePlatformsUntilFloorRef.current = false;
-          p.y = bounds.maxY;
-          applyDomTransforms(vp);
+      const vp = getViewportSize();
+      const bounds = getBounds(vp.vw, vp.vh, p.size, p.safeBottom);
+      const footInset = getFootInset(p.size);
+      const valid = syncStandingRect(standing);
+      const standY = standing.top - (p.size - footInset);
+
+      if (!valid || standY < bounds.minY) {
+        // 坐着的文字滚出屏幕顶部或消失时，直接掉到最下面，不再中途落脚
+        setStandingSurface(null);
+        ignorePlatformsUntilFloorRef.current = true;
+        p.y = Math.max(bounds.minY, standY);
+        applyDomTransforms(vp);
+        wakeLoop();
+      } else if (standY >= bounds.maxY) {
+        // 文字滚出屏幕底部时，菲比留在地板上不随文字消失
+        setStandingSurface(null);
+        ignorePlatformsUntilFloorRef.current = false;
+        p.y = bounds.maxY;
+        applyDomTransforms(vp);
+      } else {
+        p.y = standY;
+        if (docAnchoredRef.current) {
+          // 常规滚动时文档相对坐标不变，跳过冗余 DOM 写入；仅在动画/重排位移或菜单打开时校准
+          const origin = getDocOrigin();
+          const nextDocX = p.x - origin.left;
+          const nextDocY = standY - origin.top;
+          const prev = docAnchorPosRef.current;
+          if (
+            !prev ||
+            Math.abs(nextDocX - prev.x) > 0.5 ||
+            Math.abs(nextDocY - prev.y) > 0.5 ||
+            menuOpenRef.current
+          ) {
+            applyDomTransforms(vp);
+          }
         } else {
-          p.y = standY;
           applyDomTransforms(vp);
         }
       }
@@ -1204,8 +1322,17 @@ export const PhoebePet: React.FC<PhoebePetProps> = ({ ready = true }) => {
     const handleScroll = () => {
       if (peekRef.current.phase !== 'active') return;
       lastScrollAtRef.current = performance.now();
-      if (scrollRafRef.current !== null) return;
-      scrollRafRef.current = window.requestAnimationFrame(runScrollSync);
+      if (physRef.current.dragging) {
+        if (scrollRafRef.current !== null) return;
+        scrollRafRef.current = window.requestAnimationFrame(() => {
+          scrollRafRef.current = null;
+          if (peekRef.current.phase === 'active' && physRef.current.dragging) {
+            refreshPlatforms(false);
+          }
+        });
+        return;
+      }
+      syncStandingOnScroll();
     };
 
     const resyncPeekLayout = () => {
@@ -1254,11 +1381,11 @@ export const PhoebePet: React.FC<PhoebePetProps> = ({ ready = true }) => {
           const standY = standing.top - (nextSize - footInset);
           if (standY >= nextBounds.minY && standY <= nextBounds.maxY) {
             p.y = standY;
-            applyDomTransforms();
+            applyDomTransforms(next);
             return;
           }
         }
-        standingRef.current = null;
+        setStandingSurface(null);
       }
 
       if (!p.dragging) {
@@ -1270,19 +1397,30 @@ export const PhoebePet: React.FC<PhoebePetProps> = ({ ready = true }) => {
       } else {
         p.y = clamp(p.y, nextBounds.minY, nextBounds.maxY);
       }
-      applyDomTransforms();
+      applyDomTransforms(next);
     };
 
     let layoutObserver: ResizeObserver | null = null;
     const parentEl = layerRef.current?.parentElement;
     if (parentEl && typeof ResizeObserver !== 'undefined') {
-      layoutObserver = new ResizeObserver(resyncPeekLayout);
+      layoutObserver = new ResizeObserver(() => {
+        if (peekRef.current.phase === 'peeking') {
+          resyncPeekLayout();
+        } else if (peekRef.current.phase === 'active' && standingRef.current) {
+          syncStandingOnScroll();
+        }
+      });
       layoutObserver.observe(parentEl);
     }
 
     let fontsCancelled = false;
     document.fonts?.ready.then(() => {
-      if (!fontsCancelled) resyncPeekLayout();
+      if (fontsCancelled) return;
+      if (peekRef.current.phase === 'peeking') {
+        resyncPeekLayout();
+      } else if (peekRef.current.phase === 'active' && standingRef.current) {
+        syncStandingOnScroll();
+      }
     });
 
     window.addEventListener('scroll', handleScroll, { passive: true });
@@ -1300,7 +1438,16 @@ export const PhoebePet: React.FC<PhoebePetProps> = ({ ready = true }) => {
       }
       stopLoop();
     };
-  }, [applyDomTransforms, readSafeBottom, refreshPlatforms, stopLoop, syncPeekToAvatar, wakeLoop]);
+  }, [
+    applyDomTransforms,
+    getDocOrigin,
+    readSafeBottom,
+    refreshPlatforms,
+    setStandingSurface,
+    stopLoop,
+    syncPeekToAvatar,
+    wakeLoop,
+  ]);
 
   // 桌面端鼠标靠近时身体微微向光标方向倾斜
   useEffect(() => {
@@ -1354,7 +1501,7 @@ export const PhoebePet: React.FC<PhoebePetProps> = ({ ready = true }) => {
     }
     p.lastTapAt = now;
 
-    standingRef.current = null;
+    setStandingSurface(null);
     ignorePlatformsUntilFloorRef.current = false;
     refreshPlatforms(true);
 
@@ -1367,9 +1514,10 @@ export const PhoebePet: React.FC<PhoebePetProps> = ({ ready = true }) => {
     p.angleVel += dir * (90 + p.tapCombo * 24);
     p.vy = -(285 + p.tapCombo * 38);
     p.vx += dir * (20 + p.tapCombo * 10);
+    applyDomTransforms();
     speakRandom(240);
     wakeLoop();
-  }, [refreshPlatforms, speakRandom, wakeLoop]);
+  }, [applyDomTransforms, refreshPlatforms, setStandingSurface, speakRandom, wakeLoop]);
 
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (e.button !== 0 && e.pointerType === 'mouse') return;
@@ -1377,6 +1525,9 @@ export const PhoebePet: React.FC<PhoebePetProps> = ({ ready = true }) => {
 
     const p = physRef.current;
     const isPeekingNow = peekRef.current.phase === 'peeking';
+    if (!isPeekingNow && standingRef.current && syncStandingRect(standingRef.current)) {
+      p.y = standingRef.current.top - (p.size - getFootInset(p.size));
+    }
     const layerRect = isPeekingNow ? layerRef.current?.getBoundingClientRect() : null;
     const currentX = isPeekingNow ? (layerRect?.left ?? 0) + p.x : p.x;
     const currentY = isPeekingNow ? (layerRect?.top ?? 0) + p.y : p.y;
@@ -1442,6 +1593,7 @@ export const PhoebePet: React.FC<PhoebePetProps> = ({ ready = true }) => {
 
     const now = performance.now();
     let pulledFromAvatar = false;
+    let exitedDocAnchor = false;
     if (!p.dragging) {
       const moved = Math.hypot(e.clientX - p.startClientX, e.clientY - p.startClientY);
       const dragThreshold =
@@ -1460,12 +1612,13 @@ export const PhoebePet: React.FC<PhoebePetProps> = ({ ready = true }) => {
           peekRef.current.hoverBoost = 0;
           peekRef.current.nudgeStartTime = 0;
           clearNudgeTimer();
-          clearPeekLayer();
+          clearPeekLayer(true);
           setPhase('active');
           refreshPlatforms(true);
         }
+        exitedDocAnchor = docAnchoredRef.current;
         p.dragging = true;
-        standingRef.current = null;
+        setStandingSurface(null);
         ignorePlatformsUntilFloorRef.current = false;
         p.vx = 0;
         p.vy = 0;
@@ -1484,7 +1637,7 @@ export const PhoebePet: React.FC<PhoebePetProps> = ({ ready = true }) => {
     const bounds = getBounds(vw, vh, p.size, p.safeBottom);
     p.x = clamp(e.clientX - p.grabOffsetX, bounds.minX, bounds.maxX);
     p.y = clamp(e.clientY - p.grabOffsetY, bounds.minY, bounds.maxY);
-    if (pulledFromAvatar) {
+    if (pulledFromAvatar || exitedDocAnchor) {
       applyDomTransforms({ vw, vh });
     }
 
