@@ -55,6 +55,13 @@ export const OpeningGate: React.FC<OpeningGateProps> = ({ onStartMorph, onMorphC
     // 确保主页处于顶部，精准测算共享元素落点坐标
     forceScrollToTop();
 
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      setIsMorphing(true);
+      onStartMorph();
+      onMorphComplete();
+      return;
+    }
+
     const nextEyebrow = computeFlipDelta(eyebrowRef.current, '[data-shared-eyebrow="tarokiki"]');
     const nextWordmark = computeFlipDelta(wordmarkRef.current, '[data-shared-wordmark="tarokiki"]');
     const nextMotto = computeFlipDelta(mottoRef.current, '[data-shared-motto="tarokiki"]');
@@ -72,6 +79,9 @@ export const OpeningGate: React.FC<OpeningGateProps> = ({ onStartMorph, onMorphC
     }, MORPH_DURATION_MS);
   };
 
+  const handleEnterRef = useRef(handleEnter);
+  handleEnterRef.current = handleEnter;
+
   useEffect(() => {
     return () => {
       if (finishTimerRef.current !== null) {
@@ -83,9 +93,10 @@ export const OpeningGate: React.FC<OpeningGateProps> = ({ onStartMorph, onMorphC
   useEffect(() => {
     if (isMorphing) return;
     const onKeyDown = (e: KeyboardEvent) => {
+      if (e.repeat || e.metaKey || e.ctrlKey || e.altKey) return;
       if (e.key === 'Enter' || e.key === ' ') {
         e.preventDefault();
-        handleEnter();
+        handleEnterRef.current();
       }
     };
     window.addEventListener('keydown', onKeyDown);

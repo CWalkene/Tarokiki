@@ -4,6 +4,7 @@ import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { useRadioActions } from '../context/RadioContext';
 import { ARTIST_LINKS } from '../data/siteData';
 import { preloadConcertBackdrop } from '../utils/concertBackdrop';
+import { isRouteReady, preloadNonLiveRoutes, preloadRoute } from '../utils/routePreload';
 import { StarSparkle } from './EditorialOrnaments';
 
 const NAV_ITEMS = [
@@ -26,7 +27,10 @@ interface PortalBurst {
   y: number;
   radius: number;
   fallback: boolean;
+  theme: 'concert' | 'cream';
 }
+
+type PortalDirection = 'to-concert' | 'from-concert';
 
 interface ViewTransitionLike {
   ready: Promise<void>;
@@ -50,6 +54,8 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
   const hasMeasuredDesktopRef = useRef(false);
   const hasMeasuredMobileRef = useRef(false);
   const portalNavigatingRef = useRef(false);
+  const portalSeqRef = useRef(0);
+  const portalNavTimerRef = useRef<number | null>(null);
   const portalTimerRef = useRef<number | null>(null);
 
   const isLivePage = pathname === '/live' || pathname.startsWith('/live/');
@@ -150,13 +156,37 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
     return () => window.clearTimeout(timer);
   }, []);
 
+  // 在演出页空闲时预热其余栏目分包，保证点击其他页面胶囊扩散时同步渲染无空白帧
+  useEffect(() => {
+    if (!isLivePage) return;
+    const win = window as Window & {
+      requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
+      cancelIdleCallback?: (id: number) => void;
+    };
+    if (typeof win.requestIdleCallback === 'function') {
+      const idleId = win.requestIdleCallback(preloadNonLiveRoutes, { timeout: 1500 });
+      return () => win.cancelIdleCallback?.(idleId);
+    }
+    const timer = window.setTimeout(preloadNonLiveRoutes, 600);
+    return () => window.clearTimeout(timer);
+  }, [isLivePage]);
+
+  const clearPortalTimers = useCallback(() => {
+    if (portalNavTimerRef.current !== null) {
+      window.clearTimeout(portalNavTimerRef.current);
+      portalNavTimerRef.current = null;
+    }
+    if (portalTimerRef.current !== null) {
+      window.clearTimeout(portalTimerRef.current);
+      portalTimerRef.current = null;
+    }
+  }, []);
+
   useEffect(() => {
     return () => {
-      if (portalTimerRef.current !== null) {
-        window.clearTimeout(portalTimerRef.current);
-      }
+      clearPortalTimers();
     };
-  }, []);
+  }, [clearPortalTimers]);
 
   useEffect(() => {
     setHoverPill((prev) => (prev.visible ? { ...prev, visible: false, glide: false } : prev));
@@ -164,8 +194,11 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
       portalNavigatingRef.current = false;
       return;
     }
-    window.scrollTo({ top: 0, behavior: 'smooth' });
-  }, [pathname]);
+    clearPortalTimers();
+    setPortalBurst(null);
+    const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    window.scrollTo({ top: 0, behavior: reduced ? 'auto' : 'smooth' });
+  }, [clearPortalTimers, pathname]);
 
   const handleNavEnter = (index: number) => {
     const item = NAV_ITEMS[index];
@@ -176,6 +209,8 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
         setHoverPill((prev) => (prev.visible ? { ...prev, visible: false, glide: false } : prev));
         return;
       }
+    } else if (isLivePage && item) {
+      void preloadRoute(item.to);
     }
     if (index === activeIndex) {
       setHoverPill((prev) => (prev.visible ? { ...prev, visible: false, glide: false } : prev));
@@ -196,11 +231,152 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
     setHoverPill((prev) => (prev.visible ? { ...prev, visible: false, glide: false } : prev));
   };
 
-  // 点击已激活的当前栏时平滑回到页面顶部，贴合移动端单手浏览直觉
-  const handleStandardNavClick = (index: number) => {
-    if (index === activeIndex && window.scrollY > 12) {
-      window.scrollTo({ top: 0, behavior: 'smooth' });
+  const isPlainPrimaryClick = (e: React.MouseEvent<HTMLAnchorElement>) =>
+    !e.defaultPrevented &&
+    e.button === 0 &&
+    !e.metaKey &&
+    !e.ctrlKey &&
+    !e.shiftKey &&
+    !e.altKey;
+
+  const triggerPortalNavigation = (
+    targetTo: string,
+    originEl: HTMLElement,
+    direction: PortalDirection,
+  ) => {
+    const rect = originEl.getBoundingClientRect();
+    const x = rect.left + rect.width / 2;
+    const y = rect.top + rect.height / 2;
+    const startRadius = Math.max(rect.width, rect.height) * 0.42;
+    const endRadius = Math.hypot(
+      Math.max(x, window.innerWidth - x),
+      Math.max(y, window.innerHeight - y),
+    );
+
+    const seq = ++portalSeqRef.current;
+    const burstId = Date.now();
+    const doc = document as DocumentWithViewTransition;
+    const isToConcert = direction === 'to-concert';
+    clearPortalTimers();
+
+    const runTransition = () => {
+      if (portalSeqRef.current !== seq) return;
+
+      if (typeof doc.startViewTransition === 'function') {
+        portalNavigatingRef.current = true;
+        document.documentElement.classList.add('concert-portal-transition');
+
+        const transition = doc.startViewTransition(() => {
+          document.documentElement.classList.toggle('theme-concert', isToConcert);
+          window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
+          flushSync(() => {
+            setHoverPill((prev) =>
+              prev.visible ? { ...prev, visible: false, glide: false } : prev,
+            );
+            navigate(targetTo, isToConcert ? { state: { fromPortal: true } } : undefined);
+          });
+        });
+
+        transition.ready
+          .then(() => {
+            document.documentElement.animate(
+              {
+                clipPath: [
+                  `circle(${startRadius}px at ${x}px ${y}px)`,
+                  `circle(${endRadius}px at ${x}px ${y}px)`,
+                ],
+              },
+              {
+                duration: 780,
+                easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
+                pseudoElement: '::view-transition-new(root)',
+              },
+            );
+          })
+          .catch(() => {
+            if (portalSeqRef.current === seq) {
+              portalNavigatingRef.current = false;
+              document.documentElement.classList.remove('concert-portal-transition');
+            }
+          });
+
+        transition.finished.finally(() => {
+          if (portalSeqRef.current === seq) {
+            portalNavigatingRef.current = false;
+            document.documentElement.classList.remove('concert-portal-transition');
+          }
+        });
+        return;
+      }
+
+      // 降级：不支持 View Transition API 时以圆形幕布扩散切换
+      portalNavigatingRef.current = true;
+      setPortalBurst({
+        id: burstId,
+        x,
+        y,
+        radius: endRadius,
+        fallback: true,
+        theme: isToConcert ? 'concert' : 'cream',
+      });
+      portalNavTimerRef.current = window.setTimeout(() => {
+        portalNavTimerRef.current = null;
+        window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
+        navigate(targetTo, isToConcert ? { state: { fromPortal: true } } : undefined);
+      }, 340);
+      portalTimerRef.current = window.setTimeout(() => {
+        setPortalBurst((prev) => (prev?.id === burstId ? null : prev));
+        portalTimerRef.current = null;
+      }, 800);
+    };
+
+    if (!isToConcert && !isRouteReady(targetTo)) {
+      void preloadRoute(targetTo).then(runTransition);
+      return;
     }
+
+    runTransition();
+  };
+
+  const resolveNavPillElement = (index: number, fallbackEl: HTMLElement): HTMLElement => {
+    const candidates = [desktopItemRefs.current[index], mobileItemRefs.current[index]];
+    for (const candidate of candidates) {
+      if (!candidate) continue;
+      const rect = candidate.getBoundingClientRect();
+      if (rect.width > 0 && rect.height > 0) return candidate;
+    }
+    return fallbackEl;
+  };
+
+  // 点击已激活的当前栏时平滑回到页面顶部；在演出页点击其他栏时从目标胶囊扩散切换
+  const handleStandardNavClick = (
+    index: number,
+    e: React.MouseEvent<HTMLAnchorElement>,
+    preferNavPillOrigin = false,
+  ) => {
+    if (index === activeIndex) {
+      if (window.scrollY > 12) {
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      }
+      return;
+    }
+    if (!isLivePage || !isPlainPrimaryClick(e)) return;
+
+    const targetItem = NAV_ITEMS[index];
+    if (!targetItem) return;
+
+    const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (prefersReducedMotion) return;
+
+    e.preventDefault();
+    if (e.detail > 0) {
+      e.currentTarget.blur();
+    }
+
+    const originEl = preferNavPillOrigin
+      ? resolveNavPillElement(index, e.currentTarget)
+      : e.currentTarget;
+    triggerPortalNavigation(targetItem.to, originEl, 'from-concert');
   };
 
   const handleLiveLinkClick = (e: React.MouseEvent<HTMLAnchorElement>) => {
@@ -210,14 +386,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
       }
       return;
     }
-    if (
-      e.defaultPrevented ||
-      e.button !== 0 ||
-      e.metaKey ||
-      e.ctrlKey ||
-      e.shiftKey ||
-      e.altKey
-    ) {
+    if (!isPlainPrimaryClick(e)) {
       return;
     }
 
@@ -232,71 +401,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
       e.currentTarget.blur();
     }
     preloadConcertBackdrop();
-
-    const rect = e.currentTarget.getBoundingClientRect();
-    const x = rect.left + rect.width / 2;
-    const y = rect.top + rect.height / 2;
-    const startRadius = Math.max(rect.width, rect.height) * 0.42;
-    const endRadius = Math.hypot(
-      Math.max(x, window.innerWidth - x),
-      Math.max(y, window.innerHeight - y),
-    );
-
-    const doc = document as DocumentWithViewTransition;
-    const burstId = Date.now();
-    if (portalTimerRef.current !== null) {
-      window.clearTimeout(portalTimerRef.current);
-    }
-
-    if (typeof doc.startViewTransition === 'function') {
-      portalNavigatingRef.current = true;
-      document.documentElement.classList.add('concert-portal-transition');
-
-      const transition = doc.startViewTransition(() => {
-        document.documentElement.classList.add('theme-concert');
-        window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
-        flushSync(() => {
-          navigate('/live', { state: { fromPortal: true } });
-        });
-      });
-
-      transition.ready
-        .then(() => {
-          document.documentElement.animate(
-            {
-              clipPath: [
-                `circle(${startRadius}px at ${x}px ${y}px)`,
-                `circle(${endRadius}px at ${x}px ${y}px)`,
-              ],
-            },
-            {
-              duration: 780,
-              easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
-              pseudoElement: '::view-transition-new(root)',
-            },
-          );
-        })
-        .catch(() => {
-          document.documentElement.classList.remove('concert-portal-transition');
-        });
-
-      transition.finished.finally(() => {
-        document.documentElement.classList.remove('concert-portal-transition');
-      });
-      return;
-    }
-
-    // 降级：不支持 View Transition API 时以圆形暗夜星海幕布扩散切换
-    portalNavigatingRef.current = true;
-    setPortalBurst({ id: burstId, x, y, radius: endRadius, fallback: true });
-    window.setTimeout(() => {
-      window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
-      navigate('/live', { state: { fromPortal: true } });
-    }, 340);
-    portalTimerRef.current = window.setTimeout(() => {
-      setPortalBurst((prev) => (prev?.id === burstId ? null : prev));
-      portalTimerRef.current = null;
-    }, 800);
+    triggerPortalNavigation('/live', e.currentTarget, 'to-concert');
   };
 
   return (
@@ -314,7 +419,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
           <Link
             to="/"
             aria-label="Tarokiki — 首页"
-            onClick={() => handleStandardNavClick(0)}
+            onClick={(e) => handleStandardNavClick(0, e, true)}
             className="group flex items-center gap-2"
           >
             <StarSparkle size={18} className="twinkle text-[var(--color-rose)]" />
@@ -354,7 +459,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
                   to={item.to}
                   end={item.to === '/'}
                   onClick={
-                    isLiveItem ? handleLiveLinkClick : () => handleStandardNavClick(index)
+                    isLiveItem ? handleLiveLinkClick : (e) => handleStandardNavClick(index, e)
                   }
                   className={({ isActive }) => {
                     if (isLiveItem && !isActive) {
@@ -388,7 +493,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
             <Link
               to="/"
               aria-label="Tarokiki — 首页"
-              onClick={() => handleStandardNavClick(0)}
+              onClick={(e) => handleStandardNavClick(0, e, true)}
               className="group flex items-center gap-2.5"
             >
               <StarSparkle size={20} className="twinkle text-[var(--color-rose)]" />
@@ -439,7 +544,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
                     to={item.to}
                     end={item.to === '/'}
                     onClick={
-                      isLiveItem ? handleLiveLinkClick : () => handleStandardNavClick(index)
+                      isLiveItem ? handleLiveLinkClick : (e) => handleStandardNavClick(index, e)
                     }
                     onMouseEnter={() => handleNavEnter(index)}
                     onFocus={() => handleNavEnter(index)}
@@ -535,23 +640,17 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
             </div>
 
             <div className="mt-12 flex flex-col gap-3 border-t border-[var(--color-line)] pt-6 text-xs text-[var(--color-ink-mute)] md:flex-row md:items-center md:justify-between">
-              <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-1">
-                <span className="script text-2xl leading-none text-[var(--color-rose)]">
-                  By{' '}
-                  <a
-                    href="https://github.com/CWalkene/Tarokiki"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="link-soft transition-colors hover:text-[var(--color-rose-deep)]"
-                  >
-                    CWalkene
-                  </a>
-                </span>
-                <span aria-hidden="true" className="hidden sm:inline">
-                  ·
-                </span>
-                <p>音乐、歌词与影像版权归原作者及版权方所有</p>
-              </div>
+              <p className="script text-2xl leading-none text-[var(--color-rose)]">
+                By{' '}
+                <a
+                  href="https://github.com/CWalkene/Tarokiki"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="link-soft transition-colors hover:text-[var(--color-rose-deep)]"
+                >
+                  CWalkene
+                </a>
+              </p>
               <p className="script text-2xl leading-none text-[var(--color-rose)]">
                 For{' '}
                 <a
@@ -573,7 +672,9 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
         <div
           key={`fb-${portalBurst.id}`}
           aria-hidden="true"
-          className="concert-portal-fallback"
+          className={`concert-portal-fallback ${
+            portalBurst.theme === 'cream' ? 'concert-portal-fallback--cream' : ''
+          }`}
           style={
             {
               '--portal-x': `${portalBurst.x}px`,

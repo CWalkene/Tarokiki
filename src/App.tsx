@@ -7,18 +7,9 @@ import { RadioDock } from './components/RadioDock';
 import { RadioProvider, useRadioActions } from './context/RadioContext';
 import { type GatePhase, HomePage } from './pages/HomePage';
 import { LivePage } from './pages/LivePage';
+import { AboutPage, GalleryPage, MusicPage } from './utils/routePreload';
 import { forceScrollToTop } from './utils/scroll';
 
-// 首页与演出页同步打包以保证首屏及演出胶囊扩散零等待；其余栏目与桌宠按需懒加载
-const MusicPage = lazy(() =>
-  import('./pages/MusicPage').then((m) => ({ default: m.MusicPage })),
-);
-const GalleryPage = lazy(() =>
-  import('./pages/GalleryPage').then((m) => ({ default: m.GalleryPage })),
-);
-const AboutPage = lazy(() =>
-  import('./pages/AboutPage').then((m) => ({ default: m.AboutPage })),
-);
 const loadPhoebePet = () =>
   import('./components/PhoebePet').then((m) => ({ default: m.PhoebePet }));
 const PhoebePet = lazy(loadPhoebePet);
@@ -104,6 +95,7 @@ const AppShell: React.FC = () => {
           showSiteShell ? 'opacity-100' : 'pointer-events-none opacity-0'
         }`}
         aria-hidden={!showSiteShell}
+        inert={!showSiteShell}
       >
         <Layout>
           <Suspense fallback={<div className="min-h-[60dvh]" />}>

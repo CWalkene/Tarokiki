@@ -19,8 +19,10 @@ export const GalleryPage: React.FC = () => {
     setLightboxIndex((prev) => (prev === null ? null : (prev + 1) % total));
   }, [total]);
 
+  const isLightboxOpen = lightboxIndex !== null;
+
   useEffect(() => {
-    if (lightboxIndex === null) return;
+    if (!isLightboxOpen) return;
 
     const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
@@ -40,7 +42,7 @@ export const GalleryPage: React.FC = () => {
       document.body.style.overflow = prevOverflow;
       window.removeEventListener('keydown', onKeyDown);
     };
-  }, [lightboxIndex, showNext, showPrev]);
+  }, [isLightboxOpen, showNext, showPrev]);
 
   const handleTouchStart = (e: React.TouchEvent<HTMLDivElement>) => {
     if (e.touches.length !== 1) return;
@@ -87,7 +89,7 @@ export const GalleryPage: React.FC = () => {
         {GALLERY_ITEMS.map((item, idx) => (
           <figure
             key={item.id}
-            className="glass-card cv-card group mb-4 break-inside-avoid overflow-hidden rounded-[1.5rem] p-2 transition-all duration-300 hover:-translate-y-0.5 hover:shadow-[0_24px_50px_-20px_rgba(184,154,196,0.42)] sm:mb-5 sm:rounded-[1.75rem] sm:p-2.5 lg:mb-6"
+            className="glass-card group mb-4 break-inside-avoid overflow-hidden rounded-[1.5rem] p-2 transition-all duration-300 hover:-translate-y-0.5 hover:shadow-[0_24px_50px_-20px_rgba(184,154,196,0.42)] sm:mb-5 sm:rounded-[1.75rem] sm:p-2.5 lg:mb-6"
           >
             <button
               type="button"
