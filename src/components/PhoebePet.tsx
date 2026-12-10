@@ -52,6 +52,7 @@ const PEEK_NUDGE_INTERVAL_MS = 4500;
 const PEEK_NUDGE_DURATION_MS = 540;
 const PEEK_INIT_DELAY_MS = 220;
 const PLATFORM_EDGE_TOLERANCE = 10;
+const SCROLL_LAND_SUPPRESS_MS = 240;
 const AVATAR_PEEK_ROUTES = new Set(['/', '/about']);
 
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
@@ -176,6 +177,8 @@ export const PhoebePet: React.FC<PhoebePetProps> = ({ ready = true }) => {
 
   const platformsRef = useRef<TextPlatform[]>([]);
   const standingRef = useRef<StandingSurface | null>(null);
+  const ignorePlatformsUntilFloorRef = useRef<boolean>(false);
+  const lastScrollAtRef = useRef<number>(-Infinity);
 
   const peekRef = useRef<{
     phase: PetPhase;
@@ -629,7 +632,11 @@ export const PhoebePet: React.FC<PhoebePetProps> = ({ ready = true }) => {
           if (!valid || !onSpan || standY < bounds.minY - 6 || standY > bounds.maxY + 2) {
             standingRef.current = null;
             standing = null;
-            refreshPlatforms(true);
+            if (!valid || standY < bounds.minY - 6) {
+              ignorePlatformsUntilFloorRef.current = true;
+            } else {
+              refreshPlatforms(true);
+            }
             if (p.y > bounds.maxY) {
               p.y = bounds.maxY;
             }
@@ -639,6 +646,9 @@ export const PhoebePet: React.FC<PhoebePetProps> = ({ ready = true }) => {
         }
 
         const onFloor = !standing && p.y >= bounds.maxY - 0.5 && Math.abs(p.vy) < 1;
+        if (onFloor) {
+          ignorePlatformsUntilFloorRef.current = false;
+        }
         const isGrounded = Boolean(standing) || onFloor;
 
         if (!isGrounded) {
@@ -687,9 +697,12 @@ export const PhoebePet: React.FC<PhoebePetProps> = ({ ready = true }) => {
             p.vy = Math.abs(p.vy) * CEILING_BOUNCE;
           }
 
-          // 单向文字平台着陆检测：仅下落时脚底穿过文字顶边才落脚，上升与拖动完全穿透
+          // 单向文字平台着陆检测：仅下落时脚底穿过文字顶边才落脚，上升与拖动完全穿透；滚动期间或落脚点滚消失后直接落底
+          const allowPlatformLanding =
+            !ignorePlatformsUntilFloorRef.current &&
+            now - lastScrollAtRef.current > SCROLL_LAND_SUPPRESS_MS;
           let landedOnPlatform = false;
-          if (p.vy > 0) {
+          if (p.vy > 0 && allowPlatformLanding) {
             const nextFootY = p.y + p.size - footInset;
             const footX = p.x + p.size * 0.5;
             const platforms = platformsRef.current;
@@ -1013,6 +1026,7 @@ export const PhoebePet: React.FC<PhoebePetProps> = ({ ready = true }) => {
         const standing = standingRef.current;
         if (standing && !syncStandingRect(standing)) {
           standingRef.current = null;
+          ignorePlatformsUntilFloorRef.current = false;
           wakeLoop();
         }
       }, 80);
@@ -1169,27 +1183,27 @@ export const PhoebePet: React.FC<PhoebePetProps> = ({ ready = true }) => {
         const standY = standing.top - (p.size - footInset);
 
         if (!valid || standY < bounds.minY) {
-          // 坐着的文字滚出屏幕顶部，从文字上滑落并寻找下方新落脚点
+          // 坐着的文字滚出屏幕顶部或消失时，直接掉到最下面，不再中途落脚
           standingRef.current = null;
+          ignorePlatformsUntilFloorRef.current = true;
           p.y = Math.max(bounds.minY, standY);
-          refreshPlatforms(true);
           wakeLoop();
         } else if (standY >= bounds.maxY) {
           // 文字滚出屏幕底部时，菲比留在地板上不随文字消失
           standingRef.current = null;
+          ignorePlatformsUntilFloorRef.current = false;
           p.y = bounds.maxY;
           applyDomTransforms(vp);
         } else {
           p.y = standY;
           applyDomTransforms(vp);
         }
-      } else if (rafRef.current !== null) {
-        refreshPlatforms(false);
       }
     };
 
     const handleScroll = () => {
       if (peekRef.current.phase !== 'active') return;
+      lastScrollAtRef.current = performance.now();
       if (scrollRafRef.current !== null) return;
       scrollRafRef.current = window.requestAnimationFrame(runScrollSync);
     };
@@ -1341,6 +1355,7 @@ export const PhoebePet: React.FC<PhoebePetProps> = ({ ready = true }) => {
     p.lastTapAt = now;
 
     standingRef.current = null;
+    ignorePlatformsUntilFloorRef.current = false;
     refreshPlatforms(true);
 
     const dir = Math.random() > 0.5 ? 1 : -1;
@@ -1451,6 +1466,7 @@ export const PhoebePet: React.FC<PhoebePetProps> = ({ ready = true }) => {
         }
         p.dragging = true;
         standingRef.current = null;
+        ignorePlatformsUntilFloorRef.current = false;
         p.vx = 0;
         p.vy = 0;
         setIsDragging(true);
