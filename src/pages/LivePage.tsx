@@ -178,7 +178,7 @@ export const LivePage: React.FC = () => {
 
           <h1
             aria-label="鸣潮演唱会"
-            className="font-editorial-cn mt-5 flex flex-wrap items-baseline gap-x-1.5 text-5xl leading-none font-medium tracking-[0.12em] sm:gap-x-2.5 sm:text-6xl md:text-7xl lg:text-[5.25rem]"
+            className="font-editorial-cn mt-5 flex flex-nowrap items-baseline gap-x-1 text-[clamp(2.25rem,10.5vw,3rem)] leading-none font-medium tracking-[0.1em] whitespace-nowrap sm:flex-wrap sm:gap-x-2.5 sm:text-6xl sm:tracking-[0.12em] md:text-7xl lg:text-[5.25rem]"
           >
             {HERO_TITLE_CHARS.map((char, idx) => (
               <span

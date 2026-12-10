@@ -896,20 +896,18 @@ input[type="range"].dream-range--compact::-moz-range-thumb {
     0 0 0 4px rgba(126, 196, 255, 0.22);
 }
 
+/* 仅动画 opacity 与 transform，避免 iOS WebKit 在 blur + 大半径 text-shadow 下出现合成层裁剪与闪烁 */
 @keyframes concert-char-reveal {
   0% {
     opacity: 0;
-    transform: translate3d(-12px, 20px, 0) scale(0.94);
-    filter: blur(6px);
+    transform: translate3d(-10px, 18px, 0) scale(0.92);
   }
   65% {
     opacity: 1;
-    filter: blur(0);
   }
   100% {
     opacity: 1;
     transform: translate3d(0, 0, 0) scale(1);
-    filter: blur(0);
   }
 }
 
@@ -937,7 +935,10 @@ input[type="range"].dream-range--compact::-moz-range-thumb {
 
 .concert-title-char {
   display: inline-block;
+  padding: 0.06em 0.02em;
   color: #f4f9ff;
+  -webkit-backface-visibility: hidden;
+  backface-visibility: hidden;
   text-shadow:
     0 2px 5px rgba(2, 6, 18, 0.92),
     0 2px 20px rgba(102, 184, 255, 0.62),
