@@ -142,9 +142,9 @@ export const TarokikiWordmark: React.FC<TarokikiWordmarkProps> = ({
 );
 
 export const PoeticMotto: React.FC<{ className?: string }> = ({ className = '' }) => (
-  <div className={`inline-flex flex-col items-center ${className}`}>
-    <div className="inline-flex items-center justify-center px-2 py-1.5 sm:px-4">
-      <p className="font-editorial-cn flex flex-wrap items-baseline justify-center gap-y-1 text-lg tracking-[0.14em] text-[var(--color-ink)] sm:text-2xl md:text-[1.75rem]">
+  <div className={`inline-flex max-w-full flex-col items-center ${className}`}>
+    <div className="inline-flex max-w-full items-center justify-center px-0 py-1.5 sm:px-4">
+      <p className="font-editorial-cn flex flex-nowrap items-baseline justify-center whitespace-nowrap text-[clamp(0.78rem,3.6vw,1.125rem)] tracking-[0.06em] text-[var(--color-ink)] sm:text-2xl sm:tracking-[0.14em] md:text-[1.75rem]">
         <span
           aria-hidden="true"
           className="mr-0.5 text-[1.08em] leading-none font-normal text-[var(--color-rose)] select-none"
