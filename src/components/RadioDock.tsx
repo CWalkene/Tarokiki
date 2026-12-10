@@ -306,7 +306,7 @@ export const RadioDock: React.FC = () => {
       : ' · ';
   const displayTitle = currentTrack
     ? `${currentTrack.title}${currentTrack.subtitle ? `${titleSeparator}${currentTrack.subtitle}` : ''}`
-    : '背景电台载入中…';
+    : '背景音乐载入中…';
 
   const clearCollapseTimer = useCallback(() => {
     if (collapseTimerRef.current !== null) {
@@ -512,7 +512,7 @@ export const RadioDock: React.FC = () => {
     playMode === 'list' ? '列表循环' : playMode === 'shuffle' ? '随机漫游' : '单曲循环';
   const isEffectivelyMuted = isMuted || volume <= 0.001;
   const mainOrbLabel = !effectiveExpanded
-    ? '展开电台控制或播放暂停'
+    ? '展开 BGM 控制或播放暂停'
     : isPlaying
       ? '暂停播放'
       : '开始播放';
@@ -542,7 +542,7 @@ export const RadioDock: React.FC = () => {
       {panelMounted && (
         <aside
           role="dialog"
-          aria-label="Tarokiki 背景电台播放列表"
+          aria-label="背景音乐播放列表"
           data-open={panelVisible ? 'true' : 'false'}
           className={`radio-popover-panel glass-card-strong flex max-h-[min(66dvh,520px)] w-[min(calc(100vw-1.5rem),376px)] flex-col overflow-hidden rounded-[1.75rem] ${
             panelVisible ? 'pointer-events-auto' : 'pointer-events-none'

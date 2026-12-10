@@ -132,14 +132,14 @@ export const AboutPage: React.FC = () => {
         </ol>
       </section>
 
-      {/* 全平台官方收听与关注导航 */}
+      {/* 外部收听与关注导航 */}
       <section className="mt-20">
         <p className="script text-xl text-[var(--color-rose)]">Listen &amp; Follow</p>
         <h2 className="font-display mt-1 text-3xl font-medium text-[var(--color-ink)]">
-          全平台官方入口
+          外部收听导航
         </h2>
         <p className="mt-2 text-sm text-[var(--color-ink-soft)]">
-          国内优先直达 Tarokiki 官方 Bilibili 空间、QQ 音乐与网易云音乐艺人页，同时兼容海外流媒体平台。
+          可前往 Bilibili、QQ 音乐与网易云音乐等平台主页收听完整作品，同时附海外流媒体检索入口。
         </p>
 
         <div className="mt-7 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">

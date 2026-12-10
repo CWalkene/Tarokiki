@@ -309,25 +309,25 @@ export const OFFICIAL_PLATFORMS = [
   {
     name: 'Bilibili 哔哩哔哩',
     region: '国内直连',
-    desc: '官方账号 @Tarokiki_music，含无修音清唱、翻唱日常与音乐会幕后直拍',
+    desc: '创作者主页 @Tarokiki_music，含无修音清唱、翻唱日常与音乐会幕后直拍',
     url: ARTIST_LINKS.bilibili,
   },
   {
     name: 'QQ 音乐',
     region: '国内直连',
-    desc: '歌手官方艺人页，完整收录《鸣潮》《战双帕弥什》正版单曲与原声带',
+    desc: '歌手认证主页、原声专辑与听众乐评集散地',
     url: ARTIST_LINKS.qqmusic,
   },
   {
     name: '网易云音乐',
     region: '国内直连',
-    desc: '官方认证歌手主页、先约电台专辑与深夜乐评集散地',
+    desc: '歌手认证主页、原声专辑与听众乐评集散地',
     url: ARTIST_LINKS.netease,
   },
   {
     name: 'YouTube',
     region: '海外平台',
-    desc: '官方频道 @tarokiki_music，多语种翻唱、原声作品与巡演现场足迹',
+    desc: '频道主页 @tarokiki_music，多语种翻唱、原声作品与巡演现场足迹',
     url: ARTIST_LINKS.youtube,
   },
   {

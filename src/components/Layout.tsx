@@ -603,7 +603,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
               </div>
 
               <div className="shrink-0">
-                <p className="script mb-4 text-lg text-[var(--color-rose)]">收听官方正版</p>
+                <p className="script mb-4 text-lg text-[var(--color-rose)]">外部收听导航</p>
                 <ul className="space-y-2.5">
                   <li>
                     <a

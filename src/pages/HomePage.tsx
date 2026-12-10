@@ -203,12 +203,12 @@ export const HomePage: React.FC<HomePageProps> = ({ gatePhase = 'entered' }) => 
                     {isFeaturedPlaying ? (
                       <>
                         <Pause className="h-3 w-3 fill-current" />
-                        正在电台播放
+                        BGM 播放中
                       </>
                     ) : (
                       <>
                         <Play className="h-3 w-3 fill-current" />
-                        站内播放全曲
+                        设为背景 BGM
                       </>
                     )}
                   </button>

@@ -42,7 +42,7 @@ export const TrackCard: React.FC<TrackCardProps> = React.memo(
           <button
             type="button"
             onClick={() => onTogglePlay(track.id)}
-            aria-label={isActivePlaying ? `暂停 ${track.title}` : `在电台播放 ${track.title}`}
+            aria-label={isActivePlaying ? `暂停 ${track.title}` : `作为背景音乐播放 ${track.title}`}
             className="relative h-24 w-24 shrink-0 overflow-hidden rounded-2xl border-2 border-white shadow-md transition-transform duration-300 group-hover:scale-[1.04] md:mt-3 md:h-32 md:w-32"
           >
             <img
