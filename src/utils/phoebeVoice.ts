@@ -19,6 +19,13 @@ const RANDOM_CLIPS: readonly string[] = [
   'audio/phoebe/feiba-05.mp3',
 ];
 
+const ALL_CLIPS: readonly string[] = [
+  INTRO_CLIP,
+  ...RANDOM_CLIPS.filter((clip) => clip !== INTRO_CLIP),
+];
+
+const VOICE_CACHE_NAME = 'phoebe-voice-v1';
+const PRELOAD_CONCURRENCY = 4;
 const WEB_AUDIO_GAIN = 1;
 
 export interface PlayVoiceOptions {
@@ -45,8 +52,11 @@ class PhoebeVoicePlayer {
   private lastRandomIndex = -1;
   private ctx: AudioContext | null = null;
   private gainNode: GainNode | null = null;
+  private rawBufferCache = new Map<string, ArrayBuffer>();
+  private byteLoadingPromises = new Map<string, Promise<ArrayBuffer | null>>();
   private bufferCache = new Map<string, AudioBuffer>();
   private loadingPromises = new Map<string, Promise<AudioBuffer | null>>();
+  private preloadingStarted = false;
   private activeSource: AudioBufferSourceNode | null = null;
   private fallbackAudioCache = new Map<string, HTMLAudioElement>();
   private activeFallbackAudio: HTMLAudioElement | null = null;
@@ -95,10 +105,56 @@ class PhoebeVoicePlayer {
 
       this.ctx = ctx;
       this.gainNode = gain;
+      this.decodePreloadedBytes(ctx);
       return ctx;
     } catch {
       return null;
     }
+  }
+
+  private async openVoiceCache(): Promise<Cache | null> {
+    if (typeof window === 'undefined' || !('caches' in window)) return null;
+    try {
+      return await window.caches.open(VOICE_CACHE_NAME);
+    } catch {
+      return null;
+    }
+  }
+
+  private fetchBytes(url: string): Promise<ArrayBuffer | null> {
+    const raw = this.rawBufferCache.get(url);
+    if (raw) return Promise.resolve(raw);
+
+    const pending = this.byteLoadingPromises.get(url);
+    if (pending) return pending;
+
+    const promise = (async () => {
+      try {
+        const cache = await this.openVoiceCache();
+        const cachedResp = await cache?.match(url);
+        if (cachedResp && cachedResp.ok) {
+          const buf = await cachedResp.arrayBuffer();
+          this.rawBufferCache.set(url, buf);
+          return buf;
+        }
+
+        const resp = await fetch(url);
+        if (!resp.ok) return null;
+        if (cache) {
+          void cache.put(url, resp.clone()).catch(() => {});
+        }
+        const buf = await resp.arrayBuffer();
+        this.rawBufferCache.set(url, buf);
+        return buf;
+      } catch {
+        return null;
+      } finally {
+        this.byteLoadingPromises.delete(url);
+      }
+    })();
+
+    this.byteLoadingPromises.set(url, promise);
+    return promise;
   }
 
   private loadBuffer(ctx: AudioContext, url: string): Promise<AudioBuffer | null> {
@@ -108,11 +164,13 @@ class PhoebeVoicePlayer {
     const pending = this.loadingPromises.get(url);
     if (pending) return pending;
 
-    const promise = fetch(url)
-      .then((res) => (res.ok ? res.arrayBuffer() : Promise.reject(new Error('load failed'))))
-      .then((buf) => ctx.decodeAudioData(buf))
+    const promise = this.fetchBytes(url)
+      .then((buf) => (buf ? ctx.decodeAudioData(buf.slice(0)) : null))
       .then((decoded) => {
-        this.bufferCache.set(url, decoded);
+        if (decoded) {
+          this.bufferCache.set(url, decoded);
+          this.rawBufferCache.delete(url);
+        }
         this.loadingPromises.delete(url);
         return decoded;
       })
@@ -123,6 +181,41 @@ class PhoebeVoicePlayer {
 
     this.loadingPromises.set(url, promise);
     return promise;
+  }
+
+  private decodePreloadedBytes(ctx: AudioContext) {
+    for (const path of ALL_CLIPS) {
+      const url = resolveAsset(path);
+      if (!this.bufferCache.has(url) && this.rawBufferCache.has(url)) {
+        void this.loadBuffer(ctx, url);
+      }
+    }
+  }
+
+  public preloadAll() {
+    if (typeof window === 'undefined' || this.preloadingStarted) return;
+    this.preloadingStarted = true;
+
+    const urls = ALL_CLIPS.map((path) => resolveAsset(path));
+    let cursor = 0;
+
+    const worker = async () => {
+      while (cursor < urls.length) {
+        const url = urls[cursor];
+        cursor += 1;
+        if (this.bufferCache.has(url)) continue;
+        if (this.ctx) {
+          await this.loadBuffer(this.ctx, url);
+        } else {
+          await this.fetchBytes(url);
+        }
+      }
+    };
+
+    const workerCount = Math.min(PRELOAD_CONCURRENCY, urls.length);
+    for (let i = 0; i < workerCount; i += 1) {
+      void worker();
+    }
   }
 
   private stopActiveNodes() {
@@ -161,6 +254,7 @@ class PhoebeVoicePlayer {
       }
     };
     this.activeFallbackAudio = audio;
+    this.speakingCb?.(true);
     audio.play().catch(() => {
       if (this.playToken === token) {
         this.speakingCb?.(false);
@@ -181,7 +275,6 @@ class PhoebeVoicePlayer {
     const url = resolveAsset(path);
     this.speakingCb = options?.onSpeakingChange ?? this.speakingCb;
     this.stopActiveNodes();
-    this.speakingCb?.(true);
 
     const ctx = this.ensureAudioContext();
     if (!ctx || !this.gainNode) {
@@ -202,6 +295,7 @@ class PhoebeVoicePlayer {
         }
       };
       this.activeSource = source;
+      this.speakingCb?.(true);
       source.start(0);
     };
 

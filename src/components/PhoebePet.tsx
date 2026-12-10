@@ -148,6 +148,11 @@ export const PhoebePet: React.FC<PhoebePetProps> = ({ ready = true }) => {
     }
   }, [isMuted]);
 
+  useEffect(() => {
+    if (!ready) return;
+    phoebeVoice.preloadAll();
+  }, [ready]);
+
   const layerRef = useRef<HTMLDivElement | null>(null);
   const rootRef = useRef<HTMLDivElement | null>(null);
   const bodyRef = useRef<HTMLDivElement | null>(null);
