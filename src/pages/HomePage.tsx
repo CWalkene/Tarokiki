@@ -249,7 +249,7 @@ export const HomePage: React.FC<HomePageProps> = ({ gatePhase = 'entered' }) => 
 
           <blockquote>
             <p className="font-display mx-auto max-w-3xl text-3xl leading-[1.35] text-[var(--color-ink)] italic md:text-5xl">
-              “哈哈哈哈哈哈哈哈哈哈哈哈哈哈”
+              “哈哈哈哈哈哈哈哈哈哈”
             </p>
             <footer className="script mt-8 text-2xl text-[var(--color-rose)]">— Tarokiki</footer>
           </blockquote>
