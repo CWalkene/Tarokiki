@@ -1,0 +1,7 @@
+node_modules
+dist
+dist-ssr
+musics-
+*.local
+.DS_Store
+Thumbs.db

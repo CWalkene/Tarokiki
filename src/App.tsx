@@ -1,0 +1,140 @@
+import React, { Suspense, lazy, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
+import { DreamyBackdrop } from './components/DreamyBackdrop';
+import { Layout } from './components/Layout';
+import { OpeningGate } from './components/OpeningGate';
+import { RadioDock } from './components/RadioDock';
+import { RadioProvider, useRadioActions } from './context/RadioContext';
+import { type GatePhase, HomePage } from './pages/HomePage';
+import { LivePage } from './pages/LivePage';
+import { forceScrollToTop } from './utils/scroll';
+
+// 首页与演出页同步打包以保证首屏及演出胶囊扩散零等待；其余栏目与桌宠按需懒加载
+const MusicPage = lazy(() =>
+  import('./pages/MusicPage').then((m) => ({ default: m.MusicPage })),
+);
+const GalleryPage = lazy(() =>
+  import('./pages/GalleryPage').then((m) => ({ default: m.GalleryPage })),
+);
+const AboutPage = lazy(() =>
+  import('./pages/AboutPage').then((m) => ({ default: m.AboutPage })),
+);
+const loadPhoebePet = () =>
+  import('./components/PhoebePet').then((m) => ({ default: m.PhoebePet }));
+const PhoebePet = lazy(loadPhoebePet);
+
+const AppShell: React.FC = () => {
+  const { pathname } = useLocation();
+  const { startPlayback } = useRadioActions();
+
+  // 从根路径进入时展示开门页；直接访问子路由（如 /music）则直接展示内容
+  const [gatePhase, setGatePhase] = useState<GatePhase>(() =>
+    pathname === '/' ? 'idle' : 'entered',
+  );
+  const enteredFromGateRef = useRef(gatePhase !== 'entered');
+  const isGateLocked = gatePhase !== 'entered';
+
+  useLayoutEffect(() => {
+    if (isGateLocked) {
+      if ('scrollRestoration' in window.history) {
+        window.history.scrollRestoration = 'manual';
+      }
+      forceScrollToTop();
+      document.body.style.overflow = 'hidden';
+
+      const keepAtTop = () => {
+        if (window.scrollY !== 0 || document.documentElement.scrollTop !== 0) {
+          forceScrollToTop();
+        }
+      };
+      window.addEventListener('scroll', keepAtTop, { passive: true });
+      window.addEventListener('load', keepAtTop);
+      window.addEventListener('pageshow', keepAtTop);
+
+      return () => {
+        window.removeEventListener('scroll', keepAtTop);
+        window.removeEventListener('load', keepAtTop);
+        window.removeEventListener('pageshow', keepAtTop);
+        document.body.style.overflow = '';
+      };
+    }
+
+    document.body.style.overflow = '';
+    if (!enteredFromGateRef.current) return;
+    enteredFromGateRef.current = false;
+
+    forceScrollToTop();
+    // 解除 overflow: hidden 后浏览器可能在下一帧完成重排并产生滚动偏移
+    const rafId = window.requestAnimationFrame(() => {
+      forceScrollToTop();
+    });
+    return () => {
+      window.cancelAnimationFrame(rafId);
+    };
+  }, [isGateLocked]);
+
+  const handleStartMorph = () => {
+    startPlayback();
+    void loadPhoebePet();
+    setGatePhase('morphing');
+  };
+
+  useEffect(() => {
+    if (gatePhase === 'entered') return;
+    const timer = window.setTimeout(() => {
+      void loadPhoebePet();
+    }, 1200);
+    return () => window.clearTimeout(timer);
+  }, [gatePhase]);
+
+  const handleMorphComplete = () => {
+    setGatePhase('entered');
+  };
+
+  const showSiteShell = gatePhase !== 'idle';
+
+  return (
+    <>
+      <DreamyBackdrop />
+      {gatePhase !== 'entered' && (
+        <OpeningGate onStartMorph={handleStartMorph} onMorphComplete={handleMorphComplete} />
+      )}
+      <div
+        className={`relative z-10 transition-opacity duration-700 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+          showSiteShell ? 'opacity-100' : 'pointer-events-none opacity-0'
+        }`}
+        aria-hidden={!showSiteShell}
+      >
+        <Layout>
+          <Suspense fallback={<div className="min-h-[60dvh]" />}>
+            <Routes>
+              <Route path="/" element={<HomePage gatePhase={gatePhase} />} />
+              <Route path="/music" element={<MusicPage />} />
+              <Route path="/live" element={<LivePage />} />
+              <Route path="/shows" element={<Navigate to="/live" replace />} />
+              <Route path="/gallery" element={<GalleryPage />} />
+              <Route path="/about" element={<AboutPage />} />
+              <Route path="*" element={<Navigate to="/" replace />} />
+            </Routes>
+          </Suspense>
+        </Layout>
+        <RadioDock />
+        {gatePhase === 'entered' && (
+          <Suspense fallback={null}>
+            <PhoebePet ready />
+          </Suspense>
+        )}
+      </div>
+    </>
+  );
+};
+
+export const App: React.FC = () => {
+  return (
+    <RadioProvider>
+      <AppShell />
+    </RadioProvider>
+  );
+};
+
+export default App;

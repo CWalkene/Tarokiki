@@ -1,0 +1,588 @@
+import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
+import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
+import { useRadioActions } from '../context/RadioContext';
+import { ARTIST_LINKS } from '../data/siteData';
+import { preloadConcertBackdrop } from '../utils/concertBackdrop';
+import { StarSparkle } from './EditorialOrnaments';
+
+const NAV_ITEMS = [
+  { to: '/', label: '首页' },
+  { to: '/music', label: '音乐' },
+  { to: '/live', label: '演出' },
+  { to: '/gallery', label: '画廊' },
+  { to: '/about', label: '关于' },
+];
+
+interface PillMetrics {
+  left: number;
+  width: number;
+  visible: boolean;
+}
+
+interface PortalBurst {
+  id: number;
+  x: number;
+  y: number;
+  radius: number;
+  fallback: boolean;
+}
+
+interface ViewTransitionLike {
+  ready: Promise<void>;
+  finished: Promise<void>;
+}
+
+type DocumentWithViewTransition = Document & {
+  startViewTransition?: (updateCallback: () => void | Promise<void>) => ViewTransitionLike;
+};
+
+export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const { pathname } = useLocation();
+  const navigate = useNavigate();
+  const { ensureTrackPlaying } = useRadioActions();
+
+  const desktopNavRef = useRef<HTMLElement | null>(null);
+  const desktopItemRefs = useRef<(HTMLAnchorElement | null)[]>([]);
+  const mobileNavRef = useRef<HTMLDivElement | null>(null);
+  const mobileItemRefs = useRef<(HTMLAnchorElement | null)[]>([]);
+
+  const hasMeasuredDesktopRef = useRef(false);
+  const hasMeasuredMobileRef = useRef(false);
+  const portalNavigatingRef = useRef(false);
+  const portalTimerRef = useRef<number | null>(null);
+
+  const isLivePage = pathname === '/live' || pathname.startsWith('/live/');
+
+  const activeIndex = NAV_ITEMS.findIndex((item) =>
+    item.to === '/' ? pathname === '/' : pathname === item.to || pathname.startsWith(`${item.to}/`),
+  );
+
+  const [desktopActivePill, setDesktopActivePill] = useState<PillMetrics>({
+    left: 0,
+    width: 0,
+    visible: false,
+  });
+  const [animateDesktopPill, setAnimateDesktopPill] = useState(false);
+
+  const [mobileActivePill, setMobileActivePill] = useState<PillMetrics>({
+    left: 0,
+    width: 0,
+    visible: false,
+  });
+  const [animateMobilePill, setAnimateMobilePill] = useState(false);
+
+  const [hoverPill, setHoverPill] = useState<PillMetrics & { glide: boolean }>({
+    left: 0,
+    width: 0,
+    visible: false,
+    glide: false,
+  });
+  const [portalBurst, setPortalBurst] = useState<PortalBurst | null>(null);
+
+  const syncActivePills = useCallback(
+    (enableMotion: boolean) => {
+      const desktopEl = activeIndex >= 0 ? desktopItemRefs.current[activeIndex] : null;
+      if (desktopEl && desktopEl.offsetWidth > 0) {
+        setAnimateDesktopPill(enableMotion && hasMeasuredDesktopRef.current);
+        setDesktopActivePill({
+          left: desktopEl.offsetLeft,
+          width: desktopEl.offsetWidth,
+          visible: true,
+        });
+        hasMeasuredDesktopRef.current = true;
+      } else {
+        setDesktopActivePill((prev) => (prev.visible ? { ...prev, visible: false } : prev));
+      }
+
+      const mobileEl = activeIndex >= 0 ? mobileItemRefs.current[activeIndex] : null;
+      if (mobileEl && mobileEl.offsetWidth > 0) {
+        setAnimateMobilePill(enableMotion && hasMeasuredMobileRef.current);
+        setMobileActivePill({
+          left: mobileEl.offsetLeft,
+          width: mobileEl.offsetWidth,
+          visible: true,
+        });
+        hasMeasuredMobileRef.current = true;
+      } else {
+        setMobileActivePill((prev) => (prev.visible ? { ...prev, visible: false } : prev));
+      }
+    },
+    [activeIndex],
+  );
+
+  useLayoutEffect(() => {
+    syncActivePills(!portalNavigatingRef.current);
+  }, [syncActivePills]);
+
+  useEffect(() => {
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(() => {
+      syncActivePills(false);
+    });
+    if (desktopNavRef.current) observer.observe(desktopNavRef.current);
+    if (mobileNavRef.current) observer.observe(mobileNavRef.current);
+    return () => observer.disconnect();
+  }, [syncActivePills]);
+
+  useEffect(() => {
+    if (!document.fonts?.ready) return;
+    let cancelled = false;
+    document.fonts.ready.then(() => {
+      if (!cancelled) syncActivePills(false);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [syncActivePills]);
+
+  // 页面空闲时提前预加载演唱会背景图，保证首屏不抢带宽且点击演出胶囊扩散零等待
+  useEffect(() => {
+    const win = window as Window & {
+      requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
+      cancelIdleCallback?: (id: number) => void;
+    };
+    if (typeof win.requestIdleCallback === 'function') {
+      const idleId = win.requestIdleCallback(preloadConcertBackdrop, { timeout: 2200 });
+      return () => win.cancelIdleCallback?.(idleId);
+    }
+    const timer = window.setTimeout(preloadConcertBackdrop, 1400);
+    return () => window.clearTimeout(timer);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (portalTimerRef.current !== null) {
+        window.clearTimeout(portalTimerRef.current);
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    setHoverPill((prev) => (prev.visible ? { ...prev, visible: false, glide: false } : prev));
+    if (portalNavigatingRef.current) {
+      portalNavigatingRef.current = false;
+      return;
+    }
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }, [pathname]);
+
+  const handleNavEnter = (index: number) => {
+    const item = NAV_ITEMS[index];
+    if (item?.to === '/live') {
+      preloadConcertBackdrop();
+      if (!isLivePage) {
+        // 演出入口在浅色页面拥有独立暗夜胶囊外观，不叠加浅粉悬停底色
+        setHoverPill((prev) => (prev.visible ? { ...prev, visible: false, glide: false } : prev));
+        return;
+      }
+    }
+    if (index === activeIndex) {
+      setHoverPill((prev) => (prev.visible ? { ...prev, visible: false, glide: false } : prev));
+      return;
+    }
+    const el = desktopItemRefs.current[index];
+    if (!el || el.offsetWidth === 0) return;
+    setHoverPill((prev) => ({
+      left: el.offsetLeft,
+      width: el.offsetWidth,
+      visible: true,
+      // 首次移入原地淡入，仅在相邻导航项间移动时滑行跟随
+      glide: prev.visible,
+    }));
+  };
+
+  const handleNavLeave = () => {
+    setHoverPill((prev) => (prev.visible ? { ...prev, visible: false, glide: false } : prev));
+  };
+
+  // 点击已激活的当前栏时平滑回到页面顶部，贴合移动端单手浏览直觉
+  const handleStandardNavClick = (index: number) => {
+    if (index === activeIndex && window.scrollY > 12) {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+  };
+
+  const handleLiveLinkClick = (e: React.MouseEvent<HTMLAnchorElement>) => {
+    if (isLivePage) {
+      if (window.scrollY > 12) {
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      }
+      return;
+    }
+    if (
+      e.defaultPrevented ||
+      e.button !== 0 ||
+      e.metaKey ||
+      e.ctrlKey ||
+      e.shiftKey ||
+      e.altKey
+    ) {
+      return;
+    }
+
+    const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    // 在用户点击手势内立刻切歌并确保播放 Brand New Sky（当前页面会话仅自动触发一次），避免浏览器自动播放拦截
+    ensureTrackPlaying('brand-new-sky', { onceKey: 'live-page-theme' });
+    if (prefersReducedMotion) return;
+
+    e.preventDefault();
+    // 鼠标/触控点击跳转时主动移出焦点，避免脚本导航后浏览器残留 :focus-visible 外框
+    if (e.detail > 0) {
+      e.currentTarget.blur();
+    }
+    preloadConcertBackdrop();
+
+    const rect = e.currentTarget.getBoundingClientRect();
+    const x = rect.left + rect.width / 2;
+    const y = rect.top + rect.height / 2;
+    const startRadius = Math.max(rect.width, rect.height) * 0.42;
+    const endRadius = Math.hypot(
+      Math.max(x, window.innerWidth - x),
+      Math.max(y, window.innerHeight - y),
+    );
+
+    const doc = document as DocumentWithViewTransition;
+    const burstId = Date.now();
+    if (portalTimerRef.current !== null) {
+      window.clearTimeout(portalTimerRef.current);
+    }
+
+    if (typeof doc.startViewTransition === 'function') {
+      portalNavigatingRef.current = true;
+      document.documentElement.classList.add('concert-portal-transition');
+
+      const transition = doc.startViewTransition(() => {
+        document.documentElement.classList.add('theme-concert');
+        window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
+        flushSync(() => {
+          navigate('/live', { state: { fromPortal: true } });
+        });
+      });
+
+      transition.ready
+        .then(() => {
+          document.documentElement.animate(
+            {
+              clipPath: [
+                `circle(${startRadius}px at ${x}px ${y}px)`,
+                `circle(${endRadius}px at ${x}px ${y}px)`,
+              ],
+            },
+            {
+              duration: 780,
+              easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
+              pseudoElement: '::view-transition-new(root)',
+            },
+          );
+        })
+        .catch(() => {
+          document.documentElement.classList.remove('concert-portal-transition');
+        });
+
+      transition.finished.finally(() => {
+        document.documentElement.classList.remove('concert-portal-transition');
+      });
+      return;
+    }
+
+    // 降级：不支持 View Transition API 时以圆形暗夜星海幕布扩散切换
+    portalNavigatingRef.current = true;
+    setPortalBurst({ id: burstId, x, y, radius: endRadius, fallback: true });
+    window.setTimeout(() => {
+      window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
+      navigate('/live', { state: { fromPortal: true } });
+    }, 340);
+    portalTimerRef.current = window.setTimeout(() => {
+      setPortalBurst((prev) => (prev?.id === burstId ? null : prev));
+      portalTimerRef.current = null;
+    }, 800);
+  };
+
+  return (
+    <div className="flex min-h-dvh flex-col">
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-4 focus:left-4 focus:z-[60] focus:rounded-full focus:bg-white focus:px-4 focus:py-2 focus:text-sm focus:font-semibold focus:text-[var(--color-ink)] focus:shadow-lg"
+      >
+        跳转到主要内容
+      </a>
+
+      {/* 移动端轻盈刊头（随页面自然滚出，零吸顶高度冗余） */}
+      <div className="px-4 pt-[calc(0.75rem+env(safe-area-inset-top,0px))] pb-1.5 md:hidden">
+        <div className="mx-auto flex max-w-[460px] items-center justify-between px-2">
+          <Link
+            to="/"
+            aria-label="Tarokiki — 首页"
+            onClick={() => handleStandardNavClick(0)}
+            className="group flex items-center gap-2"
+          >
+            <StarSparkle size={18} className="twinkle text-[var(--color-rose)]" />
+            <span className="font-display text-dream text-xl font-semibold tracking-wide">
+              Tarokiki
+            </span>
+          </Link>
+          <span className="script text-base text-[var(--color-rose)]">Vocal Archive</span>
+        </div>
+      </div>
+
+      {/* 移动端常驻吸顶直达胶囊：5 页零折叠直达，C 位突出暗夜星海「✦ 演出」入口 */}
+      <div className="sticky top-[env(safe-area-inset-top,0px)] z-40 px-3 pt-1.5 pb-1 md:hidden">
+        <nav
+          data-primary-nav="true"
+          aria-label="主导航"
+          className="glass-card mx-auto max-w-[460px] rounded-full p-1"
+        >
+          <div ref={mobileNavRef} className="relative grid grid-cols-5 items-center">
+            <span
+              aria-hidden="true"
+              className={`nav-active-pill ${animateMobilePill ? 'nav-active-pill--animated' : ''}`}
+              style={{
+                transform: `translate3d(${mobileActivePill.left}px, 0, 0)`,
+                width: `${mobileActivePill.width}px`,
+                opacity: mobileActivePill.visible ? 1 : 0,
+              }}
+            />
+            {NAV_ITEMS.map((item, index) => {
+              const isLiveItem = item.to === '/live';
+              return (
+                <NavLink
+                  key={item.to}
+                  ref={(el) => {
+                    mobileItemRefs.current[index] = el;
+                  }}
+                  to={item.to}
+                  end={item.to === '/'}
+                  onClick={
+                    isLiveItem ? handleLiveLinkClick : () => handleStandardNavClick(index)
+                  }
+                  className={({ isActive }) => {
+                    if (isLiveItem && !isActive) {
+                      return 'mobile-pill-link nav-link-live-special font-body text-[12px] font-medium';
+                    }
+                    return `mobile-pill-link font-body text-[12px] font-medium ${
+                      isActive ? 'text-[var(--color-ink)]' : 'text-[var(--color-ink-soft)]'
+                    }`;
+                  }}
+                >
+                  <span className="relative z-10 inline-flex items-center gap-1">
+                    {isLiveItem && (
+                      <StarSparkle
+                        size={10}
+                        className="twinkle shrink-0 text-[#8fd0ff] drop-shadow-[0_0_6px_rgba(126,196,255,0.85)]"
+                      />
+                    )}
+                    <span>{item.label}</span>
+                  </span>
+                </NavLink>
+              );
+            })}
+          </div>
+        </nav>
+      </div>
+
+      {/* 桌面端浮空圆角胶囊玻璃顶栏 */}
+      <header className="sticky top-0 z-40 hidden w-full pt-[env(safe-area-inset-top,0px)] md:block">
+        <div className="relative mx-auto max-w-[1200px] px-8 pt-4">
+          <div className="glass-card flex h-[68px] items-center justify-between gap-6 rounded-full px-8">
+            <Link
+              to="/"
+              aria-label="Tarokiki — 首页"
+              onClick={() => handleStandardNavClick(0)}
+              className="group flex items-center gap-2.5"
+            >
+              <StarSparkle size={20} className="twinkle text-[var(--color-rose)]" />
+              <span className="font-display text-dream text-[23px] font-semibold tracking-wide">
+                Tarokiki
+              </span>
+            </Link>
+
+            {/* 桌面端滑动胶囊导航 */}
+            <nav
+              ref={desktopNavRef}
+              data-primary-nav="true"
+              aria-label="主导航"
+              onMouseLeave={handleNavLeave}
+              onBlur={(e) => {
+                if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+                  handleNavLeave();
+                }
+              }}
+              className="relative flex items-center gap-3"
+            >
+              <span
+                aria-hidden="true"
+                className={`nav-hover-pill ${hoverPill.glide ? 'nav-hover-pill--glide' : ''}`}
+                style={{
+                  transform: `translate3d(${hoverPill.left}px, 0, 0)`,
+                  width: `${hoverPill.width}px`,
+                  opacity: hoverPill.visible ? 1 : 0,
+                }}
+              />
+              <span
+                aria-hidden="true"
+                className={`nav-active-pill ${animateDesktopPill ? 'nav-active-pill--animated' : ''}`}
+                style={{
+                  transform: `translate3d(${desktopActivePill.left}px, 0, 0)`,
+                  width: `${desktopActivePill.width}px`,
+                  opacity: desktopActivePill.visible ? 1 : 0,
+                }}
+              />
+              {NAV_ITEMS.map((item, index) => {
+                const isLiveItem = item.to === '/live';
+                return (
+                  <NavLink
+                    key={item.to}
+                    ref={(el) => {
+                      desktopItemRefs.current[index] = el;
+                    }}
+                    to={item.to}
+                    end={item.to === '/'}
+                    onClick={
+                      isLiveItem ? handleLiveLinkClick : () => handleStandardNavClick(index)
+                    }
+                    onMouseEnter={() => handleNavEnter(index)}
+                    onFocus={() => handleNavEnter(index)}
+                    className={({ isActive }) => {
+                      if (isLiveItem && !isActive) {
+                        return 'nav-link nav-link-live-special font-body text-[13px] font-medium';
+                      }
+                      return `nav-link font-body text-[13px] font-medium ${
+                        isActive
+                          ? 'text-[var(--color-ink)]'
+                          : 'text-[var(--color-ink-soft)] hover:text-[var(--color-ink)]'
+                      }`;
+                    }}
+                  >
+                    <span className="relative z-10 inline-flex items-center gap-1.5">
+                      {isLiveItem && (
+                        <StarSparkle
+                          size={11}
+                          className="twinkle text-[#8fd0ff] drop-shadow-[0_0_6px_rgba(126,196,255,0.85)]"
+                        />
+                      )}
+                      <span>{item.label}</span>
+                    </span>
+                  </NavLink>
+                );
+              })}
+            </nav>
+
+            <div className="flex items-center">
+              <span className="script text-base text-[var(--color-rose)]">Vocal Archive</span>
+            </div>
+          </div>
+        </div>
+      </header>
+
+      {/* 页面主体 */}
+      <div id="main-content" tabIndex={-1} className="flex-1 outline-none">
+        <main className="px-4 md:px-8">
+          <div className="mx-auto max-w-[1200px]">{children}</div>
+        </main>
+      </div>
+
+      {/* 刊物风暖玻璃页脚 */}
+      <footer className="mt-24 px-4 pb-[calc(5.5rem+env(safe-area-inset-bottom,0px))] md:px-8 md:pb-12">
+        <div className="mx-auto max-w-[1200px]">
+          <div className="glass-card-warm rounded-[2.5rem] p-7 sm:p-8 md:p-14">
+            <div className="flex flex-col gap-10 md:flex-row md:items-center md:justify-between md:gap-12">
+              <div className="min-w-0">
+                <div className="flex items-center gap-2">
+                  <StarSparkle size={18} className="text-[var(--color-rose)]" />
+                  <p className="font-display text-dream text-2xl font-semibold">Tarokiki</p>
+                </div>
+                <p className="font-handwriting-cn mt-4 text-[clamp(1.35rem,5.4vw,2rem)] leading-relaxed tracking-[0.02em] text-[var(--color-ink)] sm:whitespace-nowrap md:text-[1.95rem] lg:text-[2.6rem]">
+                  德才兼备芋头琦，你看又唱暖人心
+                </p>
+              </div>
+
+              <div className="shrink-0">
+                <p className="script mb-4 text-lg text-[var(--color-rose)]">收听官方正版</p>
+                <ul className="space-y-2.5">
+                  <li>
+                    <a
+                      href={ARTIST_LINKS.bilibili}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="font-body link-soft text-sm font-medium text-[var(--color-ink-soft)] transition-colors hover:text-[var(--color-rose-deep)]"
+                    >
+                      Bilibili 个人空间
+                    </a>
+                  </li>
+                  <li>
+                    <a
+                      href={ARTIST_LINKS.qqmusic}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="font-body link-soft text-sm font-medium text-[var(--color-ink-soft)] transition-colors hover:text-[var(--color-rose-deep)]"
+                    >
+                      QQ 音乐艺人页
+                    </a>
+                  </li>
+                  <li>
+                    <a
+                      href={ARTIST_LINKS.netease}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="font-body link-soft text-sm font-medium text-[var(--color-ink-soft)] transition-colors hover:text-[var(--color-rose-deep)]"
+                    >
+                      网易云音乐艺人页
+                    </a>
+                  </li>
+                </ul>
+              </div>
+            </div>
+
+            <div className="mt-12 flex flex-col gap-3 border-t border-[var(--color-line)] pt-6 text-xs text-[var(--color-ink-mute)] md:flex-row md:items-center md:justify-between">
+              <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-1">
+                <span className="script text-2xl leading-none text-[var(--color-rose)]">
+                  By{' '}
+                  <a
+                    href="https://github.com/CWalkene/Tarokiki"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="link-soft transition-colors hover:text-[var(--color-rose-deep)]"
+                  >
+                    CWalkene
+                  </a>
+                </span>
+                <span aria-hidden="true" className="hidden sm:inline">
+                  ·
+                </span>
+                <p>音乐、歌词与影像版权归原作者及版权方所有</p>
+              </div>
+              <p className="script text-2xl leading-none text-[var(--color-rose)]">
+                For{' '}
+                <a
+                  href={ARTIST_LINKS.bilibili}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="link-soft transition-colors hover:text-[var(--color-rose-deep)]"
+                >
+                  Tarokiki
+                </a>
+              </p>
+            </div>
+          </div>
+        </div>
+      </footer>
+
+      {/* 不支持 View Transition 时的圆形扩散降级幕布 */}
+      {portalBurst?.fallback && (
+        <div
+          key={`fb-${portalBurst.id}`}
+          aria-hidden="true"
+          className="concert-portal-fallback"
+          style={
+            {
+              '--portal-x': `${portalBurst.x}px`,
+              '--portal-y': `${portalBurst.y}px`,
+              '--portal-r': `${portalBurst.radius}px`,
+            } as React.CSSProperties
+          }
+        />
+      )}
+    </div>
+  );
+};

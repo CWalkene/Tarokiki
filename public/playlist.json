@@ -1,0 +1,775 @@
+[
+  {
+    "id": "voyaging-stars-farewell",
+    "orderLabel": "01",
+    "title": "远航星的告别",
+    "subtitle": "Voyaging Star's Farewell",
+    "artist": "Tarokiki / Emi Evans",
+    "album": "《星轨消逝之夜》",
+    "contextLine": "「也许还有其他办法」",
+    "roleTag": "飞行雪绒",
+    "category": "飞行雪绒",
+    "categoryKey": "fleet-snowfluff",
+    "releaseDate": "2026-02",
+    "duration": 225,
+    "description": "与 Emi Evans 联袂演绎的爱弥斯主题曲，清澈温柔的声线在夜色与星轨间缓缓延展。",
+    "featured": true,
+    "cover": "images/covers/voyaging-stars-farewell.webp",
+    "audio": "audio/voyaging-stars-farewell.mp3",
+    "links": {
+      "bilibili": "https://www.bilibili.com/video/BV1VWP4z4Eem/",
+      "qqmusic": "https://y.qq.com/n/ryqq/songDetail/0038W0WD0TlByu",
+      "netease": "https://music.163.com/#/song?id=3346496288",
+      "youtube": "https://www.youtube.com/results?search_query=Tarokiki+Voyaging+Star%27s+Farewell"
+    },
+    "collaborators": "Emi Evans",
+    "credits": [
+      {
+        "role": "演唱",
+        "name": "Tarokiki / Emi Evans"
+      },
+      {
+        "role": "作词",
+        "name": "Xulai"
+      },
+      {
+        "role": "作曲 / 编曲",
+        "name": "jixwang"
+      }
+    ]
+  },
+  {
+    "id": "brand-new-sky",
+    "orderLabel": "02",
+    "title": "Brand New Sky (新世界的天空)",
+    "subtitle": "To the New World Concert Theme",
+    "artist": "Tarokiki",
+    "album": "《Brand New Sky (新世界的天空)》",
+    "contextLine": "《鸣潮》“致予新世界”全球巡回音乐会主题曲",
+    "roleTag": "巡回音乐会主题曲",
+    "category": "飞行雪绒",
+    "categoryKey": "fleet-snowfluff",
+    "releaseDate": "2025",
+    "duration": 217,
+    "description": "昂扬开阔的巡演主题乐章，清透声线与辽阔晴空意象共同开启通往新世界的篇章。",
+    "featured": false,
+    "cover": "images/covers/brand-new-sky.webp",
+    "audio": "audio/brand-new-sky.mp3",
+    "links": {
+      "bilibili": "https://search.bilibili.com/all?keyword=Tarokiki+Brand%20New%20Sky%20%E9%B8%A3%E6%BD%AE",
+      "qqmusic": "https://y.qq.com/n/ryqq/search?w=Brand%20New%20Sky%20%E9%B8%A3%E6%BD%AE",
+      "netease": "https://music.163.com/#/song?id=3395393730",
+      "youtube": "https://www.youtube.com/results?search_query=Brand+New+Sky+Wuthering+Waves+Tarokiki"
+    },
+    "credits": [
+      {
+        "role": "演唱",
+        "name": "飞行雪绒"
+      },
+      {
+        "role": "词曲",
+        "name": "yocho / Feeling"
+      },
+      {
+        "role": "编曲",
+        "name": "yocho"
+      }
+    ]
+  },
+  {
+    "id": "a-small-miracle",
+    "orderLabel": "03",
+    "title": "小小奇迹",
+    "subtitle": "A Small Miracle",
+    "artist": "Tarokiki / 飞行雪绒",
+    "album": "《星轨消逝之夜》",
+    "contextLine": "《鸣潮》爱弥斯 / 飞行雪绒 代表曲目",
+    "roleTag": "爱弥斯 / 飞行雪绒",
+    "category": "飞行雪绒",
+    "categoryKey": "fleet-snowfluff",
+    "releaseDate": "2026",
+    "duration": 263,
+    "description": "把旅途中细碎闪光的瞬间织成温暖旋律，温柔唱出平凡日常里的微小奇迹。",
+    "featured": false,
+    "cover": "images/covers/voyaging-stars-farewell.webp",
+    "audio": "audio/a-small-miracle.mp3",
+    "links": {
+      "bilibili": "https://search.bilibili.com/all?keyword=Tarokiki+%E5%B0%8F%E5%B0%8F%E5%A5%87%E8%BF%B9%20%E9%B8%A3%E6%BD%AE",
+      "qqmusic": "https://y.qq.com/n/ryqq/search?w=%E5%B0%8F%E5%B0%8F%E5%A5%87%E8%BF%B9%20%E9%B8%A3%E6%BD%AE",
+      "netease": "https://music.163.com/#/song?id=3346496228"
+    },
+    "collaborators": "飞行雪绒 / jixwang",
+    "credits": [
+      {
+        "role": "演唱",
+        "name": "飞行雪绒"
+      },
+      {
+        "role": "作词",
+        "name": "Xulai"
+      },
+      {
+        "role": "作曲 / 编曲",
+        "name": "jixwang"
+      }
+    ]
+  },
+  {
+    "id": "the-moored-boat",
+    "orderLabel": "04",
+    "title": "停泊的舟",
+    "subtitle": "The Moored Boat",
+    "artist": "Tarokiki / 飞行雪绒",
+    "album": "《若期待鎏金》",
+    "contextLine": "《鸣潮》3.2 版本 爱弥斯隐藏曲",
+    "roleTag": "爱弥斯 / 飞行雪绒",
+    "category": "飞行雪绒",
+    "categoryKey": "fleet-snowfluff",
+    "releaseDate": "2026",
+    "duration": 142,
+    "description": "如深夜轻靠岸边的一叶小舟，克制细腻的呼吸感将未说出口的告别轻轻安放。",
+    "featured": false,
+    "cover": "images/covers/the-moored-boat.webp",
+    "audio": "audio/the-moored-boat.mp3",
+    "links": {
+      "qqmusic": "https://y.qq.com/n/ryqq/songDetail/002ZeKSj1hwHCp",
+      "netease": "https://music.163.com/#/song?id=3360104038",
+      "bilibili": "https://search.bilibili.com/all?keyword=Tarokiki+%E5%81%9C%E6%B3%8A%E7%9A%84%E8%88%9F"
+    },
+    "collaborators": "飞行雪绒",
+    "credits": [
+      {
+        "role": "演唱",
+        "name": "飞行雪绒"
+      },
+      {
+        "role": "作词",
+        "name": "飞行雪绒"
+      },
+      {
+        "role": "作曲 / 编曲",
+        "name": "jixwang"
+      }
+    ]
+  },
+  {
+    "id": "paper-plane",
+    "orderLabel": "05",
+    "title": "纸飞机",
+    "subtitle": "Paper Plane",
+    "artist": "Tarokiki / 飞行雪绒",
+    "album": "《飞行雪绒》",
+    "contextLine": "《鸣潮》爱弥斯 / 飞行雪绒 专题曲目",
+    "roleTag": "爱弥斯 / 飞行雪绒",
+    "category": "飞行雪绒",
+    "categoryKey": "fleet-snowfluff",
+    "releaseDate": "2026",
+    "duration": 234,
+    "description": "折进微风里的温柔心事，随着轻盈明亮的旋律掠过晴空与黄昏。",
+    "featured": false,
+    "cover": "images/covers/paper-plane.webp",
+    "audio": "audio/paper-plane.mp3",
+    "links": {
+      "bilibili": "https://search.bilibili.com/all?keyword=Tarokiki+%E7%BA%B8%E9%A3%9E%E6%9C%BA%20%E9%B8%A3%E6%BD%AE",
+      "qqmusic": "https://y.qq.com/n/ryqq/search?w=%E7%BA%B8%E9%A3%9E%E6%9C%BA%20%E9%B8%A3%E6%BD%AE",
+      "netease": "https://music.163.com/#/song?id=3340137252"
+    },
+    "collaborators": "飞行雪绒",
+    "credits": [
+      {
+        "role": "演唱",
+        "name": "飞行雪绒"
+      },
+      {
+        "role": "作词",
+        "name": "David Lin"
+      },
+      {
+        "role": "作曲 / 编曲",
+        "name": "Haruno"
+      }
+    ]
+  },
+  {
+    "id": "a-small-miracle-unreleased",
+    "orderLabel": "06",
+    "title": "小小奇迹 (尚未发布(๑•̀ᴗ- )✧✩°｡⋆！)",
+    "subtitle": "A Small Miracle · Unreleased Demo",
+    "artist": "Tarokiki / 飞行雪绒",
+    "album": "《星轨消逝之夜》（未发布特别版）",
+    "contextLine": "爱弥斯 / 飞行雪绒 特别未发布版本",
+    "roleTag": "特别版 · 飞行雪绒",
+    "category": "飞行雪绒",
+    "categoryKey": "fleet-snowfluff",
+    "releaseDate": "2026",
+    "duration": 143,
+    "description": "带着灵动俏皮星光感的特别未发布版本，如彩蛋般珍藏于电台歌单之中。",
+    "featured": false,
+    "cover": "images/covers/voyaging-stars-farewell.webp",
+    "audio": "audio/a-small-miracle-unreleased.mp3",
+    "links": {
+      "bilibili": "https://search.bilibili.com/all?keyword=Tarokiki+%E5%B0%8F%E5%B0%8F%E5%A5%87%E8%BF%B9%20%E9%A3%9E%E8%A1%8C%E9%9B%AA%E7%BB%92",
+      "qqmusic": "https://y.qq.com/n/ryqq/search?w=%E5%B0%8F%E5%B0%8F%E5%A5%87%E8%BF%B9%20%E9%A3%9E%E8%A1%8C%E9%9B%AA%E7%BB%92",
+      "netease": "https://music.163.com/#/song?id=3346496228"
+    },
+    "collaborators": "飞行雪绒",
+    "credits": [
+      {
+        "role": "演唱",
+        "name": "飞行雪绒"
+      },
+      {
+        "role": "作词",
+        "name": "Xulai"
+      },
+      {
+        "role": "作曲 / 编曲",
+        "name": "jixwang"
+      }
+    ]
+  },
+  {
+    "id": "scattered-petals",
+    "orderLabel": "07",
+    "title": "碎花",
+    "subtitle": "Scattered Petals",
+    "artist": "Tarokiki / 飞行雪绒",
+    "album": "《飞行雪绒》",
+    "contextLine": "《鸣潮》先约电台出品 / 飞行雪绒同名 EP",
+    "roleTag": "飞行雪绒 EP",
+    "category": "飞行雪绒",
+    "categoryKey": "fleet-snowfluff",
+    "releaseDate": "2026",
+    "duration": 153,
+    "description": "如细雨微风中轻轻飘落的花瓣，柔美通透的声线勾勒出初春般的松弛与浪漫。",
+    "featured": false,
+    "cover": "images/covers/paper-plane.webp",
+    "audio": "audio/scattered-petals.mp3",
+    "links": {
+      "bilibili": "https://search.bilibili.com/all?keyword=Tarokiki+%E7%A2%8E%E8%8A%B1%20%E9%B8%A3%E6%BD%AE%20%E9%A3%9E%E8%A1%8C%E9%9B%AA%E7%BB%92",
+      "qqmusic": "https://y.qq.com/n/ryqq/search?w=%E7%A2%8E%E8%8A%B1%20%E9%B8%A3%E6%BD%AE%20%E9%A3%9E%E8%A1%8C%E9%9B%AA%E7%BB%92",
+      "netease": "https://music.163.com/#/song?id=3340139184"
+    },
+    "collaborators": "DEN邓傑 / 飞行雪绒",
+    "credits": [
+      {
+        "role": "演唱",
+        "name": "飞行雪绒"
+      },
+      {
+        "role": "作词 / 作曲",
+        "name": "DEN邓杰"
+      },
+      {
+        "role": "编曲",
+        "name": "DEN邓杰 / GavinRiff"
+      }
+    ]
+  },
+  {
+    "id": "indigo-universe",
+    "orderLabel": "08",
+    "title": "靛青宇宙",
+    "subtitle": "Indigo Universe",
+    "artist": "Tarokiki / 飞行雪绒",
+    "album": "《飞行雪绒》",
+    "contextLine": "《鸣潮》飞行雪绒 角色印象曲",
+    "roleTag": "爱弥斯 / 飞行雪绒",
+    "category": "飞行雪绒",
+    "categoryKey": "fleet-snowfluff",
+    "releaseDate": "2026",
+    "duration": 148,
+    "description": "在靛蓝与星雾交汇的深空意象里，空灵人声缓缓流淌出宁静辽阔的梦境感。",
+    "featured": false,
+    "cover": "images/covers/paper-plane.webp",
+    "audio": "audio/indigo-universe.mp3",
+    "links": {
+      "bilibili": "https://search.bilibili.com/all?keyword=Tarokiki+%E9%9D%9B%E9%9D%92%E5%AE%87%E5%AE%99%20%E9%B8%A3%E6%BD%AE",
+      "qqmusic": "https://y.qq.com/n/ryqq/search?w=%E9%9D%9B%E9%9D%92%E5%AE%87%E5%AE%99%20%E9%B8%A3%E6%BD%AE",
+      "netease": "https://music.163.com/#/song?id=3340137263"
+    },
+    "collaborators": "飞行雪绒",
+    "credits": [
+      {
+        "role": "演唱",
+        "name": "飞行雪绒"
+      },
+      {
+        "role": "作词",
+        "name": "東京真中 / Piper Gubman / Adam Gubman"
+      },
+      {
+        "role": "作曲 / 编曲",
+        "name": "東京真中"
+      }
+    ]
+  },
+  {
+    "id": "fleet-snowfluff-practice",
+    "orderLabel": "09",
+    "title": "飞行雪绒的练习时间",
+    "subtitle": "Fleet-Snowfluff's Practice Time",
+    "artist": "Tarokiki / 飞行雪绒",
+    "album": "《飞行雪绒的练习时间》",
+    "contextLine": "飞行雪绒 角色日常与练唱特别音轨",
+    "roleTag": "飞行雪绒",
+    "category": "飞行雪绒",
+    "categoryKey": "fleet-snowfluff",
+    "releaseDate": "2026",
+    "duration": 227,
+    "description": "仿佛推开练歌房的门，听见轻松自在、充满温度的声乐练习片段。",
+    "featured": false,
+    "cover": "images/covers/fleet-snowfluff-practice.webp",
+    "audio": "audio/fleet-snowfluff-practice.mp3",
+    "links": {
+      "bilibili": "https://search.bilibili.com/all?keyword=Tarokiki+%E9%A3%9E%E8%A1%8C%E9%9B%AA%E7%BB%92%E7%9A%84%E7%BB%83%E4%B9%A0%E6%97%B6%E9%97%B4",
+      "qqmusic": "https://y.qq.com/n/ryqq/search?w=%E9%A3%9E%E8%A1%8C%E9%9B%AA%E7%BB%92%E7%9A%84%E7%BB%83%E4%B9%A0%E6%97%B6%E9%97%B4",
+      "netease": "https://music.163.com/#/song?id=3347320322"
+    },
+    "collaborators": "飞行雪绒",
+    "credits": [
+      {
+        "role": "演唱",
+        "name": "飞行雪绒"
+      },
+      {
+        "role": "改编编曲",
+        "name": "大黑蔡 / 刘洋"
+      }
+    ]
+  },
+  {
+    "id": "blessing",
+    "orderLabel": "10",
+    "title": "祝福",
+    "subtitle": "Blessing",
+    "artist": "Tarokiki",
+    "album": "《群星交错 音乐特辑 Vol.3》",
+    "contextLine": "《鸣潮》拉海洛篇 情感印象曲",
+    "roleTag": "拉海洛篇 · 爱弥斯",
+    "category": "飞行雪绒",
+    "categoryKey": "fleet-snowfluff",
+    "releaseDate": "2026",
+    "duration": 219,
+    "description": "寄托着守望与告别后的温柔祝愿，轻柔却极具穿透力地抚慰人心。",
+    "featured": false,
+    "cover": "images/covers/blessing.webp",
+    "audio": "audio/blessing.mp3",
+    "links": {
+      "bilibili": "https://search.bilibili.com/all?keyword=Tarokiki+%E7%A5%9D%E7%A6%8F%20%E9%B8%A3%E6%BD%AE%20Tarokiki",
+      "qqmusic": "https://y.qq.com/n/ryqq/search?w=%E7%A5%9D%E7%A6%8F%20%E9%B8%A3%E6%BD%AE%20Tarokiki",
+      "netease": "https://music.163.com/#/song?id=3394416619"
+    },
+    "credits": [
+      {
+        "role": "演唱",
+        "name": "飞行雪绒 / 星炬学院毕业生"
+      },
+      {
+        "role": "作词",
+        "name": "胡不熊 / 沐可Linda"
+      },
+      {
+        "role": "作曲 / 编曲",
+        "name": "沐可Linda"
+      }
+    ]
+  },
+  {
+    "id": "unfinished-miracle",
+    "orderLabel": "11",
+    "title": "未完成的奇迹",
+    "subtitle": "Unfinished Miracle",
+    "artist": "Tarokiki",
+    "album": "《飞向春天》",
+    "contextLine": "《鸣潮》拉海洛篇 OST《飞向春天》Disc 2",
+    "roleTag": "拉海洛篇 · 飞向春天",
+    "category": "飞行雪绒",
+    "categoryKey": "fleet-snowfluff",
+    "releaseDate": "2026",
+    "duration": 40,
+    "description": "短小而隽永的剧情插曲段落，如未落笔的尾句，在心底留下悠长余韵。",
+    "featured": false,
+    "cover": "images/covers/unfinished-miracle.webp",
+    "audio": "audio/unfinished-miracle.mp3",
+    "links": {
+      "bilibili": "https://search.bilibili.com/all?keyword=Tarokiki+%E6%9C%AA%E5%AE%8C%E6%88%90%E7%9A%84%E5%A5%87%E8%BF%B9%20%E9%B8%A3%E6%BD%AE",
+      "qqmusic": "https://y.qq.com/n/ryqq/search?w=%E6%9C%AA%E5%AE%8C%E6%88%90%E7%9A%84%E5%A5%87%E8%BF%B9%20%E9%B8%A3%E6%BD%AE",
+      "netease": "https://music.163.com/#/song?id=3347277673"
+    },
+    "credits": [
+      {
+        "role": "演唱",
+        "name": "飞行雪绒"
+      },
+      {
+        "role": "作曲 / 编曲",
+        "name": "jixwang / TLK天翔"
+      }
+    ]
+  },
+  {
+    "id": "sing-among-digital-stars",
+    "orderLabel": "12",
+    "title": "于电子星海轻歌",
+    "subtitle": "Sing Among Digital Stars",
+    "artist": "Tarokiki",
+    "album": "《飞向春天》",
+    "contextLine": "《鸣潮》拉海洛篇 OST Vol.3《飞向春天》",
+    "roleTag": "拉海洛篇 · 飞向春天",
+    "category": "飞行雪绒",
+    "categoryKey": "fleet-snowfluff",
+    "releaseDate": "2026",
+    "duration": 22,
+    "description": "晶莹空灵的短篇吟唱，仿佛在璀璨电子星海间飘过的一缕轻柔回声。",
+    "featured": false,
+    "cover": "images/covers/unfinished-miracle.webp",
+    "audio": "audio/sing-among-digital-stars.mp3",
+    "links": {
+      "bilibili": "https://search.bilibili.com/all?keyword=Tarokiki+%E4%BA%8E%E7%94%B5%E5%AD%90%E6%98%9F%E6%B5%B7%E8%BD%BB%E6%AD%8C%20%E9%B8%A3%E6%BD%AE",
+      "qqmusic": "https://y.qq.com/n/ryqq/search?w=%E4%BA%8E%E7%94%B5%E5%AD%90%E6%98%9F%E6%B5%B7%E8%BD%BB%E6%AD%8C%20%E9%B8%A3%E6%BD%AE",
+      "netease": "https://music.163.com/#/song?id=3347284903"
+    },
+    "credits": [
+      {
+        "role": "演唱",
+        "name": "飞行雪绒"
+      },
+      {
+        "role": "作曲",
+        "name": "朱思思 / Ream雨舒"
+      }
+    ]
+  },
+  {
+    "id": "unwavering-startorch-cn",
+    "orderLabel": "13",
+    "title": "星炬不熄",
+    "subtitle": "Unwavering Startorch",
+    "artist": "Tarokiki",
+    "album": "《星炬不熄》",
+    "contextLine": "《鸣潮》多语言版本印象曲（中文版）",
+    "roleTag": "版本印象曲 · 中文版",
+    "category": "飞行雪绒",
+    "categoryKey": "fleet-snowfluff",
+    "releaseDate": "2025",
+    "duration": 233,
+    "description": "兼具温柔气声与高音穿透力的希望之歌，在黎明之前点燃永不熄灭的星火。",
+    "featured": false,
+    "cover": "images/covers/unwavering-startorch-cn.webp",
+    "audio": "audio/unwavering-startorch-cn.mp3",
+    "links": {
+      "bilibili": "https://search.bilibili.com/all?keyword=Tarokiki+%E6%98%9F%E7%82%AC%E4%B8%8D%E7%86%84%20Tarokiki",
+      "qqmusic": "https://y.qq.com/n/ryqq/search?w=%E6%98%9F%E7%82%AC%E4%B8%8D%E7%86%84%20Tarokiki",
+      "netease": "https://music.163.com/#/song?id=3345751807"
+    },
+    "credits": [
+      {
+        "role": "演唱",
+        "name": "飞行雪绒 / 星炬学院毕业生"
+      },
+      {
+        "role": "作词",
+        "name": "胡不熊 / 沐可Linda"
+      },
+      {
+        "role": "作曲 / 编曲",
+        "name": "沐可Linda"
+      }
+    ]
+  },
+  {
+    "id": "deadline-disco",
+    "orderLabel": "14",
+    "title": "Deadline Disco (极限迪斯科)",
+    "subtitle": "Deadline Disco",
+    "artist": "Tarokiki",
+    "album": "《Deadline Disco（极限迪斯科）》",
+    "contextLine": "《鸣潮》电子复古律动特别曲目",
+    "roleTag": "特别企划 · Disco",
+    "category": "飞行雪绒",
+    "categoryKey": "fleet-snowfluff",
+    "releaseDate": "2025",
+    "duration": 158,
+    "description": "跳脱抒情框架的复古迪斯科与电子节拍，展现 Tarokiki 灵动俏皮的爵士流行律动感。",
+    "featured": false,
+    "cover": "images/covers/deadline-disco.webp",
+    "audio": "audio/deadline-disco.mp3",
+    "links": {
+      "bilibili": "https://search.bilibili.com/all?keyword=Tarokiki+Deadline%20Disco%20%E9%B8%A3%E6%BD%AE",
+      "qqmusic": "https://y.qq.com/n/ryqq/search?w=Deadline%20Disco%20%E9%B8%A3%E6%BD%AE",
+      "netease": "https://music.163.com/#/song?id=3334365171"
+    },
+    "credits": [
+      {
+        "role": "演唱",
+        "name": "飞行雪绒"
+      },
+      {
+        "role": "作词",
+        "name": "Z:U / Steven Tang"
+      },
+      {
+        "role": "作曲 / 编曲",
+        "name": "Mitsukiyo"
+      }
+    ]
+  },
+  {
+    "id": "whispers-of-stars",
+    "orderLabel": "15",
+    "title": "万千星语",
+    "subtitle": "Whispers of Stars",
+    "artist": "Tarokiki / Gokou",
+    "album": "《无名长诗》",
+    "contextLine": "《鸣潮》先约电台，Tarokiki 演唱并参与作词",
+    "roleTag": "先约电台",
+    "category": "《鸣潮》",
+    "categoryKey": "wuthering-waves",
+    "releaseDate": "2025",
+    "duration": 230,
+    "description": "轻盈如风铃般的旋律裹挟温柔耳语，像深夜里轻轻拂过耳畔的潮汐与星光。",
+    "featured": false,
+    "cover": "images/covers/whispers-of-stars.webp",
+    "audio": "audio/whispers-of-stars.mp3",
+    "links": {
+      "bilibili": "https://search.bilibili.com/all?keyword=Tarokiki+%E4%B8%87%E5%8D%83%E6%98%9F%E8%AF%AD%20Tarokiki",
+      "qqmusic": "https://y.qq.com/n/ryqq/search?w=%E4%B8%87%E5%8D%83%E6%98%9F%E8%AF%AD%20Tarokiki",
+      "netease": "https://music.163.com/#/song?id=2722452370"
+    },
+    "collaborators": "Gokou",
+    "credits": [
+      {
+        "role": "演唱",
+        "name": "Tarokiki"
+      },
+      {
+        "role": "作词",
+        "name": "Tarokiki"
+      },
+      {
+        "role": "作曲 / 编曲",
+        "name": "Gokou"
+      }
+    ]
+  },
+  {
+    "id": "when-blue-falls-into-night",
+    "orderLabel": "16",
+    "title": "当蓝色坠落成夜",
+    "subtitle": "When Blue Falls into Night",
+    "artist": "Tarokiki",
+    "album": "《不可度量的独一》",
+    "contextLine": "OST《不可度量的独一》黎那汐塔篇 Vol.10",
+    "roleTag": "黎那汐塔 · 主线 OST",
+    "category": "《鸣潮》",
+    "categoryKey": "wuthering-waves",
+    "releaseDate": "2025-09",
+    "duration": 197,
+    "description": "当深海般的暮色浸染城邦屋檐，略带爵士忧郁与温柔叙事感的嗓音让夜晚安静下来。",
+    "featured": false,
+    "cover": "images/covers/when-blue-falls-into-night.webp",
+    "audio": "audio/when-blue-falls-into-night.mp3",
+    "links": {
+      "qqmusic": "https://y.qq.com/n/ryqq/songDetail/002HmvKu2Lj5OQ",
+      "netease": "https://music.163.com/#/song?id=2747639949",
+      "bilibili": "https://search.bilibili.com/all?keyword=Tarokiki+%E5%BD%93%E8%93%9D%E8%89%B2%E5%9D%A0%E8%90%BD%E6%88%90%E5%A4%9C"
+    },
+    "credits": [
+      {
+        "role": "演唱",
+        "name": "Tarokiki"
+      },
+      {
+        "role": "作词",
+        "name": "Xulai"
+      },
+      {
+        "role": "作曲 / 编曲",
+        "name": "jixwang"
+      }
+    ]
+  },
+  {
+    "id": "ode-to-nameless-martyr",
+    "orderLabel": "17",
+    "title": "致以无名的抗争者",
+    "subtitle": "Ode to the Nameless Martyr",
+    "artist": "Tarokiki",
+    "album": "《无名长诗》",
+    "contextLine": "《鸣潮》2.4 版本 露帕剧情终章",
+    "roleTag": "露帕 / Lupa",
+    "category": "《鸣潮》",
+    "categoryKey": "wuthering-waves",
+    "releaseDate": "2025-07",
+    "duration": 242,
+    "description": "献给 2.4 版本露帕剧情终章的史诗叙事曲，人声在温柔与坚毅之间层层推涌，直击人心。",
+    "featured": false,
+    "cover": "images/covers/whispers-of-stars.webp",
+    "audio": "audio/ode-to-nameless-martyr.mp3",
+    "links": {
+      "qqmusic": "https://y.qq.com/n/ryqq/songDetail/002lmk6D3XxnnD",
+      "netease": "https://music.163.com/#/song?id=2722447989",
+      "bilibili": "https://search.bilibili.com/all?keyword=Tarokiki+%E8%87%B4%E4%BB%A5%E6%97%A0%E5%90%8D%E7%9A%84%E6%8A%97%E4%BA%89%E8%80%85",
+      "youtube": "https://www.youtube.com/results?search_query=Ode+to+the+Nameless+Martyr+Tarokiki"
+    },
+    "collaborators": "Thena A, jixwang, VISION SOUND",
+    "credits": [
+      {
+        "role": "演唱",
+        "name": "Tarokiki / Thena A"
+      },
+      {
+        "role": "作词",
+        "name": "Xulai"
+      },
+      {
+        "role": "作曲 / 编曲",
+        "name": "jixwang"
+      }
+    ]
+  },
+  {
+    "id": "i-answer-to-myself",
+    "orderLabel": "18",
+    "title": "我做出我的解答",
+    "subtitle": "I Answer to Myself",
+    "artist": "Tarokiki",
+    "album": "《无名长诗》",
+    "contextLine": "《鸣潮》黎那汐塔篇 OST Vol.7《无名长诗》",
+    "roleTag": "黎那汐塔 · 无名长诗",
+    "category": "《鸣潮》",
+    "categoryKey": "wuthering-waves",
+    "releaseDate": "2025-07",
+    "duration": 47,
+    "description": "收录于《无名长诗》的坚定回响，以克制而笃定的声线回应命运之问。",
+    "featured": false,
+    "cover": "images/covers/whispers-of-stars.webp",
+    "audio": "audio/i-answer-to-myself.mp3",
+    "links": {
+      "bilibili": "https://search.bilibili.com/all?keyword=Tarokiki+%E6%88%91%E5%81%9A%E5%87%BA%E6%88%91%E7%9A%84%E8%A7%A3%E7%AD%94%20%E9%B8%A3%E6%BD%AE",
+      "qqmusic": "https://y.qq.com/n/ryqq/search?w=%E6%88%91%E5%81%9A%E5%87%BA%E6%88%91%E7%9A%84%E8%A7%A3%E7%AD%94%20%E9%B8%A3%E6%BD%AE",
+      "netease": "https://music.163.com/#/song?id=2722453169"
+    },
+    "collaborators": "jixwang / Thena A / VISION SOUND",
+    "credits": [
+      {
+        "role": "演唱",
+        "name": "Tarokiki / Thena A"
+      },
+      {
+        "role": "作词",
+        "name": "Xulai"
+      },
+      {
+        "role": "作曲 / 编曲",
+        "name": "jixwang"
+      }
+    ]
+  },
+  {
+    "id": "monologue-of-a-glimmering-star",
+    "orderLabel": "19",
+    "title": "烁星的独白",
+    "subtitle": "Monologue of a Glimmering Star",
+    "artist": "Tarokiki / jixwang",
+    "album": "《酣欢荣耀》",
+    "contextLine": "《鸣潮》黎那汐塔篇 OST Vol.6《酣欢荣耀》",
+    "roleTag": "黎那汐塔 · 酣欢荣耀",
+    "category": "《鸣潮》",
+    "categoryKey": "wuthering-waves",
+    "releaseDate": "2025",
+    "duration": 210,
+    "description": "微光闪烁般的独白乐章，也是游戏内可珍藏于留声奏者的动人旋律。",
+    "featured": false,
+    "cover": "images/covers/monologue-of-a-glimmering-star.webp",
+    "audio": "audio/monologue-of-a-glimmering-star.mp3",
+    "links": {
+      "bilibili": "https://search.bilibili.com/all?keyword=Tarokiki+%E7%83%81%E6%98%9F%E7%9A%84%E7%8B%AC%E7%99%BD%20%E9%B8%A3%E6%BD%AE",
+      "qqmusic": "https://y.qq.com/n/ryqq/search?w=%E7%83%81%E6%98%9F%E7%9A%84%E7%8B%AC%E7%99%BD%20%E9%B8%A3%E6%BD%AE",
+      "netease": "https://music.163.com/#/song?id=2715138875"
+    },
+    "collaborators": "jixwang",
+    "credits": [
+      {
+        "role": "演唱",
+        "name": "Tarokiki"
+      },
+      {
+        "role": "作曲 / 编曲",
+        "name": "jixwang"
+      }
+    ]
+  },
+  {
+    "id": "eversinging-song",
+    "orderLabel": "20",
+    "title": "永不结束的歌",
+    "subtitle": "Eversinging Song",
+    "artist": "Tarokiki",
+    "album": "《永不结束的歌》",
+    "contextLine": "《鸣潮》一周年主题曲",
+    "roleTag": "一周年纪念",
+    "category": "《鸣潮》",
+    "categoryKey": "wuthering-waves",
+    "releaseDate": "2025-05",
+    "duration": 115,
+    "description": "伴随一周年节点响起的明亮治愈之歌，把旅途里的每一次相遇都谱成永不散场的回音。",
+    "featured": false,
+    "cover": "images/covers/eversinging-song.webp",
+    "audio": "audio/eversinging-song.mp3",
+    "links": {
+      "qqmusic": "https://y.qq.com/n/ryqq/songDetail/000vbct71iRxKN",
+      "netease": "https://music.163.com/#/song?id=2699982115",
+      "bilibili": "https://search.bilibili.com/all?keyword=Tarokiki+%E6%B0%B8%E4%B8%8D%E7%BB%93%E6%9D%9F%E7%9A%84%E6%AD%8C"
+    },
+    "collaborators": "xTR33x",
+    "credits": [
+      {
+        "role": "演唱",
+        "name": "Tarokiki"
+      },
+      {
+        "role": "作词",
+        "name": "Xulai"
+      },
+      {
+        "role": "作曲 / 编曲",
+        "name": "xTR33x"
+      }
+    ]
+  },
+  {
+    "id": "whispered-whims-of-the-wind",
+    "orderLabel": "21",
+    "title": "风语的即兴舞宴",
+    "subtitle": "Whispered Whims of the Wind",
+    "artist": "Tarokiki",
+    "album": "《旋律渐叙》",
+    "contextLine": "黎那汐塔 风主题 OST《旋律渐叙》",
+    "roleTag": "风主题 / 首支官方曲目",
+    "category": "《鸣潮》",
+    "categoryKey": "wuthering-waves",
+    "releaseDate": "2025-05",
+    "duration": 40,
+    "description": "Tarokiki 参与《鸣潮》声乐演绎的起点之作，轻盈自在的节奏如同拂过广场的微风。",
+    "featured": false,
+    "cover": "images/covers/whispered-whims-of-the-wind.webp",
+    "audio": "audio/whispered-whims-of-the-wind.mp3",
+    "links": {
+      "qqmusic": "https://y.qq.com/n/ryqq/songDetail/0016PZkP4Q1y6y",
+      "netease": "https://music.163.com/#/song?id=2707023728",
+      "bilibili": "https://search.bilibili.com/all?keyword=Tarokiki+%E9%A3%8E%E8%AF%AD%E7%9A%84%E5%8D%B3%E5%85%B4%E8%88%9E%E5%AE%B4"
+    },
+    "credits": [
+      {
+        "role": "演唱",
+        "name": "Tarokiki"
+      },
+      {
+        "role": "作曲 / 编曲",
+        "name": "A19"
+      }
+    ]
+  }
+]

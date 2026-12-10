@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#fff7f2" />
+    <meta
+      name="description"
+      content="Tarokiki —— 收录独立歌手 Tarokiki 在《鸣潮》《战双帕弥什》及更多作品中的声乐档案、演出日程、影像画廊与故事。"
+    />
+    <link rel="icon" type="image/png" href="%BASE_URL%favicon.png" />
+    <link rel="apple-touch-icon" href="%BASE_URL%favicon.png" />
+    <link
+      rel="preload"
+      as="font"
+      type="font/woff2"
+      crossorigin
+      href="%BASE_URL%fonts/playfair-display-latin-500-normal.woff2"
+    />
+    <link
+      rel="preload"
+      as="font"
+      type="font/woff2"
+      crossorigin
+      href="%BASE_URL%fonts/caveat-latin-500-normal.woff2"
+    />
+    <style>
+      @font-face {
+        font-family: "Playfair Display";
+        font-style: normal;
+        font-weight: 400;
+        font-display: swap;
+        src: url("%BASE_URL%fonts/playfair-display-latin-400-normal.woff2") format("woff2");
+      }
+      @font-face {
+        font-family: "Playfair Display";
+        font-style: normal;
+        font-weight: 500;
+        font-display: swap;
+        src: url("%BASE_URL%fonts/playfair-display-latin-500-normal.woff2") format("woff2");
+      }
+      @font-face {
+        font-family: "Playfair Display";
+        font-style: normal;
+        font-weight: 600;
+        font-display: swap;
+        src: url("%BASE_URL%fonts/playfair-display-latin-600-normal.woff2") format("woff2");
+      }
+      @font-face {
+        font-family: "Playfair Display";
+        font-style: italic;
+        font-weight: 400;
+        font-display: swap;
+        src: url("%BASE_URL%fonts/playfair-display-latin-400-italic.woff2") format("woff2");
+      }
+      @font-face {
+        font-family: "Caveat";
+        font-style: normal;
+        font-weight: 500;
+        font-display: swap;
+        src: url("%BASE_URL%fonts/caveat-latin-500-normal.woff2") format("woff2");
+      }
+      @font-face {
+        font-family: "Footer Motto Handwriting";
+        font-style: normal;
+        font-weight: 400;
+        font-display: swap;
+        src: url("%BASE_URL%fonts/footer-motto-handwriting-subset.woff2") format("woff2");
+      }
+    </style>
+    <title>Tarokiki</title>
+    <script>
+      // 配合 public/404.html 恢复 GitHub Pages 直接访问子路由时的原始路径
+      (function () {
+        var redirect = sessionStorage.getItem('__spa_redirect__');
+        if (redirect) {
+          sessionStorage.removeItem('__spa_redirect__');
+          if (redirect !== window.location.pathname + window.location.search + window.location.hash) {
+            window.history.replaceState(null, '', redirect);
+          }
+        }
+
+        // 根路径会先进入启动页，关闭浏览器自动滚动恢复，避免进入首页后停留在刷新前的滚动位置
+        var base = '%BASE_URL%'.replace(/\/+$/, '') || '/';
+        var current = window.location.pathname.replace(/\/+$/, '') || '/';
+        if (current === base && 'scrollRestoration' in window.history) {
+          window.history.scrollRestoration = 'manual';
+        }
+      })();
+    </script>
+  </head>
+  <body class="min-h-screen antialiased">
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>
