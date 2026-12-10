@@ -4,6 +4,19 @@ import { StarSparkle } from '../components/EditorialOrnaments';
 import { MILESTONES, OFFICIAL_PLATFORMS, PROFILE_FACTS } from '../data/siteData';
 import { resolveAsset } from '../utils/assets';
 
+function renderWithNoWrapBookTitles(text: string): React.ReactNode {
+  const parts = text.split(/(《[^》]+》)/g);
+  return parts.map((part, idx) =>
+    part.startsWith('《') && part.endsWith('》') ? (
+      <span key={idx} className="whitespace-nowrap">
+        {part}
+      </span>
+    ) : (
+      part
+    ),
+  );
+}
+
 export const AboutPage: React.FC = () => {
   return (
     <div className="mt-10 md:mt-16">
@@ -107,11 +120,11 @@ export const AboutPage: React.FC = () => {
                 {item.date}
               </p>
               <h3 className="font-display mt-1 text-lg font-medium text-[var(--color-ink)] md:text-xl">
-                {item.title}
+                {renderWithNoWrapBookTitles(item.title)}
               </h3>
               {item.detail && (
                 <p className="mt-1.5 text-xs leading-relaxed text-[var(--color-ink-soft)] md:text-sm">
-                  {item.detail}
+                  {renderWithNoWrapBookTitles(item.detail)}
                 </p>
               )}
             </li>
