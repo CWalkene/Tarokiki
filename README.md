@@ -1,6 +1,6 @@
-# Tarokiki · By CWalkene
+# Tarokiki
 
-为独立歌手 **Tarokiki**（《鸣潮》《战双帕弥什》声乐演绎者、词曲创作者）打造的暖奶油杂志刊物风个人专题站。站点采用纯静态架构，零海外字体与第三方 CDN 依赖，绑定域名 `tarokiki.cn` 并通过 GitHub Pages 托管。
+为独立歌手 **Tarokiki** 打造的暖奶油杂志刊物风个人专题站。站点采用纯静态架构，零海外字体与第三方 CDN 依赖，绑定域名 `tarokiki.cn` 并通过 GitHub Pages 托管。
 
 > **版权说明**：站内所有音乐、歌词、演出影像及视觉物料版权均归 Tarokiki 及原版权方所有。
 
