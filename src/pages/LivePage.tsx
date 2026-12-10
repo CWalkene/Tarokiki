@@ -70,7 +70,7 @@ export const LivePage: React.FC = () => {
             className="concert-fade-in font-display mt-5 text-lg tracking-wide text-[#a8d6ff] italic sm:text-xl"
             style={{ animationDelay: `${baseDelay + 820}ms` }}
           >
-            To the New World · Global Symphony Tour
+            To the New World · Global Tour
           </p>
 
           {/* 沉浸交互按钮 */}
