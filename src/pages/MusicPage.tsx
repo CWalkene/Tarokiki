@@ -4,13 +4,12 @@ import { StarSparkle } from '../components/EditorialOrnaments';
 import { useRadio } from '../context/RadioContext';
 import type { TrackCategoryKey } from '../types/music';
 
-type FilterValue = 'all' | TrackCategoryKey;
+type FilterValue = 'all' | Exclude<TrackCategoryKey, 'pgr'>;
 
 const FILTERS: { value: FilterValue; label: string }[] = [
   { value: 'all', label: '全部作品' },
   { value: 'fleet-snowfluff', label: '飞行雪绒' },
   { value: 'wuthering-waves', label: '《鸣潮》' },
-  { value: 'pgr', label: '《战双帕弥什》' },
 ];
 
 export const MusicPage: React.FC = () => {
@@ -22,10 +21,10 @@ export const MusicPage: React.FC = () => {
       all: tracks.length,
       'fleet-snowfluff': 0,
       'wuthering-waves': 0,
-      pgr: 0,
     };
     for (const t of tracks) {
-      counts[t.categoryKey] = (counts[t.categoryKey] ?? 0) + 1;
+      if (t.categoryKey === 'pgr') continue;
+      counts[t.categoryKey] += 1;
     }
     return counts;
   }, [tracks]);
