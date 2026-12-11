@@ -61,6 +61,7 @@ class PhoebeVoicePlayer {
   private fallbackAudioCache = new Map<string, HTMLAudioElement>();
   private activeFallbackAudio: HTMLAudioElement | null = null;
   private speakingCb: ((speaking: boolean) => void) | null = null;
+  private isSpeaking = false;
   private playToken = 0;
   private lastPlayedAt = 0;
   private idleSuspendTimer: number | null = null;
@@ -128,7 +129,7 @@ class PhoebeVoicePlayer {
   }
 
   private canPlayNow(options?: PlayVoiceOptions): boolean {
-    if (typeof window === 'undefined' || options?.muted) return false;
+    if (typeof window === 'undefined' || options?.muted || this.isSpeaking) return false;
     const now = performance.now();
     const cooldownMs = options?.cooldownMs ?? 240;
     return now - this.lastPlayedAt >= cooldownMs;
@@ -249,10 +250,22 @@ class PhoebeVoicePlayer {
     }
     if (this.activeFallbackAudio) {
       this.activeFallbackAudio.onended = null;
+      this.activeFallbackAudio.onerror = null;
       this.activeFallbackAudio.pause();
       this.activeFallbackAudio.currentTime = 0;
       this.activeFallbackAudio = null;
     }
+  }
+
+  private finishFallbackAudio(audio: HTMLAudioElement, token: number) {
+    if (this.playToken !== token) return;
+    audio.onended = null;
+    audio.onerror = null;
+    if (this.activeFallbackAudio === audio) {
+      this.activeFallbackAudio = null;
+    }
+    this.isSpeaking = false;
+    this.speakingCb?.(false);
   }
 
   private playWithFallback(url: string, token: number) {
@@ -265,28 +278,19 @@ class PhoebeVoicePlayer {
 
     audio.volume = 1;
     audio.currentTime = 0;
-    audio.onended = () => {
-      if (this.playToken === token) {
-        this.activeFallbackAudio = null;
-        this.speakingCb?.(false);
-      }
-    };
+    audio.onended = () => this.finishFallbackAudio(audio, token);
+    audio.onerror = () => this.finishFallbackAudio(audio, token);
     this.activeFallbackAudio = audio;
     this.speakingCb?.(true);
     audio.play().catch(() => {
-      if (this.playToken === token) {
-        audio.onended = null;
-        if (this.activeFallbackAudio === audio) {
-          this.activeFallbackAudio = null;
-        }
-        this.speakingCb?.(false);
-      }
+      this.finishFallbackAudio(audio, token);
     });
   }
 
   private playPath(path: string, options?: PlayVoiceOptions) {
     if (!this.canPlayNow(options)) return;
     this.lastPlayedAt = performance.now();
+    this.isSpeaking = true;
 
     this.clearIdleSuspend();
     const token = ++this.playToken;
@@ -301,7 +305,12 @@ class PhoebeVoicePlayer {
     }
 
     const startBuffer = async (buffer: AudioBuffer) => {
-      if (this.playToken !== token || !this.ctx || !this.gainNode) return;
+      if (this.playToken !== token) return;
+      if (!this.ctx || !this.gainNode) {
+        this.isSpeaking = false;
+        this.speakingCb?.(false);
+        return;
+      }
       const audioCtx = this.ctx;
       // AudioContext 休眠后必须确认恢复为 running 再启动节点，防止挂起态下 onended 永不触发导致背景音一直被压低
       if (audioCtx.state === 'suspended') {
@@ -310,7 +319,12 @@ class PhoebeVoicePlayer {
         } catch {
           // 策略拦截交由下方状态判断回退
         }
-        if (this.playToken !== token || this.ctx !== audioCtx || !this.gainNode) return;
+        if (this.playToken !== token) return;
+        if (this.ctx !== audioCtx || !this.gainNode) {
+          this.isSpeaking = false;
+          this.speakingCb?.(false);
+          return;
+        }
       }
       if (audioCtx.state !== 'running') {
         this.playWithFallback(url, token);
@@ -323,13 +337,24 @@ class PhoebeVoicePlayer {
       source.onended = () => {
         if (this.playToken === token) {
           this.activeSource = null;
+          this.isSpeaking = false;
           this.speakingCb?.(false);
           this.scheduleIdleSuspend();
         }
       };
       this.activeSource = source;
       this.speakingCb?.(true);
-      source.start(0);
+      try {
+        source.start(0);
+      } catch {
+        if (this.playToken === token) {
+          source.onended = null;
+          this.activeSource = null;
+          this.isSpeaking = false;
+          this.speakingCb?.(false);
+          this.scheduleIdleSuspend();
+        }
+      }
     };
 
     const cached = this.bufferCache.get(url);
@@ -370,6 +395,7 @@ class PhoebeVoicePlayer {
   public stop() {
     this.playToken += 1;
     this.stopActiveNodes();
+    this.isSpeaking = false;
     this.speakingCb?.(false);
     this.scheduleIdleSuspend();
   }
