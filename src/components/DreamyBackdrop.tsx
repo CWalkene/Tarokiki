@@ -6,6 +6,7 @@ import {
   preloadConcertBackdrop,
   subscribeConcertBackdropReady,
 } from '../utils/concertBackdrop';
+import { NewYearStarfield } from './NewYearStarfield';
 
 export const DreamyBackdrop: React.FC = () => {
   const { pathname } = useLocation();
@@ -64,31 +65,10 @@ export const DreamyBackdrop: React.FC = () => {
           isDarkToolPage ? 'visible' : 'invisible'
         }`}
         style={{
-          backgroundImage: [
-            'radial-gradient(88% 58% at 50% -10%, rgba(140, 88, 192, 0.14), transparent 60%)',
-            'radial-gradient(60% 44% at 15% 84%, rgba(239, 177, 201, 0.07), transparent 64%)',
-            'radial-gradient(58% 44% at 86% 76%, rgba(245, 211, 155, 0.05), transparent 64%)',
-            'linear-gradient(180deg, #020106 0%, #030208 55%, #06040e 100%)',
-          ].join(', '),
+          backgroundImage: 'linear-gradient(180deg, #020106 0%, #030208 55%, #020106 100%)',
         }}
       >
-        <div
-          className="absolute inset-0 opacity-45"
-          style={{
-            backgroundImage: [
-              'radial-gradient(1px 1px at 12% 18%, rgba(255,244,250,0.85), transparent)',
-              'radial-gradient(1.2px 1.2px at 26% 34%, rgba(214,228,255,0.7), transparent)',
-              'radial-gradient(1px 1px at 42% 14%, rgba(255,232,206,0.75), transparent)',
-              'radial-gradient(1.5px 1.5px at 66% 22%, rgba(255,244,250,0.85), transparent)',
-              'radial-gradient(1px 1px at 82% 16%, rgba(239,192,226,0.75), transparent)',
-              'radial-gradient(1.2px 1.2px at 91% 38%, rgba(255,240,214,0.65), transparent)',
-              'radial-gradient(1px 1px at 18% 62%, rgba(214,228,255,0.6), transparent)',
-              'radial-gradient(1.3px 1.3px at 74% 58%, rgba(255,232,196,0.65), transparent)',
-              'radial-gradient(1px 1px at 54% 76%, rgba(255,244,250,0.5), transparent)',
-              'radial-gradient(1px 1px at 31% 84%, rgba(232,194,255,0.55), transparent)',
-            ].join(', '),
-          }}
-        />
+        <NewYearStarfield />
       </div>
 
       {/* 演出页专属：仅在进入演出页或空闲预热就绪后挂载大图，避免抢占首屏带宽与常驻纹理显存 */}

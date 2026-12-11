@@ -211,6 +211,18 @@ export const NewYearCountdownTool: React.FC = () => {
   const remMinutes = Math.floor((remainingTotalSec % 3600) / 60);
   const remSeconds = remainingTotalSec % 60;
 
+  useEffect(() => {
+    const interactionDisabled = !clockReady || isFinalTenSeconds || isNewYear;
+    document.documentElement.classList.toggle(
+      'ny-sky-interaction-disabled',
+      interactionDisabled,
+    );
+
+    return () => {
+      document.documentElement.classList.remove('ny-sky-interaction-disabled');
+    };
+  }, [clockReady, isFinalTenSeconds, isNewYear]);
+
   // 正计时阶段：2027年已过去 时 : 分 : 秒
   const elapsedTotalSec = isNewYear ? Math.floor(-diffMs / 1000) : 0;
   const elapsedHours = Math.floor(elapsedTotalSec / 3600);

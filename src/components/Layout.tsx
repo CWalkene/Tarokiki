@@ -30,7 +30,7 @@ interface PortalBurst {
   theme: 'concert' | 'cream' | 'tools';
 }
 
-type PortalDirection = 'to-concert' | 'from-concert';
+type PortalDirection = 'to-concert' | 'from-concert' | 'to-tools' | 'from-tools';
 
 interface ViewTransitionLike {
   ready: Promise<void>;
@@ -291,6 +291,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
     const doc = document as DocumentWithViewTransition;
     const isToConcert = direction === 'to-concert';
     const isToTools = targetTo === '/tools/new-year-2027' || targetTo.startsWith('/tools/new-year-2027/');
+    const transitionTheme = isToConcert ? 'concert' : isToTools ? 'tools' : 'cream';
     clearPortalTimers();
 
     const runTransition = () => {
@@ -352,7 +353,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
         y,
         radius: endRadius,
         fallback: true,
-        theme: isToConcert ? 'concert' : isToTools ? 'tools' : 'cream',
+        theme: transitionTheme,
       });
       portalNavTimerRef.current = window.setTimeout(() => {
         portalNavTimerRef.current = null;
@@ -383,7 +384,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
     return fallbackEl;
   };
 
-  // 点击已激活的当前栏时平滑回到页面顶部；在演出页点击其他栏时从目标胶囊扩散切换
+  // 点击已激活的当前栏时平滑回到页面顶部；沉浸页导航从胶囊中心扩散切换
   const handleStandardNavClick = (
     index: number,
     e: React.MouseEvent<HTMLAnchorElement>,
@@ -395,7 +396,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
       }
       return;
     }
-    if (!isLivePage || !isPlainPrimaryClick(e)) return;
+    if (!isPlainPrimaryClick(e) || (!isLivePage && !isFullScreenToolPage)) return;
 
     const targetItem = NAV_ITEMS[index];
     if (!targetItem) return;
@@ -411,7 +412,12 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
     const originEl = preferNavPillOrigin
       ? resolveNavPillElement(index, e.currentTarget)
       : e.currentTarget;
-    triggerPortalNavigation(targetItem.to, originEl, 'from-concert');
+    const direction: PortalDirection = isLivePage
+      ? 'from-concert'
+      : targetItem.to === '/live'
+        ? 'to-concert'
+        : 'from-tools';
+    triggerPortalNavigation(targetItem.to, originEl, direction);
   };
 
   const handleLiveLinkClick = (e: React.MouseEvent<HTMLAnchorElement>) => {
@@ -439,8 +445,40 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
     triggerPortalNavigation('/live', e.currentTarget, 'to-concert');
   };
 
+  const handlePortalLinkClickCapture = (e: React.MouseEvent<HTMLDivElement>) => {
+    if (
+      e.defaultPrevented ||
+      e.button !== 0 ||
+      e.metaKey ||
+      e.ctrlKey ||
+      e.shiftKey ||
+      e.altKey ||
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    ) {
+      return;
+    }
+
+    const target = e.target as Element | null;
+    const link = target?.closest<HTMLAnchorElement>('a[data-portal-to]');
+    const targetTo = link?.dataset.portalTo;
+    if (!link || !targetTo) return;
+
+    e.preventDefault();
+    if (e.detail > 0) link.blur();
+
+    const direction: PortalDirection = isLivePage
+      ? 'from-concert'
+      : isFullScreenToolPage
+        ? 'from-tools'
+        : 'to-tools';
+    triggerPortalNavigation(targetTo, link, direction);
+  };
+
   return (
-    <div className="flex min-h-dvh flex-col">
+    <div
+      className="flex min-h-dvh flex-col"
+      onClickCapture={handlePortalLinkClickCapture}
+    >
       <a
         href="#main-content"
         className="sr-only focus:not-sr-only focus:fixed focus:top-4 focus:left-4 focus:z-[60] focus:rounded-full focus:bg-white focus:px-4 focus:py-2 focus:text-sm focus:font-semibold focus:text-[var(--color-ink)] focus:shadow-lg"

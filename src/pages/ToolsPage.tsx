@@ -42,6 +42,7 @@ export const ToolsPage: React.FC = () => {
           <Link
             key={tool.id}
             to={tool.to}
+            data-portal-to={tool.to}
             onMouseEnter={() => void preloadRoute(tool.to)}
             onFocus={() => void preloadRoute(tool.to)}
             className="glass-card group fade-up flex items-center justify-between gap-4 rounded-[1.5rem] px-6 py-5 transition-all duration-300 hover:-translate-y-0.5 hover:shadow-[0_20px_44px_-20px_rgba(184,154,196,0.44)]"

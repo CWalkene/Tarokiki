@@ -106,6 +106,13 @@ h6 {
   outline-offset: 2px;
 }
 
+.ny-countdown-page,
+.ny-countdown-page * {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+
 .dream-range--compact[data-pointer-adjusting="true"]:focus-visible {
   outline: none;
 }
@@ -1020,6 +1027,11 @@ input[type="range"].dream-range--compact::-moz-range-thumb {
   font-family: ui-sans-serif, -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", system-ui, sans-serif;
   font-variant-numeric: tabular-nums lining-nums;
   font-feature-settings: "tnum" 1, "lnum" 1;
+}
+
+.ny-countdown-page .font-countdown-num {
+  font-family: "Google Sans Flex", ui-sans-serif, sans-serif;
+  font-weight: 400;
 }
 
 /* 滚轮数字槽：仅在上下边缘柔和渐隐，不产生矩形裁切黑边 */
