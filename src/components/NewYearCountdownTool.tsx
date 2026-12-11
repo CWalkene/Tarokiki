@@ -303,7 +303,7 @@ export const NewYearCountdownTool: React.FC = () => {
             </p>
           )}
 
-          {(isNewYear || debugMode) && (
+          {debugMode && (
             <div
               className={`ny-smooth-scale flex flex-wrap items-center justify-center gap-2 ${
                 isNewYear ? 'mt-4 sm:mt-5' : 'mt-8 gap-2.5 sm:mt-10'
