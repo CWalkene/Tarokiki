@@ -33,8 +33,8 @@ jobs:
 
       - name: Build static site
         env:
-          # 根路径部署保持 '/'；如后续迁移至子路径仓库（xxx.github.io/repo/），改为 '/repo/' 即可
-          VITE_BASE_PATH: '/'
+          # GitHub Pages 默认子路径仓库部署；若绑定自定义根域名，改为 '/' 即可
+          VITE_BASE_PATH: '/Tarokiki/'
         run: npm run build
 
       - name: Setup Pages
