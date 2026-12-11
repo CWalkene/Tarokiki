@@ -9,6 +9,7 @@ import {
   VolumeX,
   Wand2,
 } from 'lucide-react';
+import { useSearchParams } from 'react-router-dom';
 import { FireworksCanvas, type FireworksCanvasHandle } from './FireworksCanvas';
 
 const TARGET_2027_MS = new Date(2027, 0, 1, 0, 0, 0, 0).getTime();
@@ -117,10 +118,12 @@ const ColonSeparator: React.FC<{ sizeClass: string; celebrating?: boolean }> = (
 
 export const NewYearCountdownTool: React.FC = () => {
   const fireworksRef = useRef<FireworksCanvasHandle | null>(null);
+  const [searchParams] = useSearchParams();
   const [previewOffsetMs, setPreviewOffsetMs] = useState<number | null>(null);
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
   const [fireworksPaused, setFireworksPaused] = useState(false);
   const [soundEnabled, setSoundEnabled] = useState(true);
+  const debugMode = searchParams.get('debug') === '1';
 
   // 每 100ms 校准系统时钟，仅在显示秒数跳变时触发重渲染
   useEffect(() => {
@@ -300,12 +303,12 @@ export const NewYearCountdownTool: React.FC = () => {
             </p>
           )}
 
-          {/* 底部交互控制条 */}
-          <div
-            className={`ny-smooth-scale flex flex-wrap items-center justify-center gap-2 ${
-              isNewYear ? 'mt-4 sm:mt-5' : 'mt-8 gap-2.5 sm:mt-10'
-            }`}
-          >
+          {(isNewYear || debugMode) && (
+            <div
+              className={`ny-smooth-scale flex flex-wrap items-center justify-center gap-2 ${
+                isNewYear ? 'mt-4 sm:mt-5' : 'mt-8 gap-2.5 sm:mt-10'
+              }`}
+            >
           {isNewYear ? (
             <>
               <button
@@ -423,8 +426,9 @@ export const NewYearCountdownTool: React.FC = () => {
                 </button>
               )}
             </>
+            )}
+            </div>
           )}
-        </div>
         </div>
       </section>
     </>
