@@ -1,13 +1,21 @@
-import { resolveAsset } from './assets';
+import burstSmall1 from '../assets/fireworks/burst-sm-1.mp3?inline';
+import burstSmall2 from '../assets/fireworks/burst-sm-2.mp3?inline';
+import burst1 from '../assets/fireworks/burst1.mp3?inline';
+import burst2 from '../assets/fireworks/burst2.mp3?inline';
+import crackleSmall from '../assets/fireworks/crackle-sm-1.mp3?inline';
+import crackle from '../assets/fireworks/crackle1.mp3?inline';
+import lift1 from '../assets/fireworks/lift1.mp3?inline';
+import lift2 from '../assets/fireworks/lift2.mp3?inline';
+import lift3 from '../assets/fireworks/lift3.mp3?inline';
 
 type SoundGroup = 'lift' | 'burst' | 'burstSmall' | 'crackle' | 'crackleSmall';
 
 const SOUND_FILES: Record<SoundGroup, readonly string[]> = {
-  lift: ['sfx/fireworks/lift1.mp3', 'sfx/fireworks/lift2.mp3', 'sfx/fireworks/lift3.mp3'],
-  burst: ['sfx/fireworks/burst1.mp3', 'sfx/fireworks/burst2.mp3'],
-  burstSmall: ['sfx/fireworks/burst-sm-1.mp3', 'sfx/fireworks/burst-sm-2.mp3'],
-  crackle: ['sfx/fireworks/crackle1.mp3'],
-  crackleSmall: ['sfx/fireworks/crackle-sm-1.mp3'],
+  lift: [lift1, lift2, lift3],
+  burst: [burst1, burst2],
+  burstSmall: [burstSmall1, burstSmall2],
+  crackle: [crackle],
+  crackleSmall: [crackleSmall],
 };
 
 const rand = (min: number, max: number) => min + Math.random() * (max - min);
@@ -94,9 +102,9 @@ export class FireworkSoundEngine {
       groups.map(async (group) => {
         const decoded: AudioBuffer[] = [];
         await Promise.all(
-          SOUND_FILES[group].map(async (relPath) => {
+          SOUND_FILES[group].map(async (dataUrl) => {
             try {
-              const res = await fetch(resolveAsset(relPath));
+              const res = await fetch(dataUrl);
               if (!res.ok) return;
               const arrBuf = await res.arrayBuffer();
               const audioBuf = await ctx.decodeAudioData(arrBuf.slice(0));
