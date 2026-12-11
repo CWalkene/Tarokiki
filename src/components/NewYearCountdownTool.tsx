@@ -11,9 +11,15 @@ import {
 } from 'lucide-react';
 import { useSearchParams } from 'react-router-dom';
 import { FireworksCanvas, type FireworksCanvasHandle } from './FireworksCanvas';
+import { resolveAsset } from '../utils/assets';
 
 const TARGET_2027_MS = new Date(2027, 0, 1, 0, 0, 0, 0).getTime();
 const PREVIEW_LEAD_MS = 5200;
+
+interface InternetClockAnchor {
+  serverTimeMs: number;
+  performanceMs: number;
+}
 
 const pad2 = (n: number) => String(Math.max(0, Math.floor(n))).padStart(2, '0');
 
@@ -118,51 +124,102 @@ const ColonSeparator: React.FC<{ sizeClass: string; celebrating?: boolean }> = (
 
 export const NewYearCountdownTool: React.FC = () => {
   const fireworksRef = useRef<FireworksCanvasHandle | null>(null);
+  const internetClockRef = useRef<InternetClockAnchor | null>(null);
+  const previewOffsetRef = useRef<number | null>(null);
   const [searchParams] = useSearchParams();
   const [previewOffsetMs, setPreviewOffsetMs] = useState<number | null>(null);
-  const [nowMs, setNowMs] = useState<number>(() => Date.now());
+  const [nowMs, setNowMs] = useState<number | null>(null);
   const [fireworksPaused, setFireworksPaused] = useState(false);
   const [soundEnabled, setSoundEnabled] = useState(true);
+  const [clockUnavailable, setClockUnavailable] = useState(false);
   const debugMode = searchParams.get('debug') === '1';
 
-  // 每 100ms 校准系统时钟，仅在显示秒数跳变时触发重渲染
+  // 用站点响应时间校准，再由单调时钟推进，避免依赖或被修改系统时间影响
   useEffect(() => {
-    const syncClock = () => {
-      const effectiveNow = previewOffsetMs !== null ? Date.now() + previewOffsetMs : Date.now();
-      setNowMs((prev) => {
-        const prevDiff = TARGET_2027_MS - prev;
-        const nextDiff = TARGET_2027_MS - effectiveNow;
-        const prevSec = prevDiff > 0 ? Math.ceil(prevDiff / 1000) : -Math.floor(-prevDiff / 1000);
-        const nextSec = nextDiff > 0 ? Math.ceil(nextDiff / 1000) : -Math.floor(-nextDiff / 1000);
-        return prevSec === nextSec ? prev : effectiveNow;
-      });
+    let disposed = false;
+    let syncing = false;
+    let lastSyncAt = 0;
+
+    const updateClock = () => {
+      const anchor = internetClockRef.current;
+      if (!anchor) return;
+
+      const internetNow =
+        anchor.serverTimeMs +
+        (performance.now() - anchor.performanceMs) +
+        (previewOffsetRef.current ?? 0);
+      const currentSecond = Math.floor(internetNow / 1000);
+      setNowMs((previous) =>
+        previous !== null && Math.floor(previous / 1000) === currentSecond
+          ? previous
+          : internetNow,
+      );
     };
 
-    syncClock();
-    const timer = window.setInterval(syncClock, 100);
-    return () => window.clearInterval(timer);
-  }, [previewOffsetMs]);
+    const syncInternetClock = async () => {
+      if (syncing || disposed) return;
+      syncing = true;
+      const requestStartedAt = performance.now();
 
-  const diffMs = TARGET_2027_MS - nowMs;
-  const isNewYear = diffMs <= 0;
+      try {
+        const response = await fetch(resolveAsset('404.html'), { cache: 'no-store' });
+        const responseReceivedAt = performance.now();
+        const serverDate = response.headers.get('Date');
+        const serverTimeMs = serverDate ? Date.parse(serverDate) : Number.NaN;
+        if (!response.ok || !Number.isFinite(serverTimeMs)) {
+          throw new Error('网络时间响应无效');
+        }
+
+        internetClockRef.current = {
+          serverTimeMs: serverTimeMs + (responseReceivedAt - requestStartedAt) / 2,
+          performanceMs: responseReceivedAt,
+        };
+        lastSyncAt = responseReceivedAt;
+        setClockUnavailable(false);
+        updateClock();
+      } catch {
+        lastSyncAt = performance.now();
+        if (!internetClockRef.current) setClockUnavailable(true);
+      } finally {
+        syncing = false;
+      }
+    };
+
+    void syncInternetClock();
+    const timer = window.setInterval(() => {
+      updateClock();
+      if (performance.now() - lastSyncAt >= 30_000) {
+        void syncInternetClock();
+      }
+    }, 100);
+
+    return () => {
+      disposed = true;
+      window.clearInterval(timer);
+    };
+  }, []);
+
+  const clockReady = nowMs !== null;
+  const diffMs = clockReady ? TARGET_2027_MS - nowMs : 0;
+  const isNewYear = clockReady && diffMs <= 0;
   const isPreviewMode = previewOffsetMs !== null;
 
   // 倒计时阶段：仅保留 时 : 分 : 秒
-  const remainingTotalSec = isNewYear ? 0 : Math.ceil(diffMs / 1000);
-  const isFinalTenSeconds = !isNewYear && remainingTotalSec <= 10 && remainingTotalSec > 0;
+  const remainingTotalSec = !clockReady || isNewYear ? 0 : Math.ceil(diffMs / 1000);
+  const isFinalTenSeconds = clockReady && !isNewYear && remainingTotalSec <= 10 && remainingTotalSec > 0;
   const remHours = Math.floor(remainingTotalSec / 3600);
   const remMinutes = Math.floor((remainingTotalSec % 3600) / 60);
   const remSeconds = remainingTotalSec % 60;
 
   // 正计时阶段：2027年已过去 时 : 分 : 秒
-  const elapsedTotalSec = isNewYear ? Math.floor(Math.max(0, -diffMs) / 1000) : 0;
+  const elapsedTotalSec = isNewYear ? Math.floor(-diffMs / 1000) : 0;
   const elapsedHours = Math.floor(elapsedTotalSec / 3600);
   const elapsedMinutes = Math.floor((elapsedTotalSec % 3600) / 60);
   const elapsedSeconds = elapsedTotalSec % 60;
 
-  const displayHours = pad2(isNewYear ? elapsedHours : remHours);
-  const displayMinutes = pad2(isNewYear ? elapsedMinutes : remMinutes);
-  const displaySeconds = pad2(isNewYear ? elapsedSeconds : remSeconds);
+  const displayHours = clockReady ? pad2(isNewYear ? elapsedHours : remHours) : '--';
+  const displayMinutes = clockReady ? pad2(isNewYear ? elapsedMinutes : remMinutes) : '--';
+  const displaySeconds = clockReady ? pad2(isNewYear ? elapsedSeconds : remSeconds) : '--';
 
   const clockSizeClass = isNewYear
     ? displayHours.length >= 4
@@ -197,16 +254,18 @@ export const NewYearCountdownTool: React.FC = () => {
       : 'ny-clock-glow';
 
   const startPreviewCountdown = useCallback(() => {
-    const offset = TARGET_2027_MS - PREVIEW_LEAD_MS - Date.now();
+    if (nowMs === null) return;
+    const offset = TARGET_2027_MS - PREVIEW_LEAD_MS - nowMs;
+    previewOffsetRef.current = offset;
     setFireworksPaused(false);
     setPreviewOffsetMs(offset);
-    setNowMs(Date.now() + offset);
-  }, []);
+    setNowMs(TARGET_2027_MS - PREVIEW_LEAD_MS);
+  }, [nowMs]);
 
   const restoreRealTime = useCallback(() => {
+    previewOffsetRef.current = null;
     setPreviewOffsetMs(null);
     setFireworksPaused(false);
-    setNowMs(Date.now());
   }, []);
 
   const handleLaunchSalvo = useCallback(() => {
@@ -296,6 +355,12 @@ export const NewYearCountdownTool: React.FC = () => {
               digitColorClass={digitColorClass}
             />
           </div>
+
+          {!clockReady && (
+            <p role="status" className="font-body mt-4 text-xs text-[var(--color-ink-mute)]">
+              {clockUnavailable ? '暂时无法校准网络时间，请检查网络连接' : '正在校准网络时间…'}
+            </p>
+          )}
 
           {isNewYear && (
             <p className="font-body mt-4 text-xs tracking-wide text-[#f5eaf2]/70 sm:mt-5">
