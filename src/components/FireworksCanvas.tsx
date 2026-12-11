@@ -1,0 +1,2013 @@
+import React, { useEffect, useImperativeHandle, useRef } from 'react';
+import { FireworkSoundEngine } from '../utils/fireworkAudio';
+
+export interface FireworksCanvasHandle {
+  launchSalvo: () => void;
+  launchTarokikiShow: () => void;
+  launchAt: (clientX: number, clientY: number) => void;
+}
+
+interface FireworksCanvasProps {
+  active: boolean;
+  paused?: boolean;
+  soundEnabled?: boolean;
+  clickToLaunch?: boolean;
+}
+
+type ShellKind =
+  | 'kamuro'
+  | 'chrysanthemumPistil'
+  | 'silverStrobe'
+  | 'goldenPalm'
+  | 'senrinCluster'
+  | 'peonyClassic'
+  | 'glyph'
+  | 'hollowHeart';
+
+type Rgb = readonly [number, number, number];
+
+// 真实金属盐黑体冷却色温色带：[高温白热, 火焰主色, 冷却过渡, 暗红/余烬熄灭]
+interface ThermalRamp {
+  name: string;
+  stages: readonly [Rgb, Rgb, Rgb, Rgb];
+  flashRgb: Rgb;
+}
+
+const THERMAL_RAMPS: readonly ThermalRamp[] = [
+  {
+    // 0: 皇室锦冠纯金
+    name: 'kamuro-gold',
+    stages: [
+      [255, 252, 236],
+      [255, 206, 108],
+      [232, 126, 44],
+      [130, 48, 16],
+    ],
+    flashRgb: [255, 198, 104],
+  },
+  {
+    // 1: 镁粉银白星尘
+    name: 'magnesium-silver',
+    stages: [
+      [255, 255, 255],
+      [226, 240, 255],
+      [148, 184, 235],
+      [76, 104, 156],
+    ],
+    flashRgb: [196, 224, 255],
+  },
+  {
+    // 2: 锶盐深绯红
+    name: 'strontium-crimson',
+    stages: [
+      [255, 244, 242],
+      [255, 62, 82],
+      [214, 24, 54],
+      [110, 14, 28],
+    ],
+    flashRgb: [255, 76, 98],
+  },
+  {
+    // 3: 铜盐钴宝蓝
+    name: 'copper-cobalt',
+    stages: [
+      [242, 250, 255],
+      [74, 142, 255],
+      [38, 86, 224],
+      [22, 42, 130],
+    ],
+    flashRgb: [86, 148, 255],
+  },
+  {
+    // 4: 钡盐翡翠绿
+    name: 'barium-emerald',
+    stages: [
+      [244, 255, 248],
+      [78, 232, 142],
+      [34, 168, 98],
+      [18, 84, 48],
+    ],
+    flashRgb: [88, 232, 152],
+  },
+  {
+    // 5: 锶铜混合玫瑰紫红
+    name: 'rose-violet',
+    stages: [
+      [255, 246, 252],
+      [246, 102, 174],
+      [178, 66, 198],
+      [94, 30, 118],
+    ],
+    flashRgb: [238, 112, 184],
+  },
+  {
+    // 6: 钠钙暖琥珀橙金
+    name: 'amber-flame',
+    stages: [
+      [255, 250, 232],
+      [255, 162, 64],
+      [228, 88, 28],
+      [116, 36, 12],
+    ],
+    flashRgb: [255, 166, 74],
+  },
+  {
+    // 7: 炽烈亮红（专用于压轴亮红色空心爱心）
+    name: 'vivid-heart-red',
+    stages: [
+      [255, 214, 218],
+      [255, 40, 66],
+      [226, 20, 44],
+      [124, 12, 26],
+    ],
+    flashRgb: [255, 46, 68],
+  },
+  {
+    // 8: 鎏金香槟（专用于 Tarokiki 逐字烟花）
+    name: 'champagne-letter',
+    stages: [
+      [255, 246, 218],
+      [255, 202, 108],
+      [238, 138, 64],
+      [136, 56, 24],
+    ],
+    flashRgb: [255, 204, 116],
+  },
+  {
+    // 9: 柔雾玫瑰粉金（专用于页脚同款手写体应援诗）
+    name: 'motto-rose-gold',
+    stages: [
+      [255, 244, 248],
+      [255, 166, 206],
+      [230, 108, 168],
+      [126, 42, 88],
+    ],
+    flashRgb: [255, 158, 202],
+  },
+] as const;
+
+interface BakedRamp {
+  sprites: HTMLCanvasElement[];
+  headStrokes: string[];
+  tailStrokes: string[];
+  ambientGlow: HTMLCanvasElement;
+  coreFlash: HTMLCanvasElement;
+}
+
+function makeSparkSprite(rgb: Rgb, intensity: number): HTMLCanvasElement {
+  const size = 32;
+  const c = document.createElement('canvas');
+  c.width = size;
+  c.height = size;
+  const g = c.getContext('2d');
+  if (!g) return c;
+
+  const half = size / 2;
+  const [r, gr, b] = rgb;
+  const grad = g.createRadialGradient(half, half, 0, half, half, half);
+  // 针尖白炽核心 + 高饱和清晰星晕（因每帧完全 clearRect，不产生残影叠加雾）
+  grad.addColorStop(0, `rgba(255, 255, 252, ${intensity})`);
+  grad.addColorStop(
+    0.16,
+    `rgba(${Math.min(255, r + 55)}, ${Math.min(255, gr + 55)}, ${Math.min(255, b + 55)}, ${0.92 * intensity})`,
+  );
+  grad.addColorStop(0.36, `rgba(${r}, ${gr}, ${b}, ${0.46 * intensity})`);
+  grad.addColorStop(0.66, `rgba(${r}, ${gr}, ${b}, ${0.1 * intensity})`);
+  grad.addColorStop(1, `rgba(${r}, ${gr}, ${b}, 0)`);
+
+  g.fillStyle = grad;
+  g.fillRect(0, 0, size, size);
+  return c;
+}
+
+// 广域柔和夜空照亮辉光（每帧 clearRect 下单次绘制，绝不累积变脏，边缘丝滑无硬圈）
+function makeAmbientGlowSprite(rgb: Rgb): HTMLCanvasElement {
+  const size = 256;
+  const c = document.createElement('canvas');
+  c.width = size;
+  c.height = size;
+  const g = c.getContext('2d');
+  if (!g) return c;
+
+  const half = size / 2;
+  const [r, gr, b] = rgb;
+  const grad = g.createRadialGradient(half, half, 0, half, half, half);
+  grad.addColorStop(0, `rgba(${Math.min(255, r + 40)}, ${Math.min(255, gr + 40)}, ${Math.min(255, b + 40)}, 1)`);
+  grad.addColorStop(0.12, `rgba(${r}, ${gr}, ${b}, 0.72)`);
+  grad.addColorStop(0.3, `rgba(${r}, ${gr}, ${b}, 0.36)`);
+  grad.addColorStop(0.55, `rgba(${r}, ${gr}, ${b}, 0.13)`);
+  grad.addColorStop(0.8, `rgba(${r}, ${gr}, ${b}, 0.035)`);
+  grad.addColorStop(1, `rgba(${r}, ${gr}, ${b}, 0)`);
+
+  g.fillStyle = grad;
+  g.fillRect(0, 0, size, size);
+  return c;
+}
+
+// 爆炸 0~0.14s 瞬间刺眼中心核闪
+function makeCoreFlashSprite(rgb: Rgb): HTMLCanvasElement {
+  const size = 128;
+  const c = document.createElement('canvas');
+  c.width = size;
+  c.height = size;
+  const g = c.getContext('2d');
+  if (!g) return c;
+
+  const half = size / 2;
+  const [r, gr, b] = rgb;
+  const grad = g.createRadialGradient(half, half, 0, half, half, half);
+  grad.addColorStop(0, 'rgba(255, 255, 252, 1)');
+  grad.addColorStop(0.18, 'rgba(255, 252, 240, 0.95)');
+  grad.addColorStop(0.4, `rgba(${r}, ${gr}, ${b}, 0.6)`);
+  grad.addColorStop(0.7, `rgba(${r}, ${gr}, ${b}, 0.16)`);
+  grad.addColorStop(1, `rgba(${r}, ${gr}, ${b}, 0)`);
+
+  g.fillStyle = grad;
+  g.fillRect(0, 0, size, size);
+  return c;
+}
+
+function bakeRamps(): BakedRamp[] {
+  return THERMAL_RAMPS.map((ramp) => ({
+    sprites: [
+      makeSparkSprite(ramp.stages[0], 1.0),
+      makeSparkSprite(ramp.stages[1], 0.96),
+      makeSparkSprite(ramp.stages[2], 0.86),
+      makeSparkSprite(ramp.stages[3], 0.64),
+    ],
+    headStrokes: ramp.stages.map(([r, g, b], idx) => {
+      const a = idx === 0 ? 0.92 : idx === 1 ? 0.82 : idx === 2 ? 0.64 : 0.36;
+      return `rgba(${r}, ${g}, ${b}, ${a})`;
+    }),
+    tailStrokes: ramp.stages.map(([r, g, b], idx) => {
+      const a = idx === 0 ? 0.42 : idx === 1 ? 0.36 : idx === 2 ? 0.25 : 0.14;
+      return `rgba(${r}, ${g}, ${b}, ${a})`;
+    }),
+    ambientGlow: makeAmbientGlowSprite(ramp.flashRgb),
+    coreFlash: makeCoreFlashSprite(ramp.flashRgb),
+  }));
+}
+
+interface GlyphSample {
+  char: string;
+  advance: number;
+  points: { x: number; y: number }[];
+}
+
+// 按首页同款 Playfair Display 字体做高分辨轮廓优先 + 最小间距均匀采样
+function sampleGlyph(char: string): GlyphSample {
+  const size = 180;
+  const fontSize = 128;
+  const c = document.createElement('canvas');
+  c.width = size;
+  c.height = size;
+  const g = c.getContext('2d', { willReadFrequently: true });
+  if (!g) return { char, advance: 0.6, points: [] };
+
+  g.clearRect(0, 0, size, size);
+  g.font = `500 ${fontSize}px "Playfair Display", Georgia, serif`;
+  g.textAlign = 'center';
+  g.textBaseline = 'alphabetic';
+  g.fillStyle = '#ffffff';
+
+  const baselineY = 132;
+  g.fillText(char, size / 2, baselineY);
+
+  const advance = Math.max(0.28, g.measureText(char).width / fontSize);
+  const img = g.getImageData(0, 0, size, size).data;
+
+  const isFilled = (x: number, y: number) =>
+    x >= 0 && x < size && y >= 0 && y < size && img[(y * size + x) * 4 + 3] > 110;
+
+  const edgeCandidates: { x: number; y: number }[] = [];
+  const innerCandidates: { x: number; y: number }[] = [];
+
+  for (let y = 2; y < size - 2; y += 2) {
+    for (let x = 2; x < size - 2; x += 2) {
+      if (!isFilled(x, y)) continue;
+      const isEdge =
+        !isFilled(x - 2, y) ||
+        !isFilled(x + 2, y) ||
+        !isFilled(x, y - 2) ||
+        !isFilled(x, y + 2);
+      if (isEdge) {
+        edgeCandidates.push({ x, y });
+      } else {
+        innerCandidates.push({ x, y });
+      }
+    }
+  }
+
+  const selected: { x: number; y: number }[] = [];
+  const minDistEdgeSq = 4.6 * 4.6;
+  const minDistInnerSq = 6.2 * 6.2;
+
+  const tryAdd = (cand: { x: number; y: number }, minSq: number) => {
+    for (let i = 0; i < selected.length; i++) {
+      const dx = cand.x - selected[i].x;
+      const dy = cand.y - selected[i].y;
+      if (dx * dx + dy * dy < minSq) return false;
+    }
+    selected.push(cand);
+    return true;
+  };
+
+  for (const pt of edgeCandidates) {
+    tryAdd(pt, minDistEdgeSq);
+  }
+  for (const pt of innerCandidates) {
+    tryAdd(pt, minDistInnerSq);
+  }
+
+  const points = selected.map((pt) => ({
+    x: (pt.x - size / 2) / fontSize,
+    y: (pt.y - (baselineY - fontSize * 0.34)) / fontSize,
+  }));
+
+  return { char, advance, points };
+}
+
+function sampleHollowHeart(targetCount = 108): { x: number; y: number }[] {
+  const denseCount = 600;
+  const dense: { x: number; y: number; dist: number }[] = [];
+  let totalLen = 0;
+
+  for (let i = 0; i <= denseCount; i++) {
+    const t = (Math.PI * 2 * i) / denseCount;
+    const hx = 16 * Math.pow(Math.sin(t), 3);
+    const hy = -(
+      13 * Math.cos(t) -
+      5 * Math.cos(2 * t) -
+      2 * Math.cos(3 * t) -
+      Math.cos(4 * t)
+    );
+    const nx = hx / 31;
+    const ny = hy / 31;
+    if (i > 0) {
+      const prev = dense[i - 1];
+      totalLen += Math.hypot(nx - prev.x, ny - prev.y);
+    }
+    dense.push({ x: nx, y: ny, dist: totalLen });
+  }
+
+  const points: { x: number; y: number }[] = [];
+  let cursor = 0;
+  for (let i = 0; i < targetCount; i++) {
+    const targetDist = (totalLen * i) / targetCount;
+    while (cursor < dense.length - 2 && dense[cursor + 1].dist < targetDist) {
+      cursor++;
+    }
+    const p = dense[cursor];
+    points.push({ x: p.x, y: p.y });
+  }
+  return points;
+}
+
+const TAROKIKI_CHARS = ['T', 'a', 'r', 'o', 'k', 'i', 'k', 'i'] as const;
+const MOTTO_TEXT = '德才兼备芋头琦，你看又唱暖人心';
+const MOTTO_CHARS = Array.from(MOTTO_TEXT);
+
+function sampleMottoGlyph(char: string): GlyphSample {
+  const size = 160;
+  const fontSize = 112;
+  const c = document.createElement('canvas');
+  c.width = size;
+  c.height = size;
+  const g = c.getContext('2d', { willReadFrequently: true });
+  if (!g) return { char, advance: 1, points: [] };
+
+  g.clearRect(0, 0, size, size);
+  g.font = `400 ${fontSize}px "Footer Motto Handwriting", "Kaiti SC", "STKaiti", "KaiTi", cursive`;
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  g.fillStyle = '#ffffff';
+  g.fillText(char, size / 2, size / 2);
+
+  const isPunct = char === '，';
+  const advance = isPunct ? 0.56 : 1.0;
+  const img = g.getImageData(0, 0, size, size).data;
+
+  const isFilled = (x: number, y: number) =>
+    x >= 0 && x < size && y >= 0 && y < size && img[(y * size + x) * 4 + 3] > 95;
+
+  const edgeCandidates: { x: number; y: number }[] = [];
+  const innerCandidates: { x: number; y: number }[] = [];
+
+  for (let y = 2; y < size - 2; y += 2) {
+    for (let x = 2; x < size - 2; x += 2) {
+      if (!isFilled(x, y)) continue;
+      const isEdge =
+        !isFilled(x - 2, y) ||
+        !isFilled(x + 2, y) ||
+        !isFilled(x, y - 2) ||
+        !isFilled(x, y + 2);
+      if (isEdge) {
+        edgeCandidates.push({ x, y });
+      } else {
+        innerCandidates.push({ x, y });
+      }
+    }
+  }
+
+  const selected: { x: number; y: number }[] = [];
+  const minDistEdgeSq = 5.8 * 5.8;
+  const minDistInnerSq = 8.4 * 8.4;
+  const maxPts = isPunct ? 20 : 68;
+
+  const tryAdd = (cand: { x: number; y: number }, minSq: number) => {
+    if (selected.length >= maxPts) return false;
+    for (let i = 0; i < selected.length; i++) {
+      const dx = cand.x - selected[i].x;
+      const dy = cand.y - selected[i].y;
+      if (dx * dx + dy * dy < minSq) return false;
+    }
+    selected.push(cand);
+    return true;
+  };
+
+  for (const pt of edgeCandidates) {
+    tryAdd(pt, minDistEdgeSq);
+  }
+  for (const pt of innerCandidates) {
+    tryAdd(pt, minDistInnerSq);
+  }
+
+  const points = selected.map((pt) => ({
+    x: (pt.x - size / 2) / fontSize,
+    y: (pt.y - size / 2) / fontSize,
+  }));
+
+  return { char, advance, points };
+}
+
+// 固定长度环形历史轨迹：每帧 clearRect 下仍能绘出平滑长拖尾，且零印子、零对象分配
+const TRAIL_CAP = 8;
+const ROCKET_TRAIL_CAP = 10;
+
+interface Rocket {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  gravity: number;
+  targetX: number;
+  targetY: number;
+  kind: ShellKind;
+  outerRamp: number;
+  innerRamp: number;
+  scale: number;
+  age: number;
+  maxAge: number;
+  wobblePhase: number;
+  tx: Float32Array;
+  ty: Float32Array;
+  tLen: number;
+  tHead: number;
+  tAcc: number;
+  glyphPoints?: { x: number; y: number }[];
+  glyphSpanPx?: number;
+  glyphHoldSec?: number;
+  silentBurst?: boolean;
+  isMotto?: boolean;
+}
+
+interface Spark {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  depth: number;
+  rampIdx: number;
+  age: number;
+  life: number;
+  glowRadius: number;
+  drag: number;
+  gravity: number;
+  strobe: boolean;
+  strobePhase: number;
+  shedEmbers: boolean;
+  splitAt: number;
+  subRamp: number;
+  isPattern?: boolean;
+  // 轻量环形轨迹缓冲（仅普通烟花与文字起爆初期使用）
+  tx: Float32Array;
+  ty: Float32Array;
+  tLen: number;
+  tHead: number;
+  tAcc: number;
+  tInterval: number;
+}
+
+interface BurstGlow {
+  x: number;
+  y: number;
+  radius: number;
+  rampIdx: number;
+  alpha: number;
+  age: number;
+  life: number;
+  isCore: boolean;
+}
+
+const INTERACTIVE_SELECTOR =
+  'button, a, input, select, textarea, label, [role="button"], [role="tab"], header, nav, [data-no-firework="true"]';
+
+const rand = (min: number, max: number) => min + Math.random() * (max - min);
+const pick = <T,>(items: readonly T[]): T => items[Math.floor(Math.random() * items.length)];
+
+function randomSphereDir(): [number, number, number] {
+  const u = Math.random() * 2 - 1;
+  const phi = Math.random() * Math.PI * 2;
+  const s = Math.sqrt(1 - u * u);
+  return [s * Math.cos(phi), s * Math.sin(phi), u];
+}
+
+function fibonacciSphereDir(index: number, total: number, jitter = 0.08): [number, number, number] {
+  const y = 1 - ((index + 0.5) / total) * 2;
+  const r = Math.sqrt(Math.max(0, 1 - y * y));
+  const goldenAngle = 2.399963229728653;
+  const theta = goldenAngle * index;
+  const dx = Math.cos(theta) * r + rand(-jitter, jitter);
+  const dy = y + rand(-jitter, jitter);
+  const dz = Math.sin(theta) * r + rand(-jitter, jitter);
+  const len = Math.hypot(dx, dy, dz) || 1;
+  return [dx / len, dy / len, dz / len];
+}
+
+const SHELL_PAIRS: readonly [number, number][] = [
+  [0, 2],
+  [1, 3],
+  [2, 0],
+  [5, 0],
+  [0, 1],
+  [3, 1],
+  [6, 5],
+  [4, 0],
+];
+
+const pickKind = (): ShellKind => {
+  const r = Math.random();
+  if (r < 0.28) return 'kamuro';
+  if (r < 0.56) return 'chrysanthemumPistil';
+  if (r < 0.72) return 'silverStrobe';
+  if (r < 0.84) return 'goldenPalm';
+  if (r < 0.93) return 'senrinCluster';
+  return 'peonyClassic';
+};
+
+export const FireworksCanvas = React.forwardRef<FireworksCanvasHandle, FireworksCanvasProps>(
+  ({ active, paused = false, soundEnabled = false, clickToLaunch = true }, ref) => {
+    const canvasRef = useRef<HTMLCanvasElement | null>(null);
+    const activeRef = useRef(active);
+    const pausedRef = useRef(paused);
+    const soundEngineRef = useRef<FireworkSoundEngine | null>(null);
+    const launchSalvoFnRef = useRef<(() => void) | null>(null);
+    const launchTarokikiFnRef = useRef<(() => void) | null>(null);
+    const launchAtFnRef = useRef<((clientX: number, clientY: number) => void) | null>(null);
+
+    activeRef.current = active;
+    pausedRef.current = paused;
+
+    useEffect(() => {
+      if (!soundEngineRef.current) {
+        soundEngineRef.current = new FireworkSoundEngine();
+      }
+      soundEngineRef.current.setEnabled(soundEnabled);
+    }, [soundEnabled]);
+
+    useEffect(() => {
+      return () => {
+        soundEngineRef.current?.dispose();
+        soundEngineRef.current = null;
+      };
+    }, []);
+
+    useImperativeHandle(
+      ref,
+      () => ({
+        launchSalvo: () => launchSalvoFnRef.current?.(),
+        launchTarokikiShow: () => launchTarokikiFnRef.current?.(),
+        launchAt: (x: number, y: number) => launchAtFnRef.current?.(x, y),
+      }),
+      [],
+    );
+
+    useEffect(() => {
+      const canvas = canvasRef.current;
+      if (!canvas) return;
+      const ctx = canvas.getContext('2d', { alpha: true, desynchronized: true });
+      if (!ctx) return;
+
+      const ramps = bakeRamps();
+      const glyphCache = new Map<string, GlyphSample>();
+      const mottoGlyphCache = new Map<string, GlyphSample>();
+
+      const refreshTarokikiCache = () => {
+        for (const ch of TAROKIKI_CHARS) {
+          glyphCache.set(ch, sampleGlyph(ch));
+        }
+      };
+      const refreshMottoCache = () => {
+        for (const ch of MOTTO_CHARS) {
+          mottoGlyphCache.set(ch, sampleMottoGlyph(ch));
+        }
+      };
+
+      refreshTarokikiCache();
+      refreshMottoCache();
+
+      let fontRefreshCancelled = false;
+      if (typeof document !== 'undefined' && document.fonts?.load) {
+        void document.fonts
+          .load('500 128px "Playfair Display"', 'Tarokiki')
+          .then(() => {
+            if (!fontRefreshCancelled) refreshTarokikiCache();
+          })
+          .catch(() => {});
+
+        void document.fonts
+          .load('400 112px "Footer Motto Handwriting"', MOTTO_TEXT)
+          .then(() => {
+            if (!fontRefreshCancelled) refreshMottoCache();
+          })
+          .catch(() => {});
+      }
+
+      const hollowHeartPoints = sampleHollowHeart(108);
+
+      // 按 (rampIdx * 4 + stage) 合批绘制所有拖尾线段，每帧仅 ~25 次 stroke()，零残影且 60fps+ 丝滑
+      const bucketCount = THERMAL_RAMPS.length * 4;
+      const headBatches: number[][] = Array.from({ length: bucketCount }, () => []);
+      const tailBatches: number[][] = Array.from({ length: bucketCount }, () => []);
+
+      let width = window.innerWidth;
+      let height = window.innerHeight;
+      let dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+      let maxSparks = width < 768 ? 1300 : 2300;
+
+      const resize = () => {
+        width = window.innerWidth;
+        height = window.innerHeight;
+        dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+        maxSparks = width < 768 ? 1300 : 2300;
+        canvas.width = Math.floor(width * dpr);
+        canvas.height = Math.floor(height * dpr);
+        canvas.style.width = `${width}px`;
+        canvas.style.height = `${height}px`;
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      };
+      resize();
+      window.addEventListener('resize', resize, { passive: true });
+
+      const rockets: Rocket[] = [];
+      const sparks: Spark[] = [];
+      const glows: BurstGlow[] = [];
+      const timers = new Set<number>();
+
+      let rafId: number | null = null;
+      let lastTime = performance.now();
+      let simTime = 0;
+      let nextAutoLaunchIn = 0.2;
+      let nextTarokikiIn = 26;
+      let wasActive = false;
+      let windX = rand(-10, 12);
+      let centerClearUntil = 0;
+
+      const schedule = (fn: () => void, delayMs: number) => {
+        const id = window.setTimeout(() => {
+          timers.delete(id);
+          fn();
+        }, delayMs);
+        timers.add(id);
+      };
+
+      const clearAllTimers = () => {
+        timers.forEach((id) => window.clearTimeout(id));
+        timers.clear();
+      };
+
+      const makeSpark = (
+        params: Omit<Spark, 'tx' | 'ty' | 'tLen' | 'tHead' | 'tAcc' | 'tInterval'> & {
+          trailInterval?: number;
+        },
+        priority = false,
+      ) => {
+        if (sparks.length >= maxSparks) {
+          if (!priority) return;
+          const dropIdx = sparks.findIndex((item) => !item.isPattern);
+          if (dropIdx !== -1) {
+            sparks.splice(dropIdx, 1);
+          } else {
+            return;
+          }
+        }
+        const tx = new Float32Array(TRAIL_CAP);
+        const ty = new Float32Array(TRAIL_CAP);
+        tx[0] = params.x;
+        ty[0] = params.y;
+        sparks.push({
+          ...params,
+          tx,
+          ty,
+          tLen: 1,
+          tHead: 0,
+          tAcc: 0,
+          tInterval: params.trailInterval ?? 0.024,
+        });
+      };
+
+      const resolveOrdinaryTargetX = (preferredX?: number): number => {
+        if (simTime < centerClearUntil) {
+          return Math.random() < 0.5
+            ? rand(width * 0.06, width * 0.14)
+            : rand(width * 0.86, width * 0.94);
+        }
+        return preferredX ?? rand(width * 0.12, width * 0.88);
+      };
+
+      const spawnRocket = (options?: {
+        targetX?: number;
+        targetY?: number;
+        startX?: number;
+        kind?: ShellKind;
+        outerRamp?: number;
+        innerRamp?: number;
+        scale?: number;
+        silentLaunch?: boolean;
+        flightDurationOverride?: number;
+        glyphPoints?: { x: number; y: number }[];
+        glyphSpanPx?: number;
+        glyphHoldSec?: number;
+        silentBurst?: boolean;
+        isMotto?: boolean;
+      }) => {
+        const isCompact = width < 640;
+        const kind = options?.kind ?? pickKind();
+        const isPatternKind = kind === 'glyph' || kind === 'hollowHeart';
+
+        const targetX = isPatternKind
+          ? (options?.targetX ?? width * 0.5)
+          : resolveOrdinaryTargetX(options?.targetX);
+        const targetY = options?.targetY ?? rand(height * 0.12, height * 0.44);
+        const startX =
+          options?.startX ??
+          (isPatternKind
+            ? targetX
+            : Math.max(
+                width * 0.08,
+                Math.min(width * 0.92, targetX + rand(-width * 0.1, width * 0.1)),
+              ));
+        const startY = height + 8;
+
+        const [defaultOuter, defaultInner] =
+          kind === 'kamuro' || kind === 'goldenPalm'
+            ? SHELL_PAIRS[0]
+            : kind === 'silverStrobe'
+              ? SHELL_PAIRS[1]
+              : pick(SHELL_PAIRS);
+
+        const outerRamp = options?.outerRamp ?? defaultOuter;
+        const innerRamp = options?.innerRamp ?? defaultInner;
+        const scale = (options?.scale ?? rand(1.05, 1.42)) * (isCompact ? 0.72 : 1);
+
+        const riseHeight = Math.max(120, startY - targetY);
+        let gravity = 460;
+        let flightDuration = Math.sqrt((2 * riseHeight) / gravity);
+        if (options?.flightDurationOverride) {
+          flightDuration = options.flightDurationOverride;
+          gravity = (2 * riseHeight) / (flightDuration * flightDuration);
+        }
+
+        const vx = (targetX - startX) / flightDuration;
+        const vy = -gravity * flightDuration;
+
+        if (!options?.silentLaunch) {
+          const pan = width > 0 ? (startX / width) * 2 - 1 : 0;
+          soundEngineRef.current?.playLaunch(pan);
+        }
+
+        const tx = new Float32Array(ROCKET_TRAIL_CAP);
+        const ty = new Float32Array(ROCKET_TRAIL_CAP);
+        tx[0] = startX;
+        ty[0] = startY;
+
+        rockets.push({
+          x: startX,
+          y: startY,
+          vx,
+          vy,
+          gravity,
+          targetX,
+          targetY,
+          kind,
+          outerRamp,
+          innerRamp,
+          scale,
+          age: 0,
+          maxAge: isPatternKind ? flightDuration : flightDuration * 0.96,
+          wobblePhase: isPatternKind ? 0 : rand(0, Math.PI * 2),
+          tx,
+          ty,
+          tLen: 1,
+          tHead: 0,
+          tAcc: 0,
+          glyphPoints: options?.glyphPoints,
+          glyphSpanPx: options?.glyphSpanPx,
+          glyphHoldSec: options?.glyphHoldSec,
+          silentBurst: options?.silentBurst,
+          isMotto: options?.isMotto,
+        });
+      };
+
+      const explodeShell = (r: Rocket) => {
+        const { x, y, kind, outerRamp, innerRamp, scale } = r;
+        const load = Math.max(0.45, 1 - sparks.length / (maxSparks * 1.12));
+        const pan = width > 0 ? (x / width) * 2 - 1 : 0;
+
+        // 逐字烟花（Tarokiki / 手写体应援诗）& 亮红空心爱心
+        if ((kind === 'glyph' || kind === 'hollowHeart') && r.glyphPoints && r.glyphSpanPx) {
+          const isHeart = kind === 'hollowHeart';
+          const isMotto = Boolean(r.isMotto);
+          const spanPx = r.glyphSpanPx;
+          const holdLife = r.glyphHoldSec ?? 2.8;
+          const rampIdx = isHeart ? 7 : r.outerRamp;
+
+          if (!r.silentBurst) {
+            if (isHeart) {
+              soundEngineRef.current?.playBurst(pan, 1.25, true);
+            } else {
+              soundEngineRef.current?.playBurst(pan, 0.86, false);
+            }
+          }
+
+          // 极干净瞬时微光（每帧 clearRect 渲染，绝不发脏留印）
+          glows.push({
+            x,
+            y,
+            radius: isHeart ? spanPx * 1.5 : spanPx * 0.95,
+            rampIdx,
+            alpha: isHeart ? 0.55 : isMotto ? 0.28 : 0.38,
+            age: 0,
+            life: 0.32,
+            isCore: false,
+          });
+          if (!isHeart) {
+            glows.push({
+              x,
+              y,
+              radius: spanPx * 0.82,
+              rampIdx,
+              alpha: isMotto ? 0.12 : 0.16,
+              age: 0,
+              life: 0.72,
+              isCore: false,
+            });
+          }
+
+          const dragPerFrame = 0.87;
+          const decayPerSec = -60 * Math.log(dragPerFrame);
+          const mottoBaseRadius = Math.max(1.25, Math.min(2.35, spanPx * 0.031));
+
+          for (const pt of r.glyphPoints) {
+            const jitter = isMotto ? 0.42 : 0.65;
+            const targetDx = pt.x * spanPx + rand(-jitter, jitter);
+            const targetDy = pt.y * spanPx + rand(-jitter, jitter);
+            makeSpark(
+              {
+                x,
+                y,
+                vx: targetDx * decayPerSec,
+                vy: targetDy * decayPerSec,
+                depth: rand(-0.2, 0.3),
+                rampIdx,
+                age: 0,
+                life: holdLife + rand(-0.22, 0.26),
+                glowRadius: isHeart
+                  ? rand(2.4, 3.4)
+                  : isMotto
+                    ? rand(mottoBaseRadius * 0.88, mottoBaseRadius * 1.22)
+                    : rand(2.0, 2.9),
+                drag: dragPerFrame,
+                gravity: 6,
+                strobe: Math.random() < (isHeart ? 0.45 : 0.36),
+                strobePhase: rand(0, Math.PI * 2),
+                shedEmbers: Math.random() < (isMotto ? 0.08 : 0.12),
+                splitAt: 0,
+                subRamp: 0,
+                isPattern: true,
+                trailInterval: 0.018,
+              },
+              true,
+            );
+          }
+          return;
+        }
+
+        soundEngineRef.current?.playBurst(
+          pan,
+          scale,
+          kind === 'kamuro' ||
+            kind === 'silverStrobe' ||
+            kind === 'senrinCluster' ||
+            kind === 'goldenPalm',
+        );
+
+        // 三层震撼夜空光晕：刺眼白炽核闪 + 中层火球辉光 + 广域照亮天际（每帧清屏独立绘制，不留印）
+        glows.push({
+          x,
+          y,
+          radius: rand(80, 110) * scale,
+          rampIdx: outerRamp,
+          alpha: 1,
+          age: 0,
+          life: 0.2,
+          isCore: true,
+        });
+        glows.push({
+          x,
+          y,
+          radius: rand(130, 170) * scale,
+          rampIdx: outerRamp,
+          alpha: 0.9,
+          age: 0,
+          life: 0.45,
+          isCore: false,
+        });
+        glows.push({
+          x,
+          y,
+          radius: rand(240, 315) * scale,
+          rampIdx: outerRamp,
+          alpha: 0.58,
+          age: 0,
+          life: 0.88,
+          isCore: false,
+        });
+
+        if (kind === 'kamuro') {
+          const count = Math.round(rand(135, 175) * load);
+          for (let i = 0; i < count; i++) {
+            const [dx, dy, dz] = fibonacciSphereDir(i, count, 0.09);
+            const speed = rand(520, 690) * scale;
+            const depthBoost = 0.72 + (dz + 1) * 0.22;
+            makeSpark({
+              x,
+              y,
+              vx: dx * speed,
+              vy: dy * speed,
+              depth: dz,
+              rampIdx: 0,
+              age: 0,
+              life: rand(2.1, 3.1),
+              glowRadius: rand(3.2, 4.9) * depthBoost,
+              drag: 0.916,
+              gravity: 112,
+              strobe: Math.random() < 0.35,
+              strobePhase: rand(0, Math.PI * 2),
+              shedEmbers: Math.random() < 0.24,
+              splitAt: 0,
+              subRamp: 0,
+              trailInterval: 0.032,
+            });
+          }
+          const pistilCount = Math.round(38 * load);
+          for (let i = 0; i < pistilCount; i++) {
+            const [dx, dy, dz] = randomSphereDir();
+            const speed = rand(180, 290) * scale;
+            makeSpark({
+              x,
+              y,
+              vx: dx * speed,
+              vy: dy * speed,
+              depth: dz,
+              rampIdx: innerRamp,
+              age: 0,
+              life: rand(0.85, 1.35),
+              glowRadius: rand(3.4, 4.8),
+              drag: 0.91,
+              gravity: 78,
+              strobe: true,
+              strobePhase: rand(0, Math.PI * 2),
+              shedEmbers: false,
+              splitAt: 0,
+              subRamp: 0,
+              trailInterval: 0.022,
+            });
+          }
+          return;
+        }
+
+        if (kind === 'silverStrobe') {
+          const count = Math.round(rand(120, 155) * load);
+          for (let i = 0; i < count; i++) {
+            const [dx, dy, dz] = fibonacciSphereDir(i, count, 0.1);
+            const speed = rand(460, 640) * scale;
+            const depthBoost = 0.74 + (dz + 1) * 0.22;
+            makeSpark({
+              x,
+              y,
+              vx: dx * speed,
+              vy: dy * speed,
+              depth: dz,
+              rampIdx: 1,
+              age: 0,
+              life: rand(1.6, 2.5),
+              glowRadius: rand(3.5, 5.4) * depthBoost,
+              drag: 0.918,
+              gravity: 96,
+              strobe: true,
+              strobePhase: rand(0, Math.PI * 2),
+              shedEmbers: false,
+              splitAt: 0,
+              subRamp: 0,
+              trailInterval: 0.026,
+            });
+          }
+          return;
+        }
+
+        if (kind === 'goldenPalm') {
+          const branches = Math.round(rand(11, 15));
+          for (let b = 0; b < branches; b++) {
+            const [dx, dy, dz] = fibonacciSphereDir(b, branches, 0.14);
+            const baseSpeed = rand(480, 620) * scale;
+            makeSpark({
+              x,
+              y,
+              vx: dx * baseSpeed,
+              vy: dy * baseSpeed - 35,
+              depth: dz,
+              rampIdx: 0,
+              age: 0,
+              life: rand(1.45, 2.0),
+              glowRadius: 6.2,
+              drag: 0.922,
+              gravity: 132,
+              strobe: false,
+              strobePhase: 0,
+              shedEmbers: true,
+              splitAt: 0,
+              subRamp: 0,
+              trailInterval: 0.03,
+            });
+            for (let k = 0; k < 5; k++) {
+              const sp = baseSpeed * rand(0.62, 0.94);
+              makeSpark({
+                x,
+                y,
+                vx: (dx + rand(-0.06, 0.06)) * sp,
+                vy: (dy + rand(-0.06, 0.06)) * sp - 30,
+                depth: dz,
+                rampIdx: k === 0 ? 6 : 0,
+                age: 0,
+                life: rand(1.15, 1.8),
+                glowRadius: rand(3.0, 4.6),
+                drag: 0.918,
+                gravity: 126,
+                strobe: k >= 3,
+                strobePhase: rand(0, Math.PI * 2),
+                shedEmbers: k === 1,
+                splitAt: 0,
+                subRamp: 0,
+                trailInterval: 0.028,
+              });
+            }
+          }
+          return;
+        }
+
+        if (kind === 'senrinCluster') {
+          const clusters = Math.round(rand(12, 16) * Math.max(0.65, load));
+          for (let i = 0; i < clusters; i++) {
+            const [dx, dy, dz] = fibonacciSphereDir(i, clusters, 0.16);
+            const speed = rand(340, 510) * scale;
+            makeSpark({
+              x,
+              y,
+              vx: dx * speed,
+              vy: dy * speed,
+              depth: dz,
+              rampIdx: 0,
+              age: 0,
+              life: 0.9,
+              glowRadius: 3.8,
+              drag: 0.935,
+              gravity: 96,
+              strobe: false,
+              strobePhase: 0,
+              shedEmbers: false,
+              splitAt: rand(0.32, 0.46),
+              subRamp: i % 2 === 0 ? outerRamp : innerRamp,
+              trailInterval: 0.022,
+            });
+          }
+          return;
+        }
+
+        const isPistil = kind === 'chrysanthemumPistil';
+        const outerCount = Math.round(rand(115, 155) * load);
+        const outerSpeedBase = rand(490, 640) * scale;
+
+        for (let i = 0; i < outerCount; i++) {
+          const [dx, dy, dz] = fibonacciSphereDir(i, outerCount, 0.08);
+          const speed = outerSpeedBase * rand(0.92, 1.08);
+          const depthBoost = 0.72 + (dz + 1) * 0.22;
+          makeSpark({
+            x,
+            y,
+            vx: dx * speed,
+            vy: dy * speed,
+            depth: dz,
+            rampIdx: outerRamp,
+            age: 0,
+            life: rand(1.35, 2.05),
+            glowRadius: rand(3.5, 5.4) * depthBoost,
+            drag: isPistil ? 0.916 : 0.91,
+            gravity: 92,
+            strobe: !isPistil && Math.random() < 0.25,
+            strobePhase: rand(0, Math.PI * 2),
+            shedEmbers: outerRamp === 0 && Math.random() < 0.16,
+            splitAt: 0,
+            subRamp: 0,
+            trailInterval: 0.026,
+          });
+        }
+
+        if (isPistil) {
+          const innerCount = Math.round(rand(52, 72) * load);
+          const innerSpeedBase = outerSpeedBase * 0.48;
+          for (let i = 0; i < innerCount; i++) {
+            const [dx, dy, dz] = fibonacciSphereDir(i, innerCount, 0.1);
+            const speed = innerSpeedBase * rand(0.88, 1.12);
+            const depthBoost = 0.75 + (dz + 1) * 0.2;
+            makeSpark({
+              x,
+              y,
+              vx: dx * speed,
+              vy: dy * speed,
+              depth: dz,
+              rampIdx: innerRamp,
+              age: 0,
+              life: rand(1.0, 1.55),
+              glowRadius: rand(3.2, 4.9) * depthBoost,
+              drag: 0.912,
+              gravity: 84,
+              strobe: Math.random() < 0.3,
+              strobePhase: rand(0, Math.PI * 2),
+              shedEmbers: false,
+              splitAt: 0,
+              subRamp: 0,
+              trailInterval: 0.022,
+            });
+          }
+        }
+      };
+
+      const scheduleTarokikiSequence = (
+        burstStartDelayMs: number,
+        options?: { holdSec?: number; resumeNormalAfter?: boolean },
+      ) => {
+        const flightSec = 0.62;
+        const letterStepMs = 210;
+        const heartGapMs = 310;
+        const totalRevealMs = (TAROKIKI_CHARS.length - 1) * letterStepMs + heartGapMs;
+        const togetherHoldSec = options?.holdSec ?? 2.45;
+        const resumeNormalAfter = options?.resumeNormalAfter ?? true;
+
+        const resumeDelayMs = burstStartDelayMs + totalRevealMs + togetherHoldSec * 1000 - 420;
+        centerClearUntil = Math.max(centerClearUntil, simTime + (resumeDelayMs + 500) / 1000);
+
+        const letterSpacingUnit = 0.12;
+        const heartGapUnit = 0.34;
+        const heartUnitWidth = 1.02;
+        const samples = TAROKIKI_CHARS.map((ch) => glyphCache.get(ch)!);
+
+        let totalUnits = 0;
+        const centersUnit: number[] = [];
+        samples.forEach((sample, idx) => {
+          const wUnit = sample.advance;
+          centersUnit.push(totalUnits + wUnit / 2);
+          totalUnits += wUnit + (idx < samples.length - 1 ? letterSpacingUnit : 0);
+        });
+        totalUnits += heartGapUnit;
+        const heartCenterUnit = totalUnits + heartUnitWidth / 2;
+        totalUnits += heartUnitWidth;
+
+        const maxRowWidth = width < 640 ? width * 0.88 : Math.min(width * 0.8, 900);
+        const unitPx = Math.min(maxRowWidth / totalUnits, width < 640 ? 66 : 118);
+        const rowLeftX = width / 2 - (totalUnits * unitPx) / 2;
+        const rowCenterY = height * (width < 640 ? 0.28 : 0.31);
+
+        const firstLaunchDelayMs = Math.max(0, burstStartDelayMs - flightSec * 1000);
+
+        samples.forEach((sample, idx) => {
+          const offsetMs = idx * letterStepMs;
+          const holdSec = (totalRevealMs - offsetMs) / 1000 + togetherHoldSec;
+          const targetX = rowLeftX + centersUnit[idx] * unitPx;
+
+          schedule(() => {
+            if (!activeRef.current) return;
+            spawnRocket({
+              startX: targetX,
+              targetX,
+              targetY: rowCenterY,
+              kind: 'glyph',
+              outerRamp: 8,
+              innerRamp: 8,
+              flightDurationOverride: flightSec,
+              glyphPoints: sample.points,
+              glyphSpanPx: unitPx,
+              glyphHoldSec: holdSec,
+              silentLaunch: idx % 2 === 1,
+            });
+          }, firstLaunchDelayMs + offsetMs);
+        });
+
+        const heartTargetX = rowLeftX + heartCenterUnit * unitPx;
+        schedule(() => {
+          if (!activeRef.current) return;
+          spawnRocket({
+            startX: heartTargetX,
+            targetX: heartTargetX,
+            targetY: rowCenterY - unitPx * 0.04,
+            kind: 'hollowHeart',
+            outerRamp: 7,
+            innerRamp: 7,
+            flightDurationOverride: flightSec,
+            glyphPoints: hollowHeartPoints,
+            glyphSpanPx: unitPx * 1.12,
+            glyphHoldSec: togetherHoldSec + 0.35,
+          });
+        }, firstLaunchDelayMs + totalRevealMs);
+
+        if (resumeNormalAfter) {
+          schedule(() => {
+            if (!activeRef.current || pausedRef.current) return;
+            centerClearUntil = 0;
+            const w = width;
+            const h = height;
+            spawnRocket({
+              startX: w * 0.26,
+              targetX: w * 0.24,
+              targetY: h * 0.24,
+              kind: 'chrysanthemumPistil',
+              outerRamp: 5,
+              innerRamp: 0,
+              scale: 1.32,
+            });
+            spawnRocket({
+              startX: w * 0.74,
+              targetX: w * 0.76,
+              targetY: h * 0.24,
+              kind: 'chrysanthemumPistil',
+              outerRamp: 0,
+              innerRamp: 2,
+              scale: 1.32,
+              silentLaunch: true,
+            });
+            nextAutoLaunchIn = 0.55;
+          }, Math.max(0, resumeDelayMs));
+        }
+      };
+
+      const scheduleMottoSequence = (burstStartDelayMs: number) => {
+        const flightSec = 0.62;
+        const charStepMs = 105;
+        const totalRevealMs = (MOTTO_CHARS.length - 1) * charStepMs;
+        const togetherHoldSec = 2.85;
+
+        const resumeDelayMs = burstStartDelayMs + totalRevealMs + togetherHoldSec * 1000 - 450;
+        centerClearUntil = Math.max(centerClearUntil, simTime + (resumeDelayMs + 500) / 1000);
+
+        const samples = MOTTO_CHARS.map((ch) => mottoGlyphCache.get(ch)!);
+        const charGapUnit = 0.04;
+        let totalUnits = 0;
+        const centersUnit: number[] = [];
+        samples.forEach((sample, idx) => {
+          centersUnit.push(totalUnits + sample.advance / 2);
+          totalUnits += sample.advance + (idx < samples.length - 1 ? charGapUnit : 0);
+        });
+
+        const maxRowWidth = width < 640 ? width * 0.94 : Math.min(width * 0.9, 1120);
+        const unitPx = Math.min(maxRowWidth / totalUnits, width < 640 ? 34 : 78);
+        const rowLeftX = width / 2 - (totalUnits * unitPx) / 2;
+        const rowCenterY = height * (width < 640 ? 0.28 : 0.31);
+
+        const firstLaunchDelayMs = Math.max(0, burstStartDelayMs - flightSec * 1000);
+
+        samples.forEach((sample, idx) => {
+          const offsetMs = idx * charStepMs;
+          const holdSec = (totalRevealMs - offsetMs) / 1000 + togetherHoldSec;
+          const targetX = rowLeftX + centersUnit[idx] * unitPx;
+          const isLast = idx === samples.length - 1;
+
+          schedule(() => {
+            if (!activeRef.current) return;
+            spawnRocket({
+              startX: targetX,
+              targetX,
+              targetY: rowCenterY,
+              kind: 'glyph',
+              outerRamp: 9,
+              innerRamp: 9,
+              flightDurationOverride: flightSec,
+              glyphPoints: sample.points,
+              glyphSpanPx: unitPx,
+              glyphHoldSec: holdSec,
+              silentLaunch: idx % 3 !== 0,
+              silentBurst: !isLast && idx % 3 !== 0,
+              isMotto: true,
+            });
+          }, firstLaunchDelayMs + offsetMs);
+        });
+
+        schedule(() => {
+          if (!activeRef.current || pausedRef.current) return;
+          centerClearUntil = 0;
+          const w = width;
+          const h = height;
+          spawnRocket({
+            startX: w * 0.24,
+            targetX: w * 0.22,
+            targetY: h * 0.23,
+            kind: 'kamuro',
+            outerRamp: 0,
+            innerRamp: 2,
+            scale: 1.38,
+          });
+          spawnRocket({
+            startX: w * 0.76,
+            targetX: w * 0.78,
+            targetY: h * 0.23,
+            kind: 'kamuro',
+            outerRamp: 0,
+            innerRamp: 5,
+            scale: 1.38,
+            silentLaunch: true,
+          });
+          nextAutoLaunchIn = 0.55;
+        }, Math.max(0, resumeDelayMs));
+      };
+
+      const launchOpeningShow = () => {
+        const w = width;
+        const h = height;
+
+        spawnRocket({
+          startX: w * 0.22,
+          targetX: w * 0.2,
+          targetY: h * 0.26,
+          kind: 'chrysanthemumPistil',
+          outerRamp: 2,
+          innerRamp: 0,
+          scale: 1.32,
+        });
+        spawnRocket({
+          startX: w * 0.5,
+          targetX: w * 0.5,
+          targetY: h * 0.2,
+          kind: 'kamuro',
+          outerRamp: 0,
+          innerRamp: 2,
+          scale: 1.48,
+        });
+        spawnRocket({
+          startX: w * 0.78,
+          targetX: w * 0.8,
+          targetY: h * 0.26,
+          kind: 'chrysanthemumPistil',
+          outerRamp: 1,
+          innerRamp: 3,
+          scale: 1.32,
+          silentLaunch: true,
+        });
+
+        schedule(() => {
+          if (!activeRef.current) return;
+          spawnRocket({
+            startX: w * 0.3,
+            targetX: w * 0.28,
+            targetY: h * 0.22,
+            kind: 'goldenPalm',
+            outerRamp: 0,
+            innerRamp: 6,
+            scale: 1.28,
+          });
+          spawnRocket({
+            startX: w * 0.7,
+            targetX: w * 0.72,
+            targetY: h * 0.22,
+            kind: 'goldenPalm',
+            outerRamp: 0,
+            innerRamp: 6,
+            scale: 1.28,
+            silentLaunch: true,
+          });
+          spawnRocket({
+            startX: w * 0.5,
+            targetX: w * 0.5,
+            targetY: h * 0.29,
+            kind: 'chrysanthemumPistil',
+            outerRamp: 5,
+            innerRamp: 0,
+            scale: 1.3,
+          });
+        }, 600);
+
+        const fanXs = [0.14, 0.32, 0.5, 0.68, 0.86];
+        const fanRamps: [number, number][] = [
+          [2, 0],
+          [0, 1],
+          [1, 5],
+          [3, 1],
+          [5, 0],
+        ];
+        fanXs.forEach((px, idx) => {
+          schedule(() => {
+            if (!activeRef.current) return;
+            spawnRocket({
+              startX: w * (0.5 + (px - 0.5) * 0.6),
+              targetX: w * px,
+              targetY: h * (idx === 2 ? 0.17 : idx === 1 || idx === 3 ? 0.24 : 0.32),
+              kind: idx === 2 ? 'silverStrobe' : 'chrysanthemumPistil',
+              outerRamp: fanRamps[idx][0],
+              innerRamp: fanRamps[idx][1],
+              scale: idx === 2 ? 1.32 : 1.18,
+            });
+          }, 1450 + idx * 120);
+        });
+
+        schedule(() => {
+          if (!activeRef.current) return;
+          spawnRocket({
+            startX: w * 0.15,
+            targetX: w * 0.13,
+            targetY: h * 0.24,
+            kind: 'senrinCluster',
+            outerRamp: 1,
+            innerRamp: 5,
+            scale: 1.18,
+          });
+          spawnRocket({
+            startX: w * 0.85,
+            targetX: w * 0.87,
+            targetY: h * 0.24,
+            kind: 'senrinCluster',
+            outerRamp: 0,
+            innerRamp: 2,
+            scale: 1.18,
+            silentLaunch: true,
+          });
+        }, 2650);
+
+        schedule(() => {
+          if (!activeRef.current) return;
+          spawnRocket({
+            startX: w * 0.11,
+            targetX: w * 0.1,
+            targetY: h * 0.3,
+            kind: 'silverStrobe',
+            outerRamp: 1,
+            innerRamp: 3,
+            scale: 1.05,
+            silentLaunch: true,
+          });
+          spawnRocket({
+            startX: w * 0.89,
+            targetX: w * 0.9,
+            targetY: h * 0.3,
+            kind: 'silverStrobe',
+            outerRamp: 1,
+            innerRamp: 3,
+            scale: 1.05,
+            silentLaunch: true,
+          });
+        }, 3450);
+
+        schedule(() => {
+          if (!activeRef.current) return;
+          scheduleTarokikiSequence(1400, { holdSec: 1.95, resumeNormalAfter: false });
+          centerClearUntil = Math.max(centerClearUntil, simTime + 9.6);
+        }, 3600);
+
+        schedule(() => {
+          if (!activeRef.current) return;
+          scheduleMottoSequence(1000);
+        }, 9000);
+      };
+
+      const launchGrandSalvo = () => {
+        const w = width;
+        const h = height;
+        const fanXs =
+          simTime < centerClearUntil ? [0.1, 0.14, 0.86, 0.9] : [0.16, 0.36, 0.5, 0.64, 0.84];
+        fanXs.forEach((px, idx) => {
+          schedule(() => {
+            if (!activeRef.current) return;
+            spawnRocket({
+              startX: w * px,
+              targetX: w * px,
+              targetY: h * rand(0.18, 0.34),
+              kind:
+                idx === 2
+                  ? 'kamuro'
+                  : pick(['chrysanthemumPistil', 'silverStrobe', 'goldenPalm'] as const),
+              scale: idx === 2 ? 1.52 : 1.26,
+            });
+          }, idx * 130);
+        });
+      };
+
+      const launchTarokikiNow = () => {
+        scheduleTarokikiSequence(680);
+      };
+
+      const launchAtPoint = (clientX: number, clientY: number) => {
+        const clampedY = Math.max(height * 0.09, Math.min(height * 0.62, clientY));
+        spawnRocket({
+          targetX: clientX,
+          targetY: clampedY,
+          scale: rand(1.18, 1.48),
+        });
+      };
+
+      launchSalvoFnRef.current = launchGrandSalvo;
+      launchTarokikiFnRef.current = launchTarokikiNow;
+      launchAtFnRef.current = launchAtPoint;
+
+      const handlePointerDown = (event: PointerEvent) => {
+        if (!activeRef.current || !clickToLaunch || event.button > 0) return;
+        const target = event.target as HTMLElement | null;
+        if (target?.closest(INTERACTIVE_SELECTOR)) return;
+        launchAtPoint(event.clientX, event.clientY);
+      };
+      window.addEventListener('pointerdown', handlePointerDown);
+
+      const handleVisibilityChange = () => {
+        if (!document.hidden) {
+          lastTime = performance.now();
+        }
+      };
+      document.addEventListener('visibilitychange', handleVisibilityChange);
+
+      const tick = (now: number) => {
+        rafId = window.requestAnimationFrame(tick);
+
+        const rawDt = (now - lastTime) / 1000;
+        lastTime = now;
+        const dt = Math.min(Math.max(rawDt, 0.001), 0.05);
+        const frameScale = dt * 60;
+        simTime += dt;
+
+        windX = Math.sin(now * 0.00025) * 11;
+
+        const isActiveNow = activeRef.current;
+        if (isActiveNow && !wasActive) {
+          wasActive = true;
+          centerClearUntil = 0;
+          nextTarokikiIn = rand(26, 34);
+          if (!pausedRef.current) {
+            launchOpeningShow();
+            nextAutoLaunchIn = 3.6;
+          }
+        } else if (!isActiveNow && wasActive) {
+          wasActive = false;
+          centerClearUntil = 0;
+          clearAllTimers();
+        }
+
+        if (isActiveNow && !pausedRef.current && !document.hidden) {
+          if (simTime >= centerClearUntil) {
+            nextTarokikiIn -= dt;
+            if (nextTarokikiIn <= 0) {
+              nextTarokikiIn = rand(22, 34);
+              scheduleTarokikiSequence(1150, { holdSec: 2.5, resumeNormalAfter: true });
+            }
+          }
+
+          nextAutoLaunchIn -= dt;
+          if (nextAutoLaunchIn <= 0) {
+            if (simTime < centerClearUntil) {
+              const sideX =
+                Math.random() < 0.5
+                  ? rand(width * 0.06, width * 0.11)
+                  : rand(width * 0.89, width * 0.94);
+              spawnRocket({
+                startX: sideX,
+                targetX: sideX,
+                targetY: rand(height * 0.18, height * 0.38),
+                kind: 'peonyClassic',
+                scale: 0.92,
+                silentLaunch: true,
+              });
+              nextAutoLaunchIn = rand(0.65, 1.05);
+            } else {
+              const roll = Math.random();
+              if (roll < 0.28) {
+                const offset = rand(0.16, 0.34);
+                const ty = rand(height * 0.14, height * 0.34);
+                const kind = pick([
+                  'kamuro',
+                  'chrysanthemumPistil',
+                  'silverStrobe',
+                  'goldenPalm',
+                ] as const);
+                const [outerRamp, innerRamp] = pick(SHELL_PAIRS);
+                const sc = rand(1.18, 1.42);
+                spawnRocket({
+                  targetX: width * offset,
+                  targetY: ty,
+                  kind,
+                  outerRamp,
+                  innerRamp,
+                  scale: sc,
+                });
+                spawnRocket({
+                  targetX: width * (1 - offset),
+                  targetY: ty,
+                  kind,
+                  outerRamp,
+                  innerRamp,
+                  scale: sc,
+                  silentLaunch: true,
+                });
+                nextAutoLaunchIn = rand(1.15, 1.75);
+              } else if (roll < 0.42) {
+                for (let i = 0; i < 3; i++) {
+                  schedule(() => {
+                    if (!activeRef.current || pausedRef.current || simTime < centerClearUntil) {
+                      return;
+                    }
+                    spawnRocket({
+                      targetX: rand(width * 0.15, width * 0.85),
+                      targetY: rand(height * 0.13, height * 0.38),
+                      scale: rand(1.12, 1.38),
+                    });
+                  }, i * 190);
+                }
+                nextAutoLaunchIn = rand(1.45, 2.1);
+              } else {
+                spawnRocket();
+                nextAutoLaunchIn = rand(0.58, 1.15);
+              }
+            }
+          }
+        }
+
+        // 每帧彻底透明清屏：彻底杜绝 8-bit 残影脏印子，同时让爆炸夜空光晕清澈无雾
+        ctx.clearRect(0, 0, width, height);
+
+        if (rockets.length === 0 && sparks.length === 0 && glows.length === 0) {
+          return;
+        }
+
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+
+        // 1. 洁净震撼的爆炸夜空辉光与瞬时核心闪点（独立绘制，绝不累积脏雾）
+        for (let i = glows.length - 1; i >= 0; i--) {
+          const g = glows[i];
+          g.age += dt;
+          if (g.age >= g.life) {
+            glows.splice(i, 1);
+            continue;
+          }
+          const progress = g.age / g.life;
+          // 前段快速冲亮后缓慢余辉衰减，模拟火药爆闪照亮硝烟的真实光感
+          const alpha =
+            g.alpha *
+            (g.isCore ? Math.pow(1 - progress, 1.6) : Math.pow(1 - progress, 1.55) * (progress < 0.06 ? progress / 0.06 : 1));
+          const radius = g.radius * (g.isCore ? 0.6 + progress * 0.6 : 0.62 + progress * 0.48);
+          ctx.globalAlpha = alpha;
+          const sprite = g.isCore ? ramps[g.rampIdx].coreFlash : ramps[g.rampIdx].ambientGlow;
+          ctx.drawImage(sprite, g.x - radius, g.y - radius, radius * 2, radius * 2);
+        }
+
+        // 2. 升空礼花弹（真实多点弯曲尾焰，零印子）
+        for (let i = rockets.length - 1; i >= 0; i--) {
+          const r = rockets[i];
+          r.age += dt;
+          const isPatternRocket = r.kind === 'glyph' || r.kind === 'hollowHeart';
+          r.vy += r.gravity * dt;
+
+          const wobble = isPatternRocket ? 0 : Math.sin(r.age * 16 + r.wobblePhase) * 18;
+          r.x += (r.vx + wobble) * dt;
+          r.y += r.vy * dt;
+
+          r.tAcc += dt;
+          if (r.tAcc >= 0.016) {
+            r.tAcc = 0;
+            r.tHead = (r.tHead + 1) % ROCKET_TRAIL_CAP;
+            r.tx[r.tHead] = r.x;
+            r.ty[r.tHead] = r.y;
+            if (r.tLen < ROCKET_TRAIL_CAP) r.tLen++;
+          }
+
+          if (!isPatternRocket && Math.random() < 0.35) {
+            makeSpark({
+              x: r.x + rand(-1.5, 1.5),
+              y: r.y + rand(-1, 2),
+              vx: rand(-18, 18),
+              vy: rand(10, 48),
+              depth: 0,
+              rampIdx: 0,
+              age: 0,
+              life: rand(0.16, 0.32),
+              glowRadius: 2.2,
+              drag: 0.9,
+              gravity: 90,
+              strobe: false,
+              strobePhase: 0,
+              shedEmbers: false,
+              splitAt: 0,
+              subRamp: 0,
+              trailInterval: 0.03,
+            });
+          }
+
+          if (r.tLen >= 2) {
+            ctx.globalAlpha = isPatternRocket ? 0.55 : 0.78;
+            ctx.strokeStyle =
+              r.kind === 'hollowHeart'
+                ? 'rgba(255, 108, 124, 0.85)'
+                : 'rgba(255, 218, 146, 0.88)';
+            ctx.lineWidth = 1.65;
+            ctx.beginPath();
+            ctx.moveTo(r.x, r.y);
+            for (let k = 0; k < r.tLen; k++) {
+              const idx = (r.tHead - k + ROCKET_TRAIL_CAP) % ROCKET_TRAIL_CAP;
+              ctx.lineTo(r.tx[idx], r.ty[idx]);
+            }
+            ctx.stroke();
+          }
+
+          ctx.globalAlpha = 0.92;
+          ctx.drawImage(
+            ramps[r.kind === 'hollowHeart' ? 7 : 0].sprites[0],
+            r.x - 4.8,
+            r.y - 4.8,
+            9.6,
+            9.6,
+          );
+
+          if (r.age >= r.maxAge || (!isPatternRocket && r.vy >= -12)) {
+            if (isPatternRocket) {
+              r.x = r.targetX;
+              r.y = r.targetY;
+            }
+            rockets.splice(i, 1);
+            explodeShell(r);
+          }
+        }
+
+        // 清空合批拖尾缓冲区
+        for (let b = 0; b < bucketCount; b++) {
+          headBatches[b].length = 0;
+          tailBatches[b].length = 0;
+        }
+
+        // 3. 更新火花粒子 + 收集丝滑拖尾折线 + 绘制精细发光火星精灵
+        for (let i = sparks.length - 1; i >= 0; i--) {
+          const s = sparks[i];
+          s.age += dt;
+          if (s.age >= s.life) {
+            sparks.splice(i, 1);
+            continue;
+          }
+
+          if (s.splitAt > 0 && s.age >= s.splitAt) {
+            const subPan = width > 0 ? (s.x / width) * 2 - 1 : 0;
+            soundEngineRef.current?.playSubBurst(subPan);
+            glows.push({
+              x: s.x,
+              y: s.y,
+              radius: 56,
+              rampIdx: s.subRamp,
+              alpha: 0.45,
+              age: 0,
+              life: 0.16,
+              isCore: true,
+            });
+            const subCount = 22;
+            for (let c = 0; c < subCount; c++) {
+              const [dx, dy, dz] = fibonacciSphereDir(c, subCount, 0.12);
+              const speed = rand(180, 265);
+              makeSpark({
+                x: s.x,
+                y: s.y,
+                vx: s.vx * 0.18 + dx * speed,
+                vy: s.vy * 0.18 + dy * speed,
+                depth: dz,
+                rampIdx: s.subRamp,
+                age: 0,
+                life: rand(0.7, 1.15),
+                glowRadius: rand(2.8, 4.1),
+                drag: 0.905,
+                gravity: 88,
+                strobe: true,
+                strobePhase: rand(0, Math.PI * 2),
+                shedEmbers: false,
+                splitAt: 0,
+                subRamp: 0,
+                trailInterval: 0.022,
+              });
+            }
+            sparks.splice(i, 1);
+            continue;
+          }
+
+          const progress = s.age / s.life;
+          const dragFactor = Math.pow(s.drag, frameScale);
+
+          if (s.isPattern) {
+            const effGravity = progress < 0.74 ? 5 : 44;
+            const effWind = progress < 0.74 ? windX * 0.12 : windX * 0.65;
+            s.vx = s.vx * dragFactor + effWind * dt;
+            s.vy = s.vy * dragFactor + effGravity * dt;
+          } else {
+            s.vx = s.vx * dragFactor + windX * dt;
+            s.vy = s.vy * dragFactor + s.gravity * dt;
+          }
+
+          s.x += s.vx * dt;
+          s.y += s.vy * dt;
+
+          // 固定时间间隔采样历史轨迹点（60Hz / 120Hz / 144Hz 拖尾长度完全一致）
+          s.tAcc += dt;
+          if (s.tAcc >= s.tInterval) {
+            s.tAcc -= s.tInterval;
+            if (s.tAcc > s.tInterval) s.tAcc = 0;
+            s.tHead = (s.tHead + 1) % TRAIL_CAP;
+            s.tx[s.tHead] = s.x;
+            s.ty[s.tHead] = s.y;
+            if (s.tLen < TRAIL_CAP) s.tLen++;
+          }
+
+          if (
+            s.shedEmbers &&
+            progress > 0.22 &&
+            progress < 0.78 &&
+            Math.random() < (s.isPattern ? 0.04 : 0.18)
+          ) {
+            makeSpark({
+              x: s.x + rand(-1, 1),
+              y: s.y + rand(-1, 1),
+              vx: s.vx * 0.15 + rand(-14, 14),
+              vy: s.vy * 0.15 + rand(6, 26),
+              depth: s.depth,
+              rampIdx: s.rampIdx === 7 ? 7 : 0,
+              age: 0,
+              life: rand(0.24, 0.45),
+              glowRadius: rand(1.6, 2.5),
+              drag: 0.89,
+              gravity: 75,
+              strobe: true,
+              strobePhase: rand(0, Math.PI * 2),
+              shedEmbers: false,
+              splitAt: 0,
+              subRamp: 0,
+              trailInterval: 0.03,
+            });
+          }
+
+          let alpha = s.isPattern
+            ? progress < 0.76
+              ? 1 - progress * 0.12
+              : Math.pow(Math.max(0, 1 - (progress - 0.76) / 0.24), 1.45) * 0.9
+            : progress < 0.65
+              ? 1 - progress * 0.22
+              : Math.pow(Math.max(0, 1 - (progress - 0.65) / 0.35), 1.45) * 0.88;
+
+          alpha *= 0.78 + (s.depth + 1) * 0.13;
+
+          if (s.strobe && progress > (s.isPattern ? 0.28 : 0.38)) {
+            const wave = Math.sin(s.age * 36 + s.strobePhase);
+            if (!s.isPattern && wave < -0.15) continue;
+            alpha *= s.isPattern
+              ? 0.68 + 0.36 * Math.max(0, wave)
+              : 0.55 + 0.65 * Math.max(0, wave);
+          }
+
+          if (alpha <= 0.03) continue;
+          const clampedAlpha = alpha > 1 ? 1 : alpha;
+
+          const stage = s.isPattern
+            ? progress < 0.08
+              ? 0
+              : progress < 0.68
+                ? 1
+                : progress < 0.88
+                  ? 2
+                  : 3
+            : progress < 0.11
+              ? 0
+              : progress < 0.54
+                ? 1
+                : progress < 0.82
+                  ? 2
+                  : 3;
+
+          // 收集拖尾线段到合批队列（普通烟花绘制流畅弯曲长尾，文字仅起爆飞散初期带微尾）
+          if (s.tLen >= 1 && (!s.isPattern || s.age < 0.42)) {
+            const bucket = s.rampIdx * 4 + stage;
+            const headBuf = headBatches[bucket];
+            const tailBuf = tailBatches[bucket];
+            const splitPoint = Math.min(s.tLen, 3);
+
+            let prevX = s.x;
+            let prevY = s.y;
+            for (let k = 0; k < splitPoint; k++) {
+              const idx = (s.tHead - k + TRAIL_CAP) % TRAIL_CAP;
+              const nx = s.tx[idx];
+              const ny = s.ty[idx];
+              headBuf.push(prevX, prevY, nx, ny);
+              prevX = nx;
+              prevY = ny;
+            }
+            for (let k = splitPoint; k < s.tLen; k++) {
+              const idx = (s.tHead - k + TRAIL_CAP) % TRAIL_CAP;
+              const nx = s.tx[idx];
+              const ny = s.ty[idx];
+              tailBuf.push(prevX, prevY, nx, ny);
+              prevX = nx;
+              prevY = ny;
+            }
+          }
+
+          // 绘制针尖炽热火星精灵
+          const ramp = ramps[s.rampIdx];
+          const rDraw = s.glowRadius * (stage === 0 ? 1.18 : 1 - progress * 0.3);
+          if (s.isPattern) {
+            const haloRadius = rDraw * 2.6;
+            ctx.globalAlpha = clampedAlpha * 0.34;
+            ctx.drawImage(
+              ramp.sprites[Math.min(stage, 1)],
+              s.x - haloRadius,
+              s.y - haloRadius,
+              haloRadius * 2,
+              haloRadius * 2,
+            );
+          }
+          ctx.globalAlpha = clampedAlpha;
+          ctx.drawImage(ramp.sprites[stage], s.x - rDraw, s.y - rDraw, rDraw * 2, rDraw * 2);
+        }
+
+        // 4. 批量一次性绘制所有拖尾光丝（每帧总计最多几十次 stroke，极致丝滑且 100% 无残影）
+        ctx.globalAlpha = 1;
+        for (let b = 0; b < bucketCount; b++) {
+          const ramp = ramps[Math.floor(b / 4)];
+          const stage = b % 4;
+
+          const tailBuf = tailBatches[b];
+          if (tailBuf.length > 0) {
+            ctx.strokeStyle = ramp.tailStrokes[stage];
+            ctx.lineWidth = 1.05;
+            ctx.beginPath();
+            for (let j = 0; j < tailBuf.length; j += 4) {
+              ctx.moveTo(tailBuf[j], tailBuf[j + 1]);
+              ctx.lineTo(tailBuf[j + 2], tailBuf[j + 3]);
+            }
+            ctx.stroke();
+          }
+
+          const headBuf = headBatches[b];
+          if (headBuf.length > 0) {
+            ctx.strokeStyle = ramp.headStrokes[stage];
+            ctx.lineWidth = 1.55;
+            ctx.beginPath();
+            for (let j = 0; j < headBuf.length; j += 4) {
+              ctx.moveTo(headBuf[j], headBuf[j + 1]);
+              ctx.lineTo(headBuf[j + 2], headBuf[j + 3]);
+            }
+            ctx.stroke();
+          }
+        }
+      };
+
+      rafId = window.requestAnimationFrame(tick);
+
+      return () => {
+        fontRefreshCancelled = true;
+        if (rafId !== null) window.cancelAnimationFrame(rafId);
+        clearAllTimers();
+        window.removeEventListener('resize', resize);
+        window.removeEventListener('pointerdown', handlePointerDown);
+        document.removeEventListener('visibilitychange', handleVisibilityChange);
+        launchSalvoFnRef.current = null;
+        launchTarokikiFnRef.current = null;
+        launchAtFnRef.current = null;
+      };
+    }, [clickToLaunch]);
+
+    return (
+      <canvas
+        ref={canvasRef}
+        aria-hidden="true"
+        className="pointer-events-none fixed inset-0 z-[5] h-full w-full"
+      />
+    );
+  },
+);
+
+FireworksCanvas.displayName = 'FireworksCanvas';

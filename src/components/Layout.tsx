@@ -11,7 +11,7 @@ const NAV_ITEMS = [
   { to: '/', label: '首页' },
   { to: '/music', label: '音乐' },
   { to: '/live', label: '演出' },
-  { to: '/gallery', label: '画廊' },
+  { to: '/tools', label: '工具' },
   { to: '/about', label: '关于' },
 ];
 
@@ -27,7 +27,7 @@ interface PortalBurst {
   y: number;
   radius: number;
   fallback: boolean;
-  theme: 'concert' | 'cream';
+  theme: 'concert' | 'cream' | 'tools';
 }
 
 type PortalDirection = 'to-concert' | 'from-concert';
@@ -59,6 +59,8 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
   const portalTimerRef = useRef<number | null>(null);
 
   const isLivePage = pathname === '/live' || pathname.startsWith('/live/');
+  const isFullScreenToolPage =
+    pathname === '/tools/new-year-2027' || pathname.startsWith('/tools/new-year-2027/');
 
   const activeIndex = NAV_ITEMS.findIndex((item) =>
     item.to === '/' ? pathname === '/' : pathname === item.to || pathname.startsWith(`${item.to}/`),
@@ -257,6 +259,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
     const burstId = Date.now();
     const doc = document as DocumentWithViewTransition;
     const isToConcert = direction === 'to-concert';
+    const isToTools = targetTo === '/tools/new-year-2027' || targetTo.startsWith('/tools/new-year-2027/');
     clearPortalTimers();
 
     const runTransition = () => {
@@ -268,6 +271,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
 
         const transition = doc.startViewTransition(() => {
           document.documentElement.classList.toggle('theme-concert', isToConcert);
+          document.documentElement.classList.toggle('theme-tools', !isToConcert && isToTools);
           window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
           flushSync(() => {
             setHoverPill((prev) =>
@@ -317,7 +321,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
         y,
         radius: endRadius,
         fallback: true,
-        theme: isToConcert ? 'concert' : 'cream',
+        theme: isToConcert ? 'concert' : isToTools ? 'tools' : 'cream',
       });
       portalNavTimerRef.current = window.setTimeout(() => {
         portalNavTimerRef.current = null;
@@ -581,14 +585,25 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
       </header>
 
       {/* 页面主体 */}
-      <div id="main-content" tabIndex={-1} className="flex-1 outline-none">
-        <main className="px-4 md:px-8">
-          <div className="mx-auto max-w-[1200px]">{children}</div>
+      <div
+        id="main-content"
+        tabIndex={-1}
+        className={`flex-1 outline-none ${isFullScreenToolPage ? 'flex flex-col' : ''}`}
+      >
+        <main className={`px-4 md:px-8 ${isFullScreenToolPage ? 'flex flex-1 flex-col' : ''}`}>
+          <div
+            className={`mx-auto w-full max-w-[1200px] ${
+              isFullScreenToolPage ? 'flex flex-1 flex-col' : ''
+            }`}
+          >
+            {children}
+          </div>
         </main>
       </div>
 
-      {/* 刊物风暖玻璃页脚 */}
-      <footer className="mt-24 px-4 pb-[calc(5.5rem+env(safe-area-inset-bottom,0px))] md:px-8 md:pb-12">
+      {/* 刊物风暖玻璃页脚（全屏沉浸工具页隐藏，避免遮挡画面） */}
+      {!isFullScreenToolPage && (
+        <footer className="mt-24 px-4 pb-[calc(5.5rem+env(safe-area-inset-bottom,0px))] md:px-8 md:pb-12">
         <div className="mx-auto max-w-[1200px]">
           <div className="glass-card-warm rounded-[2.5rem] p-7 sm:p-8 md:p-14">
             <div className="flex flex-col gap-10 md:flex-row md:items-center md:justify-between md:gap-12">
@@ -669,7 +684,8 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
             </div>
           </div>
         </div>
-      </footer>
+        </footer>
+      )}
 
       {/* 不支持 View Transition 时的圆形扩散降级幕布 */}
       {portalBurst?.fallback && (
@@ -677,7 +693,11 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
           key={`fb-${portalBurst.id}`}
           aria-hidden="true"
           className={`concert-portal-fallback ${
-            portalBurst.theme === 'cream' ? 'concert-portal-fallback--cream' : ''
+            portalBurst.theme === 'cream'
+              ? 'concert-portal-fallback--cream'
+              : portalBurst.theme === 'tools'
+                ? 'concert-portal-fallback--tools'
+                : ''
           }`}
           style={
             {

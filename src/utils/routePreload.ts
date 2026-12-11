@@ -48,20 +48,25 @@ function createPreloadablePage(loader: PageLoader): PreloadablePage {
 const musicPageEntry = createPreloadablePage(() =>
   import('../pages/MusicPage').then((m) => ({ default: m.MusicPage })),
 );
-const galleryPageEntry = createPreloadablePage(() =>
-  import('../pages/GalleryPage').then((m) => ({ default: m.GalleryPage })),
+const toolsPageEntry = createPreloadablePage(() =>
+  import('../pages/ToolsPage').then((m) => ({ default: m.ToolsPage })),
+);
+const newYearCountdownPageEntry = createPreloadablePage(() =>
+  import('../pages/NewYearCountdownPage').then((m) => ({ default: m.NewYearCountdownPage })),
 );
 const aboutPageEntry = createPreloadablePage(() =>
   import('../pages/AboutPage').then((m) => ({ default: m.AboutPage })),
 );
 
 export const MusicPage = musicPageEntry.Component;
-export const GalleryPage = galleryPageEntry.Component;
+export const ToolsPage = toolsPageEntry.Component;
+export const NewYearCountdownPage = newYearCountdownPageEntry.Component;
 export const AboutPage = aboutPageEntry.Component;
 
 const ROUTE_ENTRIES: Record<string, PreloadablePage> = {
   '/music': musicPageEntry,
-  '/gallery': galleryPageEntry,
+  '/tools': toolsPageEntry,
+  '/tools/new-year-2027': newYearCountdownPageEntry,
   '/about': aboutPageEntry,
 };
 

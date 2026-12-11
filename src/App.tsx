@@ -7,7 +7,7 @@ import { RadioDock } from './components/RadioDock';
 import { RadioProvider, useRadioActions } from './context/RadioContext';
 import { type GatePhase, HomePage } from './pages/HomePage';
 import { LivePage } from './pages/LivePage';
-import { AboutPage, GalleryPage, MusicPage } from './utils/routePreload';
+import { AboutPage, MusicPage, NewYearCountdownPage, ToolsPage } from './utils/routePreload';
 import { forceScrollToTop } from './utils/scroll';
 
 const loadPhoebePet = () =>
@@ -104,7 +104,9 @@ const AppShell: React.FC = () => {
               <Route path="/music" element={<MusicPage />} />
               <Route path="/live" element={<LivePage />} />
               <Route path="/shows" element={<Navigate to="/live" replace />} />
-              <Route path="/gallery" element={<GalleryPage />} />
+              <Route path="/tools" element={<ToolsPage />} />
+              <Route path="/tools/new-year-2027" element={<NewYearCountdownPage />} />
+              <Route path="/gallery" element={<Navigate to="/tools" replace />} />
               <Route path="/about" element={<AboutPage />} />
               <Route path="*" element={<Navigate to="/" replace />} />
             </Routes>

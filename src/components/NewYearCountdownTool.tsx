@@ -1,0 +1,432 @@
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  Heart,
+  Pause,
+  Play,
+  RotateCcw,
+  Sparkles,
+  Volume2,
+  VolumeX,
+  Wand2,
+} from 'lucide-react';
+import { FireworksCanvas, type FireworksCanvasHandle } from './FireworksCanvas';
+
+const TARGET_2027_MS = new Date(2027, 0, 1, 0, 0, 0, 0).getTime();
+const PREVIEW_LEAD_MS = 5200;
+
+const pad2 = (n: number) => String(Math.max(0, Math.floor(n))).padStart(2, '0');
+
+interface RollingDigitProps {
+  digit: string;
+  direction: 'down' | 'up';
+  textClassName: string;
+}
+
+const RollingDigit: React.FC<RollingDigitProps> = ({ digit, direction, textClassName }) => {
+  const [rollState, setRollState] = useState<{
+    current: string;
+    previous: string | null;
+    animKey: number;
+  }>({
+    current: digit,
+    previous: null,
+    animKey: 0,
+  });
+
+  if (digit !== rollState.current) {
+    setRollState({
+      current: digit,
+      previous: rollState.current,
+      animKey: rollState.animKey + 1,
+    });
+  }
+
+  const outClass = direction === 'down' ? 'ny-roll-out-down' : 'ny-roll-out-up';
+  const inClass = direction === 'down' ? 'ny-roll-in-down' : 'ny-roll-in-up';
+
+  return (
+    <span className="ny-digit-viewport relative inline-block h-[1.24em] w-[0.66em] align-top select-none">
+      {rollState.previous !== null && (
+        <span
+          key={`out-${rollState.animKey}`}
+          aria-hidden="true"
+          className={`pointer-events-none absolute inset-0 flex items-center justify-center will-change-transform ${outClass} ${textClassName}`}
+        >
+          {rollState.previous}
+        </span>
+      )}
+      <span
+        key={`in-${rollState.animKey}`}
+        className={`absolute inset-0 flex items-center justify-center will-change-transform ${
+          rollState.previous !== null ? inClass : ''
+        } ${textClassName}`}
+      >
+        {rollState.current}
+      </span>
+    </span>
+  );
+};
+
+interface RollingSegmentProps {
+  value: string;
+  ariaUnit: string;
+  direction: 'down' | 'up';
+  sizeClass: string;
+  digitColorClass: string;
+}
+
+const RollingSegment: React.FC<RollingSegmentProps> = ({
+  value,
+  ariaUnit,
+  direction,
+  sizeClass,
+  digitColorClass,
+}) => {
+  const chars = value.split('');
+
+  return (
+    <div
+      aria-label={`${value}${ariaUnit}`}
+      className={`font-countdown-num flex items-center justify-center font-semibold leading-none tracking-[-0.02em] ${sizeClass}`}
+    >
+      {chars.map((char, idx) => (
+        <RollingDigit
+          key={`place-${chars.length - 1 - idx}`}
+          digit={char}
+          direction={direction}
+          textClassName={digitColorClass}
+        />
+      ))}
+    </div>
+  );
+};
+
+const ColonSeparator: React.FC<{ sizeClass: string; celebrating?: boolean }> = ({
+  sizeClass,
+  celebrating = false,
+}) => (
+  <span
+    aria-hidden="true"
+    className={`font-countdown-num -translate-y-[0.06em] font-medium leading-none select-none ${sizeClass} ${
+      celebrating ? 'text-[#f5d39b]/90' : 'text-[var(--color-rose)]/75'
+    }`}
+  >
+    :
+  </span>
+);
+
+export const NewYearCountdownTool: React.FC = () => {
+  const fireworksRef = useRef<FireworksCanvasHandle | null>(null);
+  const [previewOffsetMs, setPreviewOffsetMs] = useState<number | null>(null);
+  const [nowMs, setNowMs] = useState<number>(() => Date.now());
+  const [fireworksPaused, setFireworksPaused] = useState(false);
+  const [soundEnabled, setSoundEnabled] = useState(true);
+
+  // 每 100ms 校准系统时钟，仅在显示秒数跳变时触发重渲染
+  useEffect(() => {
+    const syncClock = () => {
+      const effectiveNow = previewOffsetMs !== null ? Date.now() + previewOffsetMs : Date.now();
+      setNowMs((prev) => {
+        const prevDiff = TARGET_2027_MS - prev;
+        const nextDiff = TARGET_2027_MS - effectiveNow;
+        const prevSec = prevDiff > 0 ? Math.ceil(prevDiff / 1000) : -Math.floor(-prevDiff / 1000);
+        const nextSec = nextDiff > 0 ? Math.ceil(nextDiff / 1000) : -Math.floor(-nextDiff / 1000);
+        return prevSec === nextSec ? prev : effectiveNow;
+      });
+    };
+
+    syncClock();
+    const timer = window.setInterval(syncClock, 100);
+    return () => window.clearInterval(timer);
+  }, [previewOffsetMs]);
+
+  const diffMs = TARGET_2027_MS - nowMs;
+  const isNewYear = diffMs <= 0;
+  const isPreviewMode = previewOffsetMs !== null;
+
+  // 倒计时阶段：仅保留 时 : 分 : 秒
+  const remainingTotalSec = isNewYear ? 0 : Math.ceil(diffMs / 1000);
+  const isFinalTenSeconds = !isNewYear && remainingTotalSec <= 10 && remainingTotalSec > 0;
+  const remHours = Math.floor(remainingTotalSec / 3600);
+  const remMinutes = Math.floor((remainingTotalSec % 3600) / 60);
+  const remSeconds = remainingTotalSec % 60;
+
+  // 正计时阶段：2027年已过去 时 : 分 : 秒
+  const elapsedTotalSec = isNewYear ? Math.floor(Math.max(0, -diffMs) / 1000) : 0;
+  const elapsedHours = Math.floor(elapsedTotalSec / 3600);
+  const elapsedMinutes = Math.floor((elapsedTotalSec % 3600) / 60);
+  const elapsedSeconds = elapsedTotalSec % 60;
+
+  const displayHours = pad2(isNewYear ? elapsedHours : remHours);
+  const displayMinutes = pad2(isNewYear ? elapsedMinutes : remMinutes);
+  const displaySeconds = pad2(isNewYear ? elapsedSeconds : remSeconds);
+
+  const clockSizeClass = isNewYear
+    ? displayHours.length >= 4
+      ? 'text-[1.75rem] sm:text-[2.65rem] md:text-[3.25rem]'
+      : displayHours.length >= 3
+        ? 'text-[1.95rem] sm:text-[2.95rem] md:text-[3.65rem]'
+        : 'text-[2.15rem] sm:text-[3.25rem] md:text-[4rem]'
+    : displayHours.length >= 4
+      ? 'text-[2.8rem] sm:text-[5rem] md:text-[6.8rem]'
+      : displayHours.length >= 3
+        ? 'text-[3.3rem] sm:text-[5.8rem] md:text-[7.5rem]'
+        : 'text-[3.8rem] sm:text-[6.4rem] md:text-[8.25rem]';
+
+  const colonSizeClass = isNewYear
+    ? displayHours.length >= 4
+      ? 'text-[1.45rem] sm:text-[2.15rem] md:text-[2.6rem]'
+      : 'text-[1.65rem] sm:text-[2.5rem] md:text-[3.1rem]'
+    : displayHours.length >= 4
+      ? 'text-[2.2rem] sm:text-[4rem] md:text-[5.2rem]'
+      : 'text-[2.6rem] sm:text-[4.6rem] md:text-[6rem]';
+
+  const digitColorClass = isNewYear
+    ? 'text-[#fff4df]'
+    : isFinalTenSeconds
+      ? 'text-[#ffebc4]'
+      : 'text-[#faf5f9]';
+
+  const clockGlowClass = isNewYear
+    ? 'ny-clock-glow--celebrate'
+    : isFinalTenSeconds
+      ? 'ny-clock-glow--final'
+      : 'ny-clock-glow';
+
+  const startPreviewCountdown = useCallback(() => {
+    const offset = TARGET_2027_MS - PREVIEW_LEAD_MS - Date.now();
+    setFireworksPaused(false);
+    setPreviewOffsetMs(offset);
+    setNowMs(Date.now() + offset);
+  }, []);
+
+  const restoreRealTime = useCallback(() => {
+    setPreviewOffsetMs(null);
+    setFireworksPaused(false);
+    setNowMs(Date.now());
+  }, []);
+
+  const handleLaunchSalvo = useCallback(() => {
+    setFireworksPaused(false);
+    fireworksRef.current?.launchSalvo();
+  }, []);
+
+  const handleLaunchTarokikiShow = useCallback(() => {
+    setFireworksPaused(false);
+    fireworksRef.current?.launchTarokikiShow();
+  }, []);
+
+  return (
+    <>
+      <FireworksCanvas
+        ref={fireworksRef}
+        active={isNewYear}
+        paused={fireworksPaused}
+        soundEnabled={soundEnabled}
+        clickToLaunch={isNewYear}
+      />
+
+      <section
+        aria-label="2027 新年倒计时"
+        className="relative z-10 flex flex-1 flex-col items-center justify-center py-6 text-center"
+      >
+        <div
+          data-celebrating={isNewYear ? 'true' : 'false'}
+          className="ny-stage-shell flex w-full flex-col items-center"
+        >
+          {/* 主标题（与脚注同款手写字体，原生矢量字号平滑缩放不发糊） */}
+          <div>
+            <p
+              className={`ny-smooth-scale script text-[var(--color-rose)] ${
+                isNewYear ? 'text-lg sm:text-xl' : 'text-2xl sm:text-3xl'
+              }`}
+            >
+              {isNewYear ? 'Welcome to 2027' : 'Counting down to 2027'}
+            </p>
+            <h1
+              className={`ny-smooth-scale font-handwriting-cn page-title font-normal tracking-[0.04em] ${
+                isNewYear
+                  ? 'mt-1 bg-gradient-to-r from-[#fff6fa] via-[#f7c8db] to-[#f5d39b] bg-clip-text text-2xl text-transparent sm:text-3xl md:text-4xl'
+                  : 'mt-2 text-4xl text-[var(--color-ink)] sm:text-5xl md:text-6xl'
+              }`}
+            >
+              {isNewYear ? '2027年已过去' : '距离 2027 年还有'}
+            </h1>
+          </div>
+
+          {/* 全屏无边框通透悬浮滚轮计时（时 : 分 : 秒） */}
+          <div
+            aria-live="off"
+            className={`ny-smooth-scale flex items-center justify-center ${
+              isNewYear
+                ? 'mt-3.5 gap-1.5 sm:mt-4 sm:gap-2.5 md:gap-3.5'
+                : 'mt-7 gap-2 sm:mt-10 sm:gap-4 md:gap-6'
+            } ${clockGlowClass}`}
+          >
+            <RollingSegment
+              value={displayHours}
+              ariaUnit="小时"
+              direction={isNewYear ? 'up' : 'down'}
+              sizeClass={`ny-smooth-scale ${clockSizeClass}`}
+              digitColorClass={digitColorClass}
+            />
+            <ColonSeparator
+              sizeClass={`ny-smooth-scale ${colonSizeClass}`}
+              celebrating={isNewYear}
+            />
+            <RollingSegment
+              value={displayMinutes}
+              ariaUnit="分钟"
+              direction={isNewYear ? 'up' : 'down'}
+              sizeClass={`ny-smooth-scale ${clockSizeClass}`}
+              digitColorClass={digitColorClass}
+            />
+            <ColonSeparator
+              sizeClass={`ny-smooth-scale ${colonSizeClass}`}
+              celebrating={isNewYear}
+            />
+            <RollingSegment
+              value={displaySeconds}
+              ariaUnit="秒"
+              direction={isNewYear ? 'up' : 'down'}
+              sizeClass={`ny-smooth-scale ${clockSizeClass}`}
+              digitColorClass={digitColorClass}
+            />
+          </div>
+
+          {isNewYear && (
+            <p className="font-body mt-4 text-xs tracking-wide text-[#f5eaf2]/70 sm:mt-5">
+              点击夜空任意处即可点亮专属烟花
+            </p>
+          )}
+
+          {/* 底部交互控制条 */}
+          <div
+            className={`ny-smooth-scale flex flex-wrap items-center justify-center gap-2 ${
+              isNewYear ? 'mt-4 sm:mt-5' : 'mt-8 gap-2.5 sm:mt-10'
+            }`}
+          >
+          {isNewYear ? (
+            <>
+              <button
+                type="button"
+                onClick={handleLaunchSalvo}
+                className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-[#f5d39b]/45 bg-gradient-to-r from-[var(--color-rose)]/28 to-[var(--color-violet)]/28 px-4 py-2 text-xs font-medium text-[#fff4fa] shadow-[0_0_24px_-8px_rgba(239,177,201,0.55)] transition-all hover:scale-[1.03] hover:border-[#f5d39b]/70 active:scale-95"
+              >
+                <Sparkles className="h-3.5 w-3.5 text-[var(--color-gold)]" />
+                <span>齐射烟花</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={handleLaunchTarokikiShow}
+                className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-[#ff6b86]/40 bg-[#ff3b5c]/14 px-3.5 py-2 text-xs font-medium text-[#ffe6ec] backdrop-blur-md transition-all hover:scale-[1.03] hover:border-[#ff6b86]/70 hover:bg-[#ff3b5c]/22 active:scale-95"
+              >
+                <Heart className="h-3.5 w-3.5 text-[#ff5270]" />
+                <span>Tarokiki 烟花</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setFireworksPaused((p) => !p)}
+                className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-white/15 bg-white/[0.06] px-3.5 py-2 text-xs font-medium text-[var(--color-ink-soft)] backdrop-blur-md transition-all hover:border-white/28 hover:text-[var(--color-ink)] active:scale-95"
+              >
+                {fireworksPaused ? (
+                  <>
+                    <Play className="h-3.5 w-3.5" />
+                    <span>继续自动燃放</span>
+                  </>
+                ) : (
+                  <>
+                    <Pause className="h-3.5 w-3.5" />
+                    <span>暂停自动燃放</span>
+                  </>
+                )}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setSoundEnabled((s) => !s)}
+                aria-pressed={soundEnabled}
+                className={`inline-flex cursor-pointer items-center gap-1.5 rounded-full border px-3.5 py-2 text-xs font-medium backdrop-blur-md transition-all active:scale-95 ${
+                  soundEnabled
+                    ? 'border-[var(--color-rose)]/50 bg-[var(--color-rose)]/18 text-[#ffe6f0]'
+                    : 'border-white/15 bg-white/[0.06] text-[var(--color-ink-soft)] hover:border-white/28 hover:text-[var(--color-ink)]'
+                }`}
+              >
+                {soundEnabled ? (
+                  <Volume2 className="h-3.5 w-3.5" />
+                ) : (
+                  <VolumeX className="h-3.5 w-3.5" />
+                )}
+                <span>烟花音效 {soundEnabled ? '开' : '关'}</span>
+              </button>
+
+              {isPreviewMode && (
+                <>
+                  <button
+                    type="button"
+                    onClick={startPreviewCountdown}
+                    className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-white/15 bg-white/[0.06] px-3.5 py-2 text-xs font-medium text-[var(--color-ink-soft)] backdrop-blur-md transition-all hover:border-white/28 hover:text-[var(--color-ink)] active:scale-95"
+                  >
+                    <Wand2 className="h-3.5 w-3.5" />
+                    <span>再看 5 秒跨年</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={restoreRealTime}
+                    className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-white/20 bg-white/[0.1] px-3.5 py-2 text-xs font-medium text-[var(--color-ink)] backdrop-blur-md transition-all hover:border-[var(--color-rose)]/50 active:scale-95"
+                  >
+                    <RotateCcw className="h-3.5 w-3.5" />
+                    <span>恢复真实倒计时</span>
+                  </button>
+                </>
+              )}
+            </>
+          ) : (
+            <>
+              <button
+                type="button"
+                onClick={startPreviewCountdown}
+                className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-[var(--color-rose)]/38 bg-gradient-to-r from-[var(--color-rose)]/18 to-[var(--color-violet)]/18 px-4 py-2 text-xs font-medium text-[#ffe9f2] backdrop-blur-md transition-all hover:border-[var(--color-rose)]/62 hover:from-[var(--color-rose)]/26 hover:to-[var(--color-violet)]/26 active:scale-95"
+              >
+                <Wand2 className="h-3.5 w-3.5" />
+                <span>预演跨年时刻（5秒倒数）</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setSoundEnabled((s) => !s)}
+                aria-pressed={soundEnabled}
+                className={`inline-flex cursor-pointer items-center gap-1.5 rounded-full border px-3.5 py-2 text-xs font-medium backdrop-blur-md transition-all active:scale-95 ${
+                  soundEnabled
+                    ? 'border-[var(--color-rose)]/50 bg-[var(--color-rose)]/18 text-[#ffe6f0]'
+                    : 'border-white/14 bg-white/[0.06] text-[var(--color-ink-soft)] hover:border-white/26 hover:text-[var(--color-ink)]'
+                }`}
+              >
+                {soundEnabled ? (
+                  <Volume2 className="h-3.5 w-3.5" />
+                ) : (
+                  <VolumeX className="h-3.5 w-3.5" />
+                )}
+                <span>到点烟花音效 {soundEnabled ? '开' : '关'}</span>
+              </button>
+
+              {isPreviewMode && (
+                <button
+                  type="button"
+                  onClick={restoreRealTime}
+                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-white/18 bg-white/[0.09] px-3.5 py-2 text-xs font-medium text-[var(--color-ink)] backdrop-blur-md transition-all hover:border-[var(--color-rose)]/50 active:scale-95"
+                >
+                  <RotateCcw className="h-3.5 w-3.5" />
+                  <span>恢复真实时间</span>
+                </button>
+              )}
+            </>
+          )}
+        </div>
+        </div>
+      </section>
+    </>
+  );
+};
