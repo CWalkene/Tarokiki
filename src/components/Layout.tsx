@@ -639,7 +639,11 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
               </div>
             </div>
 
-            <div className="mt-12 flex flex-col gap-3 border-t border-[var(--color-line)] pt-6 text-xs text-[var(--color-ink-mute)] md:flex-row md:items-center md:justify-between">
+            <p className="font-body mt-10 pb-2 text-xs tracking-wide text-[var(--color-ink-mute)]">
+              Supported By @Taro星
+            </p>
+
+            <div className="flex flex-col gap-3 border-t border-[var(--color-line)] pt-6 text-xs text-[var(--color-ink-mute)] md:flex-row md:items-center md:justify-between">
               <p className="script text-2xl leading-none text-[var(--color-rose)]">
                 By{' '}
                 <a
