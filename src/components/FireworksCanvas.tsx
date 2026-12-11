@@ -1536,12 +1536,13 @@ export const FireworksCanvas = React.forwardRef<FireworksCanvasHandle, Fireworks
       launchAtFnRef.current = launchAtPoint;
 
       const handlePointerDown = (event: PointerEvent) => {
+        soundEngineRef.current?.unlockFromUserGesture();
         if (!activeRef.current || !clickToLaunch || event.button > 0) return;
         const target = event.target as HTMLElement | null;
         if (target?.closest(INTERACTIVE_SELECTOR)) return;
         launchAtPoint(event.clientX, event.clientY);
       };
-      window.addEventListener('pointerdown', handlePointerDown);
+      window.addEventListener('pointerdown', handlePointerDown, true);
 
       const handleVisibilityChange = () => {
         if (!document.hidden) {
@@ -1992,7 +1993,7 @@ export const FireworksCanvas = React.forwardRef<FireworksCanvasHandle, Fireworks
         if (rafId !== null) window.cancelAnimationFrame(rafId);
         clearAllTimers();
         window.removeEventListener('resize', resize);
-        window.removeEventListener('pointerdown', handlePointerDown);
+        window.removeEventListener('pointerdown', handlePointerDown, true);
         document.removeEventListener('visibilitychange', handleVisibilityChange);
         launchSalvoFnRef.current = null;
         launchTarokikiFnRef.current = null;

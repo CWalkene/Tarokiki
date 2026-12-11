@@ -34,6 +34,14 @@ export class FireworkSoundEngine {
     }
   }
 
+  public unlockFromUserGesture(): void {
+    if (!this.enabled) return;
+    const ctx = this.ensureReady();
+    if (ctx?.state === 'suspended') {
+      void ctx.resume().catch(() => {});
+    }
+  }
+
   private clearCrackleTimers(): void {
     this.crackleTimers.forEach((id) => window.clearTimeout(id));
     this.crackleTimers.clear();
