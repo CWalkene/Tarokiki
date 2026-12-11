@@ -249,6 +249,23 @@ const RadioVolumeSlider: React.FC<{
         step={0.02}
         value={effectiveVolume}
         aria-label="音量"
+        onPointerDown={(event) => {
+          event.currentTarget.dataset.pointerAdjusting = 'true';
+        }}
+        onPointerUp={(event) => {
+          const slider = event.currentTarget;
+          window.requestAnimationFrame(() => {
+            delete slider.dataset.pointerAdjusting;
+            slider.blur();
+          });
+        }}
+        onPointerCancel={(event) => {
+          delete event.currentTarget.dataset.pointerAdjusting;
+          event.currentTarget.blur();
+        }}
+        onBlur={(event) => {
+          delete event.currentTarget.dataset.pointerAdjusting;
+        }}
         onChange={(e) => onChange(Number(e.target.value))}
         className="dream-range dream-range--compact relative z-10 h-5 w-full"
       />

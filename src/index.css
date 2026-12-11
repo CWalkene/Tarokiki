@@ -106,6 +106,10 @@ h6 {
   outline-offset: 2px;
 }
 
+.dream-range--compact[data-pointer-adjusting="true"]:focus-visible {
+  outline: none;
+}
+
 .font-display {
   font-family: var(--font-display);
 }

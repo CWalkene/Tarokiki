@@ -202,6 +202,37 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
     window.scrollTo({ top: 0, behavior: reduced ? 'auto' : 'smooth' });
   }, [clearPortalTimers, pathname]);
 
+  useEffect(() => {
+    const volumeKeys = new Set([
+      'AudioVolumeUp',
+      'AudioVolumeDown',
+      'AudioVolumeMute',
+      'VolumeUp',
+      'VolumeDown',
+      'VolumeMute',
+    ]);
+
+    const clearVolumeFocus = (event: KeyboardEvent) => {
+      if (!volumeKeys.has(event.key) && !volumeKeys.has(event.code)) return;
+
+      window.getSelection()?.removeAllRanges();
+      const activeElement = document.activeElement;
+      if (
+        activeElement instanceof HTMLElement &&
+        activeElement.matches(':focus-visible')
+      ) {
+        activeElement.blur();
+      }
+    };
+
+    window.addEventListener('keydown', clearVolumeFocus, true);
+    window.addEventListener('keyup', clearVolumeFocus, true);
+    return () => {
+      window.removeEventListener('keydown', clearVolumeFocus, true);
+      window.removeEventListener('keyup', clearVolumeFocus, true);
+    };
+  }, []);
+
   const handleNavEnter = (index: number) => {
     const item = NAV_ITEMS[index];
     if (item?.to === '/live') {
