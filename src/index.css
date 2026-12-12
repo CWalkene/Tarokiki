@@ -1,5 +1,12 @@
 @import "tailwindcss";
 
+@font-face {
+  font-family: "Firework Handwriting";
+  font-style: normal;
+  font-weight: 400;
+  src: url("../fonts/NiShiWoDeKeAiBaoBei-2.ttf") format("truetype");
+}
+
 @theme {
   --font-display: "Playfair Display", "Noto Serif SC", "Cormorant Garamond", "Iowan Old Style", "Palatino Linotype", Georgia, "Songti SC", serif;
   --font-script: "Caveat", "Playfair Display", Georgia, serif;
@@ -83,6 +90,12 @@ html.theme-tools {
   --color-line: rgba(239, 198, 220, 0.14);
 }
 
+html.theme-tools,
+html.theme-tools body {
+  overflow-y: hidden;
+  overscroll-behavior-y: none;
+}
+
 h1,
 h2,
 h3,
@@ -111,6 +124,20 @@ h6 {
   -webkit-user-select: none;
   user-select: none;
   -webkit-touch-callout: none;
+}
+
+.ny-firework-author {
+  animation: ny-firework-author-fade 2.25s ease both;
+  font-family: "Firework Handwriting", "Footer Motto Handwriting", "Kaiti SC", "STKaiti",
+    "KaiTi", cursive;
+  font-size: 2rem;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+
+@keyframes ny-firework-author-fade {
+  0%, 100% { opacity: 0; }
+  20%, 80% { opacity: 1; }
 }
 
 .dream-range--compact[data-pointer-adjusting="true"]:focus-visible {

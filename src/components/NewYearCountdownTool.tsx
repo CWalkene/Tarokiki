@@ -285,9 +285,9 @@ export const NewYearCountdownTool: React.FC = () => {
     fireworksRef.current?.launchSalvo();
   }, []);
 
-  const handleLaunchTarokikiShow = useCallback(() => {
+  const handlePlayFireworkMessages = useCallback(() => {
     setFireworksPaused(false);
-    fireworksRef.current?.launchTarokikiShow();
+    fireworksRef.current?.playMessages();
   }, []);
 
   return (
@@ -399,11 +399,11 @@ export const NewYearCountdownTool: React.FC = () => {
 
               <button
                 type="button"
-                onClick={handleLaunchTarokikiShow}
+                onClick={handlePlayFireworkMessages}
                 className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-[#ff6b86]/40 bg-[#ff3b5c]/14 px-3.5 py-2 text-xs font-medium text-[#ffe6ec] backdrop-blur-md transition-all hover:scale-[1.03] hover:border-[#ff6b86]/70 hover:bg-[#ff3b5c]/22 active:scale-95"
               >
                 <Heart className="h-3.5 w-3.5 text-[#ff5270]" />
-                <span>Tarokiki 烟花</span>
+                <span>重播文字烟花</span>
               </button>
 
               <button

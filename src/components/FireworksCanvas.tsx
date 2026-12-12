@@ -1,9 +1,10 @@
-import React, { useEffect, useImperativeHandle, useRef } from 'react';
+import React, { useEffect, useImperativeHandle, useRef, useState } from 'react';
+import { resolveAsset } from '../utils/assets';
 import { FireworkSoundEngine } from '../utils/fireworkAudio';
 
 export interface FireworksCanvasHandle {
   launchSalvo: () => void;
-  launchTarokikiShow: () => void;
+  playMessages: () => void;
   launchAt: (clientX: number, clientY: number) => void;
 }
 
@@ -249,9 +250,61 @@ function bakeRamps(): BakedRamp[] {
 }
 
 interface GlyphSample {
-  char: string;
   advance: number;
   points: { x: number; y: number }[];
+}
+
+interface FireworkMessage {
+  text: string;
+  author: string;
+  heart: boolean;
+}
+
+interface FireworkAuthor {
+  name: string;
+  x: number;
+  y: number;
+}
+
+const MESSAGE_INTERVAL_SEC = 5;
+const MESSAGE_LOOP_INTERVAL_SEC = 10;
+const MESSAGE_FLIGHT_SEC = 0.62;
+const LATIN_FONT = '500 128px "Playfair Display"';
+const HANDWRITING_FONT = '400 112px "Firework Handwriting"';
+const usesLatinFont = (char: string) => /[\p{Script=Latin}\x21-\x7e]/u.test(char);
+
+async function loadMessages(signal: AbortSignal): Promise<FireworkMessage[]> {
+  const response = await fetch(resolveAsset('firework-messages.json'), { signal, cache: 'no-cache' });
+  if (!response.ok) throw new Error(`HTTP ${response.status}`);
+
+  const config: unknown = await response.json();
+  if (!Array.isArray(config)) throw new Error('文字烟花配置必须是数组');
+
+  const messages: FireworkMessage[] = [];
+  for (const entry of config) {
+    if (!entry || (typeof entry.text !== 'string' && !Array.isArray(entry.text))) continue;
+    const text = (Array.isArray(entry.text) ? entry.text.join('\n') : entry.text).trim();
+    if (!text) continue;
+    messages.push({
+      text,
+      author: typeof entry.author === 'string' ? entry.author.trim() : '',
+      heart: entry.heart === true,
+    });
+  }
+
+  const chars = Array.from(new Set(messages.flatMap(({ text }) => Array.from(text)))).filter(
+    (char) => char.trim(),
+  );
+  if (document.fonts) {
+    const latin = chars.filter(usesLatinFont).join('');
+    const handwriting = chars.filter((char) => !usesLatinFont(char)).join('');
+    await Promise.allSettled([
+      latin && document.fonts.load(LATIN_FONT, latin),
+      handwriting && document.fonts.load(HANDWRITING_FONT, handwriting),
+    ]);
+  }
+
+  return messages;
 }
 
 // 按首页同款 Playfair Display 字体做高分辨轮廓优先 + 最小间距均匀采样
@@ -262,10 +315,10 @@ function sampleGlyph(char: string): GlyphSample {
   c.width = size;
   c.height = size;
   const g = c.getContext('2d', { willReadFrequently: true });
-  if (!g) return { char, advance: 0.6, points: [] };
+  if (!g) return { advance: 0.6, points: [] };
 
   g.clearRect(0, 0, size, size);
-  g.font = `500 ${fontSize}px "Playfair Display", Georgia, serif`;
+  g.font = `${LATIN_FONT}, Georgia, serif`;
   g.textAlign = 'center';
   g.textBaseline = 'alphabetic';
   g.fillStyle = '#ffffff';
@@ -324,7 +377,7 @@ function sampleGlyph(char: string): GlyphSample {
     y: (pt.y - (baselineY - fontSize * 0.34)) / fontSize,
   }));
 
-  return { char, advance, points };
+  return { advance, points };
 }
 
 function sampleHollowHeart(targetCount = 108): { x: number; y: number }[] {
@@ -363,10 +416,6 @@ function sampleHollowHeart(targetCount = 108): { x: number; y: number }[] {
   return points;
 }
 
-const TAROKIKI_CHARS = ['T', 'a', 'r', 'o', 'k', 'i', 'k', 'i'] as const;
-const MOTTO_TEXT = '德才兼备芋头琦，你看又唱暖人心';
-const MOTTO_CHARS = Array.from(MOTTO_TEXT);
-
 function sampleMottoGlyph(char: string): GlyphSample {
   const size = 160;
   const fontSize = 112;
@@ -374,10 +423,10 @@ function sampleMottoGlyph(char: string): GlyphSample {
   c.width = size;
   c.height = size;
   const g = c.getContext('2d', { willReadFrequently: true });
-  if (!g) return { char, advance: 1, points: [] };
+  if (!g) return { advance: 1, points: [] };
 
   g.clearRect(0, 0, size, size);
-  g.font = `400 ${fontSize}px "Footer Motto Handwriting", "Kaiti SC", "STKaiti", "KaiTi", cursive`;
+  g.font = `${HANDWRITING_FONT}, "Footer Motto Handwriting", "Kaiti SC", "STKaiti", "KaiTi", cursive`;
   g.textAlign = 'center';
   g.textBaseline = 'middle';
   g.fillStyle = '#ffffff';
@@ -437,7 +486,7 @@ function sampleMottoGlyph(char: string): GlyphSample {
     y: (pt.y - size / 2) / fontSize,
   }));
 
-  return { char, advance, points };
+  return { advance, points };
 }
 
 // 固定长度环形历史轨迹：每帧 clearRect 下仍能绘出平滑长拖尾，且零印子、零对象分配
@@ -469,6 +518,7 @@ interface Rocket {
   glyphHoldSec?: number;
   silentBurst?: boolean;
   isMotto?: boolean;
+  onBurst?: () => void;
 }
 
 interface Spark {
@@ -560,13 +610,16 @@ export const FireworksCanvas = React.forwardRef<FireworksCanvasHandle, Fireworks
     const canvasRef = useRef<HTMLCanvasElement | null>(null);
     const activeRef = useRef(active);
     const pausedRef = useRef(paused);
+    const clickToLaunchRef = useRef(clickToLaunch);
     const soundEngineRef = useRef<FireworkSoundEngine | null>(null);
     const launchSalvoFnRef = useRef<(() => void) | null>(null);
-    const launchTarokikiFnRef = useRef<(() => void) | null>(null);
+    const playMessagesFnRef = useRef<(() => void) | null>(null);
     const launchAtFnRef = useRef<((clientX: number, clientY: number) => void) | null>(null);
+    const [author, setAuthor] = useState<FireworkAuthor | null>(null);
 
     activeRef.current = active;
     pausedRef.current = paused;
+    clickToLaunchRef.current = clickToLaunch;
 
     useEffect(() => {
       if (!soundEngineRef.current) {
@@ -586,7 +639,7 @@ export const FireworksCanvas = React.forwardRef<FireworksCanvasHandle, Fireworks
       ref,
       () => ({
         launchSalvo: () => launchSalvoFnRef.current?.(),
-        launchTarokikiShow: () => launchTarokikiFnRef.current?.(),
+        playMessages: () => playMessagesFnRef.current?.(),
         launchAt: (x: number, y: number) => launchAtFnRef.current?.(x, y),
       }),
       [],
@@ -600,38 +653,27 @@ export const FireworksCanvas = React.forwardRef<FireworksCanvasHandle, Fireworks
 
       const ramps = bakeRamps();
       const glyphCache = new Map<string, GlyphSample>();
-      const mottoGlyphCache = new Map<string, GlyphSample>();
-
-      const refreshTarokikiCache = () => {
-        for (const ch of TAROKIKI_CHARS) {
-          glyphCache.set(ch, sampleGlyph(ch));
-        }
+      const getGlyph = (char: string, latin: boolean) => {
+        const cached = glyphCache.get(char);
+        if (cached) return cached;
+        const glyph = !char.trim()
+          ? { advance: 0.32, points: [] }
+          : latin
+            ? sampleGlyph(char)
+            : sampleMottoGlyph(char);
+        glyphCache.set(char, glyph);
+        return glyph;
       };
-      const refreshMottoCache = () => {
-        for (const ch of MOTTO_CHARS) {
-          mottoGlyphCache.set(ch, sampleMottoGlyph(ch));
-        }
-      };
 
-      refreshTarokikiCache();
-      refreshMottoCache();
-
-      let fontRefreshCancelled = false;
-      if (typeof document !== 'undefined' && document.fonts?.load) {
-        void document.fonts
-          .load('500 128px "Playfair Display"', 'Tarokiki')
-          .then(() => {
-            if (!fontRefreshCancelled) refreshTarokikiCache();
-          })
-          .catch(() => {});
-
-        void document.fonts
-          .load('400 112px "Footer Motto Handwriting"', MOTTO_TEXT)
-          .then(() => {
-            if (!fontRefreshCancelled) refreshMottoCache();
-          })
-          .catch(() => {});
-      }
+      const configRequest = new AbortController();
+      let messages: FireworkMessage[] = [];
+      void loadMessages(configRequest.signal)
+        .then((config) => {
+          if (!configRequest.signal.aborted) messages = config;
+        })
+        .catch((error: unknown) => {
+          if (!configRequest.signal.aborted) console.warn('无法加载文字烟花配置', error);
+        });
 
       const hollowHeartPoints = sampleHollowHeart(108);
 
@@ -668,7 +710,12 @@ export const FireworksCanvas = React.forwardRef<FireworksCanvasHandle, Fireworks
       let lastTime = performance.now();
       let simTime = 0;
       let nextAutoLaunchIn = 0.2;
-      let nextTarokikiIn = 26;
+      let messageClock = 0;
+      let messageIndex = 0;
+      let nextMessageAt = MESSAGE_INTERVAL_SEC - MESSAGE_FLIGHT_SEC;
+      let messageEndAt = -Infinity;
+      let messagePlaying = false;
+      let currentMessageIsLast = false;
       let wasActive = false;
       let windX = rand(-10, 12);
       let centerClearUntil = 0;
@@ -740,6 +787,7 @@ export const FireworksCanvas = React.forwardRef<FireworksCanvasHandle, Fireworks
         glyphHoldSec?: number;
         silentBurst?: boolean;
         isMotto?: boolean;
+        onBurst?: () => void;
       }) => {
         const isCompact = width < 640;
         const kind = options?.kind ?? pickKind();
@@ -816,6 +864,7 @@ export const FireworksCanvas = React.forwardRef<FireworksCanvasHandle, Fireworks
           glyphHoldSec: options?.glyphHoldSec,
           silentBurst: options?.silentBurst,
           isMotto: options?.isMotto,
+          onBurst: options?.onBurst,
         });
       };
 
@@ -824,7 +873,7 @@ export const FireworksCanvas = React.forwardRef<FireworksCanvasHandle, Fireworks
         const load = Math.max(0.45, 1 - sparks.length / (maxSparks * 1.12));
         const pan = width > 0 ? (x / width) * 2 - 1 : 0;
 
-        // 逐字烟花（Tarokiki / 手写体应援诗）& 亮红空心爱心
+        // 逐字烟花与亮红空心爱心
         if ((kind === 'glyph' || kind === 'hollowHeart') && r.glyphPoints && r.glyphSpanPx) {
           const isHeart = kind === 'hollowHeart';
           const isMotto = Boolean(r.isMotto);
@@ -1163,190 +1212,141 @@ export const FireworksCanvas = React.forwardRef<FireworksCanvasHandle, Fireworks
         }
       };
 
-      const scheduleTarokikiSequence = (
-        burstStartDelayMs: number,
-        options?: { holdSec?: number; resumeNormalAfter?: boolean },
-      ) => {
-        const flightSec = 0.62;
-        const letterStepMs = 210;
-        const heartGapMs = 310;
-        const totalRevealMs = (TAROKIKI_CHARS.length - 1) * letterStepMs + heartGapMs;
-        const togetherHoldSec = options?.holdSec ?? 2.45;
-        const resumeNormalAfter = options?.resumeNormalAfter ?? true;
-
-        const resumeDelayMs = burstStartDelayMs + totalRevealMs + togetherHoldSec * 1000 - 420;
-        centerClearUntil = Math.max(centerClearUntil, simTime + (resumeDelayMs + 500) / 1000);
-
-        const letterSpacingUnit = 0.12;
-        const heartGapUnit = 0.34;
-        const heartUnitWidth = 1.02;
-        const samples = TAROKIKI_CHARS.map((ch) => glyphCache.get(ch)!);
-
-        let totalUnits = 0;
-        const centersUnit: number[] = [];
-        samples.forEach((sample, idx) => {
-          const wUnit = sample.advance;
-          centersUnit.push(totalUnits + wUnit / 2);
-          totalUnits += wUnit + (idx < samples.length - 1 ? letterSpacingUnit : 0);
-        });
-        totalUnits += heartGapUnit;
-        const heartCenterUnit = totalUnits + heartUnitWidth / 2;
-        totalUnits += heartUnitWidth;
-
-        const maxRowWidth = width < 640 ? width * 0.88 : Math.min(width * 0.8, 900);
-        const unitPx = Math.min(maxRowWidth / totalUnits, width < 640 ? 66 : 118);
-        const rowLeftX = width / 2 - (totalUnits * unitPx) / 2;
-        const rowCenterY = height * (width < 640 ? 0.28 : 0.31);
-
-        const firstLaunchDelayMs = Math.max(0, burstStartDelayMs - flightSec * 1000);
-
-        samples.forEach((sample, idx) => {
-          const offsetMs = idx * letterStepMs;
-          const holdSec = (totalRevealMs - offsetMs) / 1000 + togetherHoldSec;
-          const targetX = rowLeftX + centersUnit[idx] * unitPx;
-
-          schedule(() => {
-            if (!activeRef.current) return;
-            spawnRocket({
-              startX: targetX,
-              targetX,
-              targetY: rowCenterY,
-              kind: 'glyph',
-              outerRamp: 8,
-              innerRamp: 8,
-              flightDurationOverride: flightSec,
-              glyphPoints: sample.points,
-              glyphSpanPx: unitPx,
-              glyphHoldSec: holdSec,
-              silentLaunch: idx % 2 === 1,
-            });
-          }, firstLaunchDelayMs + offsetMs);
+      const launchMessage = (message: FireworkMessage): number => {
+        const compact = width < 640;
+        const chars = Array.from(message.text.replace(/[ \t]+/gu, ' '));
+        const hasHandwriting = chars.some((char) => char !== ' ' && !usesLatinFont(char));
+        const glyphs = chars.map((char) => {
+          if (char === '\n') {
+            return { advance: 0, points: [], latin: false, space: false, lineBreak: true };
+          }
+          const latin = usesLatinFont(char);
+          return { ...getGlyph(char, latin), latin, space: char === ' ', lineBreak: false };
         });
 
-        const heartTargetX = rowLeftX + heartCenterUnit * unitPx;
-        schedule(() => {
-          if (!activeRef.current) return;
-          spawnRocket({
-            startX: heartTargetX,
-            targetX: heartTargetX,
-            targetY: rowCenterY - unitPx * 0.04,
-            kind: 'hollowHeart',
-            outerRamp: 7,
-            innerRamp: 7,
-            flightDurationOverride: flightSec,
-            glyphPoints: hollowHeartPoints,
-            glyphSpanPx: unitPx * 1.12,
-            glyphHoldSec: togetherHoldSec + 0.35,
-          });
-        }, firstLaunchDelayMs + totalRevealMs);
+        const maxRowWidth = compact
+          ? width * (hasHandwriting ? 0.94 : 0.88)
+          : Math.min(width * (hasHandwriting ? 0.9 : 0.8), hasHandwriting ? 1120 : 900);
+        const heartWidth = 1.02;
+        const heartGap = 0.34;
+        const sideUnits = message.heart ? heartWidth + heartGap : 0;
+        const maxRowUnits = maxRowWidth / (compact ? 19 : 34) - 2 * sideUnits;
+        const rows: { units: number; glyphs: { glyph: (typeof glyphs)[number]; center: number }[] }[] = [];
+        let row: (typeof rows)[number] = { units: 0, glyphs: [] };
+        rows.push(row);
 
-        if (resumeNormalAfter) {
-          schedule(() => {
-            if (!activeRef.current || pausedRef.current) return;
-            centerClearUntil = 0;
-            const w = width;
-            const h = height;
-            spawnRocket({
-              startX: w * 0.26,
-              targetX: w * 0.24,
-              targetY: h * 0.24,
-              kind: 'chrysanthemumPistil',
-              outerRamp: 5,
-              innerRamp: 0,
-              scale: 1.32,
-            });
-            spawnRocket({
-              startX: w * 0.74,
-              targetX: w * 0.76,
-              targetY: h * 0.24,
-              kind: 'chrysanthemumPistil',
-              outerRamp: 0,
-              innerRamp: 2,
-              scale: 1.32,
-              silentLaunch: true,
-            });
-            nextAutoLaunchIn = 0.55;
-          }, Math.max(0, resumeDelayMs));
+        let space = 0;
+        for (const glyph of glyphs) {
+          if (glyph.lineBreak) {
+            row = { units: 0, glyphs: [] };
+            rows.push(row);
+            space = 0;
+            continue;
+          }
+          if (glyph.space) {
+            space = glyph.advance;
+            continue;
+          }
+          let gap = row.glyphs.length ? space + (glyph.latin ? 0.12 : 0.04) : 0;
+          if (row.glyphs.length && row.units + gap + glyph.advance > maxRowUnits) {
+            row = { units: 0, glyphs: [] };
+            rows.push(row);
+            gap = 0;
+          }
+          row.glyphs.push({ glyph, center: row.units + gap + glyph.advance / 2 });
+          row.units += gap + glyph.advance;
+          space = 0;
         }
-      };
 
-      const scheduleMottoSequence = (burstStartDelayMs: number) => {
-        const flightSec = 0.62;
-        const charStepMs = 105;
-        const totalRevealMs = (MOTTO_CHARS.length - 1) * charStepMs;
-        const togetherHoldSec = 2.85;
+        const maxUnitPx = hasHandwriting ? (compact ? 34 : 78) : (compact ? 66 : 118);
+        const widestRow = Math.max(...rows.map(({ units }) => units));
+        const unitPx = Math.min(
+          maxRowWidth / (widestRow + 2 * sideUnits),
+          (height * 0.24) / rows.length,
+          maxUnitPx,
+        );
+        const rowStep = unitPx * 1.18;
+        const textCenterY = height * (compact ? 0.28 : 0.31);
+        const firstRowY = textCenterY - (rows.length - 1) * rowStep / 2;
+        const lastIndex = rows.reduce((count, line) => count + line.glyphs.length, 0) - 1;
+        // 较长的文案加快逐字起爆，给正文和署名留出停留时间。
+        const stepMs = Math.min(hasHandwriting ? 105 : 210, 1500 / Math.max(lastIndex, 1));
+        const heartDelayMs = message.heart ? 310 : 0;
+        const revealMs = lastIndex * stepMs + heartDelayMs;
+        const holdSec = 2.25;
+        centerClearUntil = simTime + MESSAGE_FLIGHT_SEC + revealMs / 1000 + holdSec + 0.25;
+        setAuthor(null);
 
-        const resumeDelayMs = burstStartDelayMs + totalRevealMs + togetherHoldSec * 1000 - 450;
-        centerClearUntil = Math.max(centerClearUntil, simTime + (resumeDelayMs + 500) / 1000);
+        const lastRow = rows[rows.length - 1];
+        const showAuthor = message.author
+          ? () =>
+              setAuthor({
+                name: message.author,
+                x: (width + lastRow.units * unitPx) / 2,
+                y: firstRowY + (rows.length - 1) * rowStep + unitPx * 0.55 + 4,
+              })
+          : undefined;
 
-        const samples = MOTTO_CHARS.map((ch) => mottoGlyphCache.get(ch)!);
-        const charGapUnit = 0.04;
-        let totalUnits = 0;
-        const centersUnit: number[] = [];
-        samples.forEach((sample, idx) => {
-          centersUnit.push(totalUnits + sample.advance / 2);
-          totalUnits += sample.advance + (idx < samples.length - 1 ? charGapUnit : 0);
+        let index = 0;
+        rows.forEach((line, lineIndex) => {
+          const rowLeft = (width - line.units * unitPx) / 2;
+          const rowY = firstRowY + lineIndex * rowStep;
+          for (const { glyph, center } of line.glyphs) {
+            const targetX = rowLeft + center * unitPx;
+            const offsetMs = index * stepMs;
+            const isLast = index === lastIndex;
+            const silentLaunch = glyph.latin ? index % 2 === 1 : index % 3 !== 0;
+            const ramp = glyph.latin ? 8 : 9;
+
+            schedule(() => {
+              if (!activeRef.current) return;
+              spawnRocket({
+                startX: targetX,
+                targetX,
+                targetY: rowY,
+                kind: 'glyph',
+                outerRamp: ramp,
+                innerRamp: ramp,
+                flightDurationOverride: MESSAGE_FLIGHT_SEC,
+                glyphPoints: glyph.points,
+                glyphSpanPx: unitPx,
+                glyphHoldSec: (revealMs - offsetMs) / 1000 + holdSec,
+                silentLaunch,
+                silentBurst: !glyph.latin && !isLast && silentLaunch,
+                isMotto: !glyph.latin,
+                onBurst: isLast && !message.heart ? showAuthor : undefined,
+              });
+            }, offsetMs);
+            index++;
+          }
         });
 
-        const maxRowWidth = width < 640 ? width * 0.94 : Math.min(width * 0.9, 1120);
-        const unitPx = Math.min(maxRowWidth / totalUnits, width < 640 ? 34 : 78);
-        const rowLeftX = width / 2 - (totalUnits * unitPx) / 2;
-        const rowCenterY = height * (width < 640 ? 0.28 : 0.31);
-
-        const firstLaunchDelayMs = Math.max(0, burstStartDelayMs - flightSec * 1000);
-
-        samples.forEach((sample, idx) => {
-          const offsetMs = idx * charStepMs;
-          const holdSec = (totalRevealMs - offsetMs) / 1000 + togetherHoldSec;
-          const targetX = rowLeftX + centersUnit[idx] * unitPx;
-          const isLast = idx === samples.length - 1;
-
+        if (message.heart) {
+          const heartOffsetX = (widestRow / 2 + heartGap + heartWidth / 2) * unitPx;
           schedule(() => {
             if (!activeRef.current) return;
-            spawnRocket({
-              startX: targetX,
-              targetX,
-              targetY: rowCenterY,
-              kind: 'glyph',
-              outerRamp: 9,
-              innerRamp: 9,
-              flightDurationOverride: flightSec,
-              glyphPoints: sample.points,
-              glyphSpanPx: unitPx,
-              glyphHoldSec: holdSec,
-              silentLaunch: idx % 3 !== 0,
-              silentBurst: !isLast && idx % 3 !== 0,
-              isMotto: true,
-            });
-          }, firstLaunchDelayMs + offsetMs);
-        });
+            for (const side of [-1, 1]) {
+              const targetX = width / 2 + side * heartOffsetX;
+              spawnRocket({
+                startX: targetX,
+                targetX,
+                targetY: textCenterY - unitPx * 0.04,
+                kind: 'hollowHeart',
+                outerRamp: 7,
+                innerRamp: 7,
+                flightDurationOverride: MESSAGE_FLIGHT_SEC,
+                glyphPoints: hollowHeartPoints,
+                glyphSpanPx: unitPx * 1.12,
+                glyphHoldSec: holdSec,
+                silentLaunch: side === 1,
+                silentBurst: side === 1,
+                onBurst: side === 1 ? showAuthor : undefined,
+              });
+            }
+          }, revealMs);
+        }
 
-        schedule(() => {
-          if (!activeRef.current || pausedRef.current) return;
-          centerClearUntil = 0;
-          const w = width;
-          const h = height;
-          spawnRocket({
-            startX: w * 0.24,
-            targetX: w * 0.22,
-            targetY: h * 0.23,
-            kind: 'kamuro',
-            outerRamp: 0,
-            innerRamp: 2,
-            scale: 1.38,
-          });
-          spawnRocket({
-            startX: w * 0.76,
-            targetX: w * 0.78,
-            targetY: h * 0.23,
-            kind: 'kamuro',
-            outerRamp: 0,
-            innerRamp: 5,
-            scale: 1.38,
-            silentLaunch: true,
-          });
-          nextAutoLaunchIn = 0.55;
-        }, Math.max(0, resumeDelayMs));
+        return revealMs / 1000 + MESSAGE_FLIGHT_SEC + holdSec + 0.35;
       };
 
       const launchOpeningShow = () => {
@@ -1483,17 +1483,6 @@ export const FireworksCanvas = React.forwardRef<FireworksCanvasHandle, Fireworks
             silentLaunch: true,
           });
         }, 3450);
-
-        schedule(() => {
-          if (!activeRef.current) return;
-          scheduleTarokikiSequence(1400, { holdSec: 1.95, resumeNormalAfter: false });
-          centerClearUntil = Math.max(centerClearUntil, simTime + 9.6);
-        }, 3600);
-
-        schedule(() => {
-          if (!activeRef.current) return;
-          scheduleMottoSequence(1000);
-        }, 9000);
       };
 
       const launchGrandSalvo = () => {
@@ -1518,8 +1507,11 @@ export const FireworksCanvas = React.forwardRef<FireworksCanvasHandle, Fireworks
         });
       };
 
-      const launchTarokikiNow = () => {
-        scheduleTarokikiSequence(680);
+      const replayMessages = () => {
+        messageIndex = 0;
+        messagePlaying = false;
+        messageEndAt = -Infinity;
+        nextMessageAt = messageClock;
       };
 
       const launchAtPoint = (clientX: number, clientY: number) => {
@@ -1532,12 +1524,12 @@ export const FireworksCanvas = React.forwardRef<FireworksCanvasHandle, Fireworks
       };
 
       launchSalvoFnRef.current = launchGrandSalvo;
-      launchTarokikiFnRef.current = launchTarokikiNow;
+      playMessagesFnRef.current = replayMessages;
       launchAtFnRef.current = launchAtPoint;
 
       const handlePointerDown = (event: PointerEvent) => {
         soundEngineRef.current?.unlockFromUserGesture();
-        if (!activeRef.current || !clickToLaunch || event.button > 0) return;
+        if (!activeRef.current || !clickToLaunchRef.current || event.button > 0) return;
         const target = event.target as HTMLElement | null;
         if (target?.closest(INTERACTIVE_SELECTOR)) return;
         launchAtPoint(event.clientX, event.clientY);
@@ -1566,7 +1558,12 @@ export const FireworksCanvas = React.forwardRef<FireworksCanvasHandle, Fireworks
         if (isActiveNow && !wasActive) {
           wasActive = true;
           centerClearUntil = 0;
-          nextTarokikiIn = rand(26, 34);
+          messageClock = 0;
+          messageIndex = 0;
+          nextMessageAt = MESSAGE_INTERVAL_SEC - MESSAGE_FLIGHT_SEC;
+          messageEndAt = -Infinity;
+          messagePlaying = false;
+          currentMessageIsLast = false;
           if (!pausedRef.current) {
             launchOpeningShow();
             nextAutoLaunchIn = 3.6;
@@ -1575,15 +1572,27 @@ export const FireworksCanvas = React.forwardRef<FireworksCanvasHandle, Fireworks
           wasActive = false;
           centerClearUntil = 0;
           clearAllTimers();
+          rockets.length = 0;
+          sparks.length = 0;
+          glows.length = 0;
+          setAuthor(null);
         }
 
         if (isActiveNow && !pausedRef.current && !document.hidden) {
-          if (simTime >= centerClearUntil) {
-            nextTarokikiIn -= dt;
-            if (nextTarokikiIn <= 0) {
-              nextTarokikiIn = rand(22, 34);
-              scheduleTarokikiSequence(1150, { holdSec: 2.5, resumeNormalAfter: true });
-            }
+          messageClock += rawDt;
+          if (messagePlaying && messageClock >= messageEndAt) {
+            messagePlaying = false;
+            nextMessageAt =
+              messageEndAt +
+              (currentMessageIsLast ? MESSAGE_LOOP_INTERVAL_SEC : MESSAGE_INTERVAL_SEC);
+          }
+          if (!messagePlaying && messages.length > 0 && messageClock >= nextMessageAt) {
+            const launchIndex = messageIndex;
+            const message = messages[launchIndex];
+            messageIndex = (messageIndex + 1) % messages.length;
+            currentMessageIsLast = launchIndex === messages.length - 1;
+            messageEndAt = messageClock + launchMessage(message);
+            messagePlaying = true;
           }
 
           nextAutoLaunchIn -= dt;
@@ -1759,6 +1768,7 @@ export const FireworksCanvas = React.forwardRef<FireworksCanvasHandle, Fireworks
             }
             rockets.splice(i, 1);
             explodeShell(r);
+            r.onBurst?.();
           }
         }
 
@@ -1989,24 +1999,39 @@ export const FireworksCanvas = React.forwardRef<FireworksCanvasHandle, Fireworks
       rafId = window.requestAnimationFrame(tick);
 
       return () => {
-        fontRefreshCancelled = true;
+        configRequest.abort();
         if (rafId !== null) window.cancelAnimationFrame(rafId);
         clearAllTimers();
         window.removeEventListener('resize', resize);
         window.removeEventListener('pointerdown', handlePointerDown, true);
         document.removeEventListener('visibilitychange', handleVisibilityChange);
         launchSalvoFnRef.current = null;
-        launchTarokikiFnRef.current = null;
+        playMessagesFnRef.current = null;
         launchAtFnRef.current = null;
       };
-    }, [clickToLaunch]);
+    }, []);
 
     return (
-      <canvas
-        ref={canvasRef}
-        aria-hidden="true"
-        className="pointer-events-none fixed inset-0 z-[5] h-full w-full"
-      />
+      <>
+        <canvas
+          ref={canvasRef}
+          aria-hidden="true"
+          className="pointer-events-none fixed inset-0 z-[5] h-full w-full"
+        />
+        {active && author && (
+          <span
+            className="ny-firework-author pointer-events-none fixed z-[6] -translate-x-full text-right text-[#c9c9cf]"
+            style={{
+              left: `min(${author.x}px, 97vw)`,
+              top: author.y,
+              fontSize: `${Math.min(32, (window.innerWidth * 0.9) / Array.from(`——${author.name}`).length)}px`,
+            }}
+            onAnimationEnd={() => setAuthor(null)}
+          >
+            ——{author.name}
+          </span>
+        )}
+      </>
     );
   },
 );
