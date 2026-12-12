@@ -16,6 +16,12 @@ type PlayBufferOptions = {
   delaySec?: number;
 };
 
+type NavigatorWithAudioSession = Navigator & {
+  audioSession?: {
+    type: string;
+  };
+};
+
 const SOUND_FILES: Record<SoundGroup, readonly string[]> = {
   lift: [lift1, lift2, lift3],
   burst: [burst1, burst2],
@@ -40,6 +46,36 @@ export class FireworkSoundEngine {
   private crackleTimers = new Set<number>();
   private resumePromise: Promise<void> | null = null;
   private pendingSounds: { group: SoundGroup; options: PlayBufferOptions }[] = [];
+  private hasUserUnlocked = false;
+  private originalAudioSessionType: string | null = null;
+
+  constructor() {
+    document.addEventListener('visibilitychange', this.handleVisibilityChange);
+  }
+
+  private handleVisibilityChange = () => {
+    const ctx = this.ctx;
+    if (
+      !this.enabled ||
+      document.visibilityState !== 'visible' ||
+      !this.hasUserUnlocked ||
+      !ctx ||
+      this.resumePromise
+    ) {
+      return;
+    }
+
+    const state = String(ctx.state);
+    if (state === 'interrupted' || state === 'closed') {
+      const freshContext = this.recreateContext(ctx);
+      this.setPlaybackAudioSession(true);
+      if (freshContext) this.resumeContext(freshContext);
+      return;
+    }
+
+    this.setPlaybackAudioSession(true);
+    this.resumeContext(ctx, state === 'running');
+  };
 
   public setEnabled(enabled: boolean): void {
     this.enabled = enabled;
@@ -48,17 +84,84 @@ export class FireworkSoundEngine {
     } else {
       this.clearCrackleTimers();
       this.pendingSounds = [];
+      this.restoreAudioSession();
     }
   }
 
   public unlockFromUserGesture(force = false): void {
     if (!this.enabled && !force) return;
     if (force) this.enabled = true;
-    const ctx = this.ensureReady();
-    if (!ctx || ctx.state !== 'suspended' || this.resumePromise) return;
+    this.hasUserUnlocked = true;
+    this.setPlaybackAudioSession();
+    let ctx = this.ensureReady();
+    if (!ctx) return;
+    if (this.resumePromise) return;
+    if (ctx.state !== 'running') {
+      ctx = this.recreateContext(ctx);
+    }
+    if (!ctx || ctx.state !== 'suspended') return;
 
-    const resumePromise = ctx
-      .resume()
+    this.resumeContext(ctx);
+  }
+
+  private recreateContext(ctx: AudioContext): AudioContext | null {
+    this.resumePromise = null;
+    this.ctx = null;
+    this.compressor = null;
+    this.buffers = {};
+    this.loadPromise = null;
+    this.pendingSounds = [];
+    void ctx.close().catch(() => {});
+    return this.ensureReady();
+  }
+
+  private setPlaybackAudioSession(reassert = false): void {
+    if (typeof navigator === 'undefined') return;
+    const audioSession = (navigator as NavigatorWithAudioSession).audioSession;
+    if (!audioSession) return;
+
+    if (this.originalAudioSessionType === null) {
+      this.originalAudioSessionType = audioSession.type;
+    }
+    if (reassert && audioSession.type === 'playback') {
+      try {
+        audioSession.type = 'ambient';
+      } catch {
+        return;
+      }
+      window.setTimeout(() => {
+        if (!this.enabled || !this.hasUserUnlocked) return;
+        try {
+          audioSession.type = 'playback';
+        } catch {
+          // 忽略浏览器拒绝更新音频会话类型
+        }
+      }, 0);
+      return;
+    }
+    try {
+      audioSession.type = 'playback';
+    } catch {
+      // 忽略浏览器不支持的音频会话类型
+    }
+  }
+
+  private restoreAudioSession(): void {
+    if (this.originalAudioSessionType === null || typeof navigator === 'undefined') return;
+    const audioSession = (navigator as NavigatorWithAudioSession).audioSession;
+    if (audioSession) {
+      try {
+        audioSession.type = this.originalAudioSessionType;
+      } catch {
+        // 忽略浏览器拒绝恢复音频会话类型
+      }
+    }
+    this.originalAudioSessionType = null;
+  }
+
+  private resumeContext(ctx: AudioContext, restart = false): void {
+    if (this.resumePromise) return;
+    const resumePromise = (restart ? ctx.suspend().then(() => ctx.resume()) : ctx.resume())
       .then(() => {
         if (this.ctx !== ctx || ctx.state !== 'running' || !this.enabled) {
           this.pendingSounds = [];
@@ -156,7 +259,15 @@ export class FireworkSoundEngine {
     }
     if (ctx.state !== 'running') return;
     const pool = this.buffers[group];
-    if (!pool || pool.length === 0) return;
+    if (!pool || pool.length === 0) {
+      const loading = this.loadPromise;
+      if (loading) {
+        void loading.then(() => {
+          if (this.enabled && this.buffers[group]?.length) this.playBuffer(group, options);
+        });
+      }
+      return;
+    }
 
     const buffer = pick(pool);
     const source = ctx.createBufferSource();
@@ -252,7 +363,9 @@ export class FireworkSoundEngine {
   }
 
   public dispose(): void {
+    document.removeEventListener('visibilitychange', this.handleVisibilityChange);
     this.clearCrackleTimers();
+    this.restoreAudioSession();
     if (this.ctx) {
       void this.ctx.close().catch(() => {});
       this.ctx = null;
