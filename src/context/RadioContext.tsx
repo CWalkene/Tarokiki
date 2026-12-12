@@ -74,6 +74,7 @@ export const RadioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const fadeRafRef = useRef<number | null>(null);
   const fadeResolveRef = useRef<(() => void) | null>(null);
+  const fadeTargetRef = useRef<number | null>(null);
   const skipTimerRef = useRef<number | null>(null);
   const noticeTimerRef = useRef<number | null>(null);
   const handleTrackFailureRef = useRef<(failedTrack: Track) => void>(() => {});
@@ -135,6 +136,7 @@ export const RadioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     if (fadeResolveRef.current) {
       const resolve = fadeResolveRef.current;
       fadeResolveRef.current = null;
+      fadeTargetRef.current = null;
       resolve();
     }
   }, []);
@@ -161,6 +163,7 @@ export const RadioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
       return new Promise((resolve) => {
         fadeResolveRef.current = resolve;
+        fadeTargetRef.current = safeTo;
         const start = performance.now();
         audio.volume = safeFrom;
 
@@ -177,6 +180,7 @@ export const RadioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           } else {
             fadeRafRef.current = null;
             fadeResolveRef.current = null;
+            fadeTargetRef.current = null;
             resolve();
           }
         };
@@ -570,7 +574,20 @@ export const RadioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
     const handleVisibility = () => {
       const audio = audioRef.current;
-      if (!audio || document.visibilityState !== 'visible') return;
+      if (!audio) return;
+      if (document.visibilityState === 'hidden') {
+        const fadeTarget = fadeTargetRef.current;
+        if (fadeTarget !== null && fadeRafRef.current !== null) {
+          window.cancelAnimationFrame(fadeRafRef.current);
+          fadeRafRef.current = null;
+          audio.volume = fadeTarget;
+          fadeTargetRef.current = null;
+          const resolve = fadeResolveRef.current;
+          fadeResolveRef.current = null;
+          resolve?.();
+        }
+        return;
+      }
       if (shouldBePlayingRef.current && !userPausedRef.current && audio.paused) {
         const token = ++switchTokenRef.current;
         void attemptPlayWithFadeIn(token);
