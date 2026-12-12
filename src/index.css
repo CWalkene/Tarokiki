@@ -131,7 +131,7 @@ h6 {
 }
 
 .ny-firework-author {
-  animation: ny-firework-author-fade 2.25s ease both;
+  animation: ny-firework-author-fade 4s ease both;
   font-family: "Firework Handwriting", "Footer Motto Handwriting", "Kaiti SC", "STKaiti",
     "KaiTi", cursive;
   font-size: 2rem;
@@ -1063,6 +1063,35 @@ input[type="range"].dream-range--compact::-moz-range-thumb {
 .ny-countdown-page .font-countdown-num {
   font-family: "Google Sans Flex", ui-sans-serif, sans-serif;
   font-weight: 400;
+}
+
+html [data-countdown-hideable="true"],
+html [data-radio-dock="true"] {
+  transition:
+    opacity 1.1s ease,
+    transform 1.1s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+html.ny-countdown-chrome-hidden [data-countdown-hideable="true"] {
+  opacity: 0;
+  transform: translateY(-10px);
+  pointer-events: none;
+  visibility: hidden;
+  transition:
+    opacity 1.1s ease,
+    transform 1.1s cubic-bezier(0.22, 1, 0.36, 1),
+    visibility 0s linear 1.1s;
+}
+
+html.ny-countdown-chrome-hidden [data-radio-dock="true"] {
+  opacity: 0;
+  transform: translateY(10px);
+  pointer-events: none;
+  visibility: hidden;
+  transition:
+    opacity 1.1s ease,
+    transform 1.1s cubic-bezier(0.22, 1, 0.36, 1),
+    visibility 0s linear 1.1s;
 }
 
 /* 滚轮数字槽：仅在上下边缘柔和渐隐，不产生矩形裁切黑边 */

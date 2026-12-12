@@ -14,6 +14,7 @@ interface FireworksCanvasProps {
   paused?: boolean;
   soundEnabled?: boolean;
   clickToLaunch?: boolean;
+  onMessagesFinished?: () => void;
 }
 
 type ShellKind =
@@ -265,11 +266,13 @@ interface FireworkAuthor {
   name: string;
   x: number;
   y: number;
+  holdSec: number;
 }
 
-const MESSAGE_INTERVAL_SEC = 5;
-const MESSAGE_LOOP_INTERVAL_SEC = 10;
+const MESSAGE_INTERVAL_SEC = 4;
 const MESSAGE_FLIGHT_SEC = 0.62;
+const MESSAGE_LINE_REVEAL_MS = 1800;
+const MESSAGE_HOLD_SEC = 4;
 const LATIN_FONT = '500 128px "Playfair Display"';
 const HANDWRITING_FONT = '400 112px "Firework Handwriting"';
 const usesLatinFont = (char: string) => /[\p{Script=Latin}\x21-\x7e]/u.test(char);
@@ -460,9 +463,9 @@ function sampleMottoGlyph(char: string): GlyphSample {
   }
 
   const selected: { x: number; y: number }[] = [];
-  const minDistEdgeSq = 5.8 * 5.8;
-  const minDistInnerSq = 8.4 * 8.4;
-  const maxPts = isPunct ? 20 : 68;
+  const minDistEdgeSq = 4.8 * 4.8;
+  const minDistInnerSq = 6.8 * 6.8;
+  const maxPts = isPunct ? 20 : 128;
 
   const tryAdd = (cand: { x: number; y: number }, minSq: number) => {
     if (selected.length >= maxPts) return false;
@@ -475,11 +478,16 @@ function sampleMottoGlyph(char: string): GlyphSample {
     return true;
   };
 
+  const edgeBudget = isPunct ? maxPts : Math.ceil(maxPts * 0.58);
   for (const pt of edgeCandidates) {
+    if (selected.length >= edgeBudget) break;
     tryAdd(pt, minDistEdgeSq);
   }
   for (const pt of innerCandidates) {
     tryAdd(pt, minDistInnerSq);
+  }
+  for (const pt of edgeCandidates) {
+    tryAdd(pt, minDistEdgeSq);
   }
 
   const points = selected.map((pt) => ({
@@ -607,7 +615,16 @@ const pickKind = (): ShellKind => {
 };
 
 export const FireworksCanvas = React.forwardRef<FireworksCanvasHandle, FireworksCanvasProps>(
-  ({ active, paused = false, soundEnabled = false, clickToLaunch = true }, ref) => {
+  (
+    {
+      active,
+      paused = false,
+      soundEnabled = false,
+      clickToLaunch = true,
+      onMessagesFinished,
+    },
+    ref,
+  ) => {
     const canvasRef = useRef<HTMLCanvasElement | null>(null);
     const activeRef = useRef(active);
     const pausedRef = useRef(paused);
@@ -688,6 +705,7 @@ export const FireworksCanvas = React.forwardRef<FireworksCanvasHandle, Fireworks
       let height = window.innerHeight;
       let dpr = Math.min(window.devicePixelRatio || 1, 1.5);
       let maxSparks = width < 768 ? 1300 : 2300;
+      let messageSparkReserve = 0;
 
       const resize = () => {
         width = window.innerWidth;
@@ -718,6 +736,7 @@ export const FireworksCanvas = React.forwardRef<FireworksCanvasHandle, Fireworks
       let messageEndAt = -Infinity;
       let messagePlaying = false;
       let currentMessageIsLast = false;
+      let messagesFinished = false;
       let wasActive = false;
       let windX = rand(-10, 12);
       let centerClearUntil = 0;
@@ -741,7 +760,7 @@ export const FireworksCanvas = React.forwardRef<FireworksCanvasHandle, Fireworks
         },
         priority = false,
       ) => {
-        if (sparks.length >= maxSparks) {
+        if (sparks.length >= maxSparks + messageSparkReserve) {
           if (!priority) return;
           const dropIdx = sparks.findIndex((item) => !item.isPattern);
           if (dropIdx !== -1) {
@@ -1214,7 +1233,7 @@ export const FireworksCanvas = React.forwardRef<FireworksCanvasHandle, Fireworks
         }
       };
 
-      const launchMessage = (message: FireworkMessage): number => {
+      const launchMessage = (message: FireworkMessage, isLastMessage: boolean): number => {
         const compact = width < 640;
         const chars = Array.from(message.text.replace(/[ \t]+/gu, ' '));
         const hasHandwriting = chars.some((char) => char !== ' ' && !usesLatinFont(char));
@@ -1223,7 +1242,13 @@ export const FireworksCanvas = React.forwardRef<FireworksCanvasHandle, Fireworks
             return { advance: 0, points: [], latin: false, space: false, lineBreak: true };
           }
           const latin = usesLatinFont(char);
-          return { ...getGlyph(char, latin), latin, space: char === ' ', lineBreak: false };
+          const glyph = getGlyph(char, latin);
+          return {
+            ...glyph,
+            latin,
+            space: char === ' ',
+            lineBreak: false,
+          };
         });
 
         const maxRowWidth = compact
@@ -1271,11 +1296,18 @@ export const FireworksCanvas = React.forwardRef<FireworksCanvasHandle, Fireworks
         const textCenterY = height * (compact ? 0.28 : 0.31);
         const firstRowY = textCenterY - (rows.length - 1) * rowStep / 2;
         const lastIndex = rows.reduce((count, line) => count + line.glyphs.length, 0) - 1;
-        // 较长的文案加快逐字起爆，给正文和署名留出停留时间。
-        const stepMs = Math.min(hasHandwriting ? 105 : 210, 1500 / Math.max(lastIndex, 1));
         const heartDelayMs = message.heart ? 310 : 0;
-        const revealMs = lastIndex * stepMs + heartDelayMs;
-        const holdSec = 2.25;
+        const revealMs = rows.length * MESSAGE_LINE_REVEAL_MS + heartDelayMs;
+        const holdSec = isLastMessage ? 14 : MESSAGE_HOLD_SEC;
+        messageSparkReserve =
+          glyphs.reduce((count, glyph) => count + glyph.points.length, 0) +
+          (message.heart ? hollowHeartPoints.length * 2 : 0);
+        schedule(
+          () => {
+            messageSparkReserve = 0;
+          },
+          revealMs + (MESSAGE_FLIGHT_SEC + holdSec + 0.35) * 1000,
+        );
         centerClearUntil = simTime + MESSAGE_FLIGHT_SEC + revealMs / 1000 + holdSec + 0.25;
         setAuthor(null);
 
@@ -1286,6 +1318,7 @@ export const FireworksCanvas = React.forwardRef<FireworksCanvasHandle, Fireworks
                 name: message.author,
                 x: (width + lastRow.units * unitPx) / 2,
                 y: firstRowY + (rows.length - 1) * rowStep + unitPx * 0.55 + 4,
+                holdSec,
               })
           : undefined;
 
@@ -1293,9 +1326,11 @@ export const FireworksCanvas = React.forwardRef<FireworksCanvasHandle, Fireworks
         rows.forEach((line, lineIndex) => {
           const rowLeft = (width - line.units * unitPx) / 2;
           const rowY = firstRowY + lineIndex * rowStep;
-          for (const { glyph, center } of line.glyphs) {
+          const lineStepMs =
+            line.glyphs.length > 1 ? MESSAGE_LINE_REVEAL_MS / (line.glyphs.length - 1) : 0;
+          line.glyphs.forEach(({ glyph, center }, glyphIndex) => {
             const targetX = rowLeft + center * unitPx;
-            const offsetMs = index * stepMs;
+            const offsetMs = lineIndex * MESSAGE_LINE_REVEAL_MS + glyphIndex * lineStepMs;
             const isLast = index === lastIndex;
             const silentLaunch = glyph.latin ? index % 2 === 1 : index % 3 !== 0;
             const ramp = glyph.latin ? 8 : 9;
@@ -1320,7 +1355,7 @@ export const FireworksCanvas = React.forwardRef<FireworksCanvasHandle, Fireworks
               });
             }, offsetMs);
             index++;
-          }
+          });
         });
 
         if (message.heart) {
@@ -1512,6 +1547,7 @@ export const FireworksCanvas = React.forwardRef<FireworksCanvasHandle, Fireworks
       const replayMessages = () => {
         messageIndex = 0;
         messagePlaying = false;
+        messagesFinished = false;
         messageEndAt = -Infinity;
         nextMessageAt = messageClock;
       };
@@ -1566,6 +1602,7 @@ export const FireworksCanvas = React.forwardRef<FireworksCanvasHandle, Fireworks
           messageEndAt = -Infinity;
           messagePlaying = false;
           currentMessageIsLast = false;
+          messagesFinished = false;
           if (!pausedRef.current) {
             launchOpeningShow();
             nextAutoLaunchIn = 3.6;
@@ -1584,19 +1621,24 @@ export const FireworksCanvas = React.forwardRef<FireworksCanvasHandle, Fireworks
           messageClock += rawDt;
           if (messagePlaying && messageClock >= messageEndAt) {
             messagePlaying = false;
-            nextMessageAt =
-              messageEndAt +
-              (currentMessageIsLast ? MESSAGE_LOOP_INTERVAL_SEC : MESSAGE_INTERVAL_SEC);
+            if (currentMessageIsLast) {
+              messagesFinished = true;
+              onMessagesFinished?.();
+            }
+            nextMessageAt = currentMessageIsLast
+              ? Infinity
+              : messageEndAt + MESSAGE_INTERVAL_SEC;
           }
           if (!messagePlaying && messages.length > 0 && messageClock >= nextMessageAt) {
             const launchIndex = messageIndex;
             const message = messages[launchIndex];
             messageIndex = (messageIndex + 1) % messages.length;
             currentMessageIsLast = launchIndex === messages.length - 1;
-            messageEndAt = messageClock + launchMessage(message);
+            messageEndAt = messageClock + launchMessage(message, currentMessageIsLast);
             messagePlaying = true;
           }
 
+          const autoLaunchRate = messagesFinished ? 0.66 : 1;
           nextAutoLaunchIn -= dt;
           if (nextAutoLaunchIn <= 0) {
             if (simTime < centerClearUntil) {
@@ -1612,7 +1654,7 @@ export const FireworksCanvas = React.forwardRef<FireworksCanvasHandle, Fireworks
                 scale: 0.92,
                 silentLaunch: true,
               });
-              nextAutoLaunchIn = rand(0.65, 1.05);
+              nextAutoLaunchIn = rand(0.65, 1.05) * autoLaunchRate;
             } else {
               const roll = Math.random();
               if (roll < 0.28) {
@@ -1643,7 +1685,7 @@ export const FireworksCanvas = React.forwardRef<FireworksCanvasHandle, Fireworks
                   scale: sc,
                   silentLaunch: true,
                 });
-                nextAutoLaunchIn = rand(1.15, 1.75);
+                nextAutoLaunchIn = rand(1.15, 1.75) * autoLaunchRate;
               } else if (roll < 0.42) {
                 for (let i = 0; i < 3; i++) {
                   schedule(() => {
@@ -1657,10 +1699,10 @@ export const FireworksCanvas = React.forwardRef<FireworksCanvasHandle, Fireworks
                     });
                   }, i * 190);
                 }
-                nextAutoLaunchIn = rand(1.45, 2.1);
+                nextAutoLaunchIn = rand(1.45, 2.1) * autoLaunchRate;
               } else {
                 spawnRocket();
-                nextAutoLaunchIn = rand(0.58, 1.15);
+                nextAutoLaunchIn = rand(0.58, 1.15) * autoLaunchRate;
               }
             }
           }
@@ -2027,6 +2069,7 @@ export const FireworksCanvas = React.forwardRef<FireworksCanvasHandle, Fireworks
               left: `min(${author.x}px, 97vw)`,
               top: author.y,
               fontSize: `${Math.min(32, (window.innerWidth * 0.9) / Array.from(`——${author.name}`).length)}px`,
+              animationDuration: `${author.holdSec}s`,
             }}
             onAnimationEnd={() => setAuthor(null)}
           >
