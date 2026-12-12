@@ -80,6 +80,7 @@ export const LivePage: React.FC = () => {
   const { currentTrack, isPlaying, playTrackById, ensureTrackPlaying } = useRadio();
   const location = useLocation();
   const fromPortal = Boolean((location.state as { fromPortal?: boolean } | null)?.fromPortal);
+  const fromCountdown = Boolean((location.state as { fromCountdown?: boolean } | null)?.fromCountdown);
   // 从暗夜胶囊扩散进入时顺延标题入场，让星海铺满屏幕后再逐字凝聚
   const baseDelay = fromPortal ? 440 : 0;
 
@@ -113,8 +114,9 @@ export const LivePage: React.FC = () => {
 
   // 当前页面会话首次进入演出页时切到 Brand New Sky 并确保播放，已触发过则不再重复切换
   useEffect(() => {
+    if (fromCountdown) return;
     ensureTrackPlaying(THEME_TRACK_ID, { onceKey: LIVE_THEME_ONCE_KEY });
-  }, [ensureTrackPlaying]);
+  }, [ensureTrackPlaying, fromCountdown]);
 
   useEffect(() => {
     if (!isLightboxOpen) return;

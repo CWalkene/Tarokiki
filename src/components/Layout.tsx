@@ -61,6 +61,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
   const isLivePage = pathname === '/live' || pathname.startsWith('/live/');
   const isFullScreenToolPage =
     pathname === '/tools/new-year-2027' || pathname.startsWith('/tools/new-year-2027/');
+  const isCountdownPage = pathname === '/tools/new-year-2027' || pathname.startsWith('/tools/new-year-2027/');
 
   const activeIndex = NAV_ITEMS.findIndex((item) =>
     item.to === '/' ? pathname === '/' : pathname === item.to || pathname.startsWith(`${item.to}/`),
@@ -309,7 +310,17 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
             setHoverPill((prev) =>
               prev.visible ? { ...prev, visible: false, glide: false } : prev,
             );
-            navigate(targetTo, isToConcert ? { state: { fromPortal: true } } : undefined);
+            navigate(
+              targetTo,
+              isToConcert
+                ? {
+                    state: {
+                      fromPortal: true,
+                      ...(isCountdownPage ? { fromCountdown: true } : {}),
+                    },
+                  }
+                : undefined,
+            );
           });
         });
 
@@ -358,7 +369,17 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
       portalNavTimerRef.current = window.setTimeout(() => {
         portalNavTimerRef.current = null;
         window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
-        navigate(targetTo, isToConcert ? { state: { fromPortal: true } } : undefined);
+        navigate(
+          targetTo,
+          isToConcert
+            ? {
+                state: {
+                  fromPortal: true,
+                  ...(isCountdownPage ? { fromCountdown: true } : {}),
+                },
+              }
+            : undefined,
+        );
       }, 340);
       portalTimerRef.current = window.setTimeout(() => {
         setPortalBurst((prev) => (prev?.id === burstId ? null : prev));
@@ -433,7 +454,9 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
 
     const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     // 在用户点击手势内立刻切歌并确保播放 Brand New Sky（当前页面会话仅自动触发一次），避免浏览器自动播放拦截
-    ensureTrackPlaying('brand-new-sky', { onceKey: 'live-page-theme' });
+    if (!isCountdownPage) {
+      ensureTrackPlaying('brand-new-sky', { onceKey: 'live-page-theme' });
+    }
     if (prefersReducedMotion) return;
 
     e.preventDefault();
@@ -487,7 +510,10 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
       </a>
 
       {/* 移动端轻盈刊头（随页面自然滚出，零吸顶高度冗余） */}
-      <div className="px-4 pt-[calc(0.75rem+env(safe-area-inset-top,0px))] pb-1.5 md:hidden">
+      <div
+        data-countdown-hideable="true"
+        className="px-4 pt-[calc(0.75rem+env(safe-area-inset-top,0px))] pb-1.5 md:hidden"
+      >
         <div className="mx-auto flex max-w-[460px] items-center justify-between px-2">
           <Link
             to="/"
@@ -505,7 +531,10 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
       </div>
 
       {/* 移动端常驻吸顶直达胶囊：5 页零折叠直达，C 位突出暗夜星海「✦ 演出」入口 */}
-      <div className="sticky top-[env(safe-area-inset-top,0px)] z-40 px-3 pt-1.5 pb-1 md:hidden">
+      <div
+        data-countdown-hideable="true"
+        className="sticky top-[env(safe-area-inset-top,0px)] z-40 px-3 pt-1.5 pb-1 md:hidden"
+      >
         <nav
           data-primary-nav="true"
           aria-label="主导航"
@@ -530,6 +559,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
                     mobileItemRefs.current[index] = el;
                   }}
                   to={item.to}
+                  state={isLiveItem && isCountdownPage ? { fromCountdown: true } : undefined}
                   end={item.to === '/'}
                   onClick={
                     isLiveItem ? handleLiveLinkClick : (e) => handleStandardNavClick(index, e)
@@ -560,7 +590,10 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
       </div>
 
       {/* 桌面端浮空圆角胶囊玻璃顶栏 */}
-      <header className="sticky top-0 z-40 hidden w-full pt-[env(safe-area-inset-top,0px)] md:block">
+      <header
+        data-countdown-hideable="true"
+        className="sticky top-0 z-40 hidden w-full pt-[env(safe-area-inset-top,0px)] md:block"
+      >
         <div className="relative mx-auto max-w-[1200px] px-8 pt-4">
           <div className="glass-card flex h-[68px] items-center justify-between gap-6 rounded-full px-8">
             <Link
@@ -615,6 +648,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
                       desktopItemRefs.current[index] = el;
                     }}
                     to={item.to}
+                    state={isLiveItem && isCountdownPage ? { fromCountdown: true } : undefined}
                     end={item.to === '/'}
                     onClick={
                       isLiveItem ? handleLiveLinkClick : (e) => handleStandardNavClick(index, e)

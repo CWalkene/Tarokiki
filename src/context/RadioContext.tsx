@@ -22,6 +22,8 @@ interface RadioActionsValue {
   startPlayback: () => void;
   togglePlay: () => void;
   playTrackById: (trackId: string) => void;
+  fadeOutForDuration: (durationMs: number) => void;
+  playTrackSequence: (trackId: string, nextTrackId: string) => void;
   ensureTrackPlaying: (trackId: string, options?: { onceKey?: string }) => void;
   nextTrack: () => void;
   prevTrack: () => void;
@@ -99,6 +101,7 @@ export const RadioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const durationRef = useRef<number>(0);
   const failedIdsRef = useRef<Set<string>>(new Set());
   const onceTriggerKeysRef = useRef<Set<string>>(new Set());
+  const queuedNextTrackIdRef = useRef<string | null>(null);
   const switchTokenRef = useRef<number>(0);
   // iOS Safari 等环境禁止脚本修改 audio.volume，运行时检测以避免空等淡出动画导致暂停延迟
   const volumeWritableRef = useRef<boolean>(true);
@@ -321,7 +324,10 @@ export const RadioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   }, []);
 
   const loadAndPlayIndex = useCallback(
-    async (index: number, options?: { skipFadeOut?: boolean; recordHistory?: boolean }) => {
+    async (
+      index: number,
+      options?: { skipFadeOut?: boolean; recordHistory?: boolean; restart?: boolean },
+    ) => {
       const audio = audioRef.current;
       const list = tracksRef.current;
       if (!audio || index < 0 || index >= list.length) return;
@@ -350,6 +356,10 @@ export const RadioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         audio.pause();
       }
 
+      if (options?.restart && audio.getAttribute('data-track-id') === track.id) {
+        audio.currentTime = 0;
+        setCurrentTime(0);
+      }
       loadAudioSource(track);
       await attemptPlayWithFadeIn(token);
     },
@@ -457,6 +467,15 @@ export const RadioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         return;
       }
       const mode = playModeRef.current;
+      const queuedTrackId = queuedNextTrackIdRef.current;
+      if (queuedTrackId) {
+        queuedNextTrackIdRef.current = null;
+        const queuedIdx = tracksRef.current.findIndex((track) => track.id === queuedTrackId);
+        if (queuedIdx >= 0) {
+          void loadAndPlayIndex(queuedIdx, { skipFadeOut: true });
+          return;
+        }
+      }
       if (mode === 'repeat-one') {
         audio.currentTime = 0;
         const token = ++switchTokenRef.current;
@@ -715,6 +734,34 @@ export const RadioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       void loadAndPlayIndex(idx);
     },
     [loadAndPlayIndex, togglePlay],
+  );
+
+  const fadeOutForDuration = useCallback(
+    (durationMs: number) => {
+      const audio = audioRef.current;
+      if (!audio || audio.paused || !volumeWritableRef.current) return;
+      void fadeVolume(audio.volume, 0, durationMs);
+    },
+    [fadeVolume],
+  );
+
+  const playTrackSequence = useCallback(
+    (trackId: string, nextTrackId: string) => {
+      if (tracksRef.current.length === 0) {
+        queuedNextTrackIdRef.current = nextTrackId;
+        pendingTrackIdRef.current = trackId;
+        pendingStartOnLoadRef.current = true;
+        userPausedRef.current = false;
+        shouldBePlayingRef.current = true;
+        return;
+      }
+      const firstIdx = tracksRef.current.findIndex((track) => track.id === trackId);
+      if (firstIdx < 0) return;
+      queuedNextTrackIdRef.current = nextTrackId;
+      const restart = audioRef.current?.getAttribute('data-track-id') === trackId;
+      void loadAndPlayIndex(firstIdx, { restart });
+    },
+    [loadAndPlayIndex],
   );
 
   const ensureTrackPlaying = useCallback(
@@ -1005,6 +1052,8 @@ export const RadioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       startPlayback,
       togglePlay,
       playTrackById,
+      fadeOutForDuration,
+      playTrackSequence,
       ensureTrackPlaying,
       nextTrack,
       prevTrack,
@@ -1018,6 +1067,8 @@ export const RadioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       startPlayback,
       togglePlay,
       playTrackById,
+      fadeOutForDuration,
+      playTrackSequence,
       ensureTrackPlaying,
       nextTrack,
       prevTrack,

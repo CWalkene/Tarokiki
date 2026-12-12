@@ -538,6 +538,7 @@ export const RadioDock: React.FC = () => {
     <div
       ref={dockRef}
       data-radio-dock="true"
+      data-countdown-hideable="true"
       className="pointer-events-none fixed right-[calc(0.75rem+env(safe-area-inset-right,0px))] bottom-[calc(1rem+env(safe-area-inset-bottom,0px))] z-50 flex max-w-[calc(100vw-1.5rem-env(safe-area-inset-left,0px)-env(safe-area-inset-right,0px))] flex-col items-end gap-2.5 sm:right-[calc(1.5rem+env(safe-area-inset-right,0px))] sm:bottom-[calc(1.5rem+env(safe-area-inset-bottom,0px))]"
     >
       {/* 轻提示气泡（自动悬浮在控件或播放列表最上方，绝不被遮挡） */}
