@@ -290,6 +290,13 @@ export const NewYearCountdownTool: React.FC = () => {
     fireworksRef.current?.playMessages();
   }, []);
 
+  const handleToggleSound = useCallback(() => {
+    if (!soundEnabled) {
+      fireworksRef.current?.unlockAudio();
+    }
+    setSoundEnabled((enabled) => !enabled);
+  }, [soundEnabled]);
+
   return (
     <>
       <FireworksCanvas
@@ -426,7 +433,7 @@ export const NewYearCountdownTool: React.FC = () => {
 
               <button
                 type="button"
-                onClick={() => setSoundEnabled((s) => !s)}
+                onClick={handleToggleSound}
                 aria-pressed={soundEnabled}
                 className={`inline-flex cursor-pointer items-center gap-1.5 rounded-full border px-3.5 py-2 text-xs font-medium backdrop-blur-md transition-all active:scale-95 ${
                   soundEnabled
@@ -476,7 +483,7 @@ export const NewYearCountdownTool: React.FC = () => {
 
               <button
                 type="button"
-                onClick={() => setSoundEnabled((s) => !s)}
+                onClick={handleToggleSound}
                 aria-pressed={soundEnabled}
                 className={`inline-flex cursor-pointer items-center gap-1.5 rounded-full border px-3.5 py-2 text-xs font-medium backdrop-blur-md transition-all active:scale-95 ${
                   soundEnabled

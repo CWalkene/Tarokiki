@@ -96,6 +96,10 @@ html.theme-tools body {
   overscroll-behavior-y: none;
 }
 
+html.theme-tools {
+  touch-action: none;
+}
+
 h1,
 h2,
 h3,

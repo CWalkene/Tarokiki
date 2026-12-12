@@ -9,6 +9,12 @@ import lift2 from '../assets/fireworks/lift2.mp3?inline';
 import lift3 from '../assets/fireworks/lift3.mp3?inline';
 
 type SoundGroup = 'lift' | 'burst' | 'burstSmall' | 'crackle' | 'crackleSmall';
+type PlayBufferOptions = {
+  volume: number;
+  playbackRate: number;
+  panX?: number;
+  delaySec?: number;
+};
 
 const SOUND_FILES: Record<SoundGroup, readonly string[]> = {
   lift: [lift1, lift2, lift3],
@@ -32,6 +38,8 @@ export class FireworkSoundEngine {
   private lastSubBurstAt = 0;
   private lastCrackleAt = 0;
   private crackleTimers = new Set<number>();
+  private resumePromise: Promise<void> | null = null;
+  private pendingSounds: { group: SoundGroup; options: PlayBufferOptions }[] = [];
 
   public setEnabled(enabled: boolean): void {
     this.enabled = enabled;
@@ -39,15 +47,33 @@ export class FireworkSoundEngine {
       this.ensureReady();
     } else {
       this.clearCrackleTimers();
+      this.pendingSounds = [];
     }
   }
 
-  public unlockFromUserGesture(): void {
-    if (!this.enabled) return;
+  public unlockFromUserGesture(force = false): void {
+    if (!this.enabled && !force) return;
+    if (force) this.enabled = true;
     const ctx = this.ensureReady();
-    if (ctx?.state === 'suspended') {
-      void ctx.resume().catch(() => {});
-    }
+    if (!ctx || ctx.state !== 'suspended' || this.resumePromise) return;
+
+    const resumePromise = ctx
+      .resume()
+      .then(() => {
+        if (this.ctx !== ctx || ctx.state !== 'running' || !this.enabled) {
+          this.pendingSounds = [];
+          return;
+        }
+        const queued = this.pendingSounds.splice(0);
+        queued.forEach(({ group, options }) => this.playBuffer(group, options));
+      })
+      .catch(() => {
+        this.pendingSounds = [];
+      });
+    this.resumePromise = resumePromise;
+    void resumePromise.finally(() => {
+      if (this.resumePromise === resumePromise) this.resumePromise = null;
+    });
   }
 
   private clearCrackleTimers(): void {
@@ -85,10 +111,6 @@ export class FireworkSoundEngine {
       }
     }
 
-    if (this.ctx.state === 'suspended') {
-      void this.ctx.resume().catch(() => {});
-    }
-
     if (!this.loadPromise && this.ctx) {
       this.loadPromise = this.preloadAll(this.ctx);
     }
@@ -123,16 +145,16 @@ export class FireworkSoundEngine {
 
   private playBuffer(
     group: SoundGroup,
-    options: {
-      volume: number;
-      playbackRate: number;
-      panX?: number;
-      delaySec?: number;
-    },
+    options: PlayBufferOptions,
   ): void {
     if (!this.enabled) return;
     const ctx = this.ensureReady();
-    if (!ctx || ctx.state !== 'running') return;
+    if (!ctx) return;
+    if (ctx.state === 'suspended' && this.resumePromise) {
+      if (this.pendingSounds.length < 16) this.pendingSounds.push({ group, options });
+      return;
+    }
+    if (ctx.state !== 'running') return;
     const pool = this.buffers[group];
     if (!pool || pool.length === 0) return;
 
@@ -238,5 +260,7 @@ export class FireworkSoundEngine {
     this.compressor = null;
     this.buffers = {};
     this.loadPromise = null;
+    this.resumePromise = null;
+    this.pendingSounds = [];
   }
 }

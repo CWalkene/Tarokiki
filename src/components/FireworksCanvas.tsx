@@ -6,6 +6,7 @@ export interface FireworksCanvasHandle {
   launchSalvo: () => void;
   playMessages: () => void;
   launchAt: (clientX: number, clientY: number) => void;
+  unlockAudio: () => void;
 }
 
 interface FireworksCanvasProps {
@@ -641,6 +642,7 @@ export const FireworksCanvas = React.forwardRef<FireworksCanvasHandle, Fireworks
         launchSalvo: () => launchSalvoFnRef.current?.(),
         playMessages: () => playMessagesFnRef.current?.(),
         launchAt: (x: number, y: number) => launchAtFnRef.current?.(x, y),
+        unlockAudio: () => soundEngineRef.current?.unlockFromUserGesture(true),
       }),
       [],
     );

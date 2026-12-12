@@ -184,7 +184,6 @@ export const NewYearStarfield: React.FC = () => {
 
     const handlePointerMove = (event: PointerEvent) => {
       if (document.documentElement.classList.contains('ny-sky-interaction-disabled')) return;
-      if (event.pointerType !== 'mouse' && event.pointerType !== 'pen') return;
       pointer.x = event.clientX;
       pointer.y = event.clientY;
       pointer.lastMoveAt = performance.now();
