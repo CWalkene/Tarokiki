@@ -14,14 +14,75 @@ const DEFAULT_VOLUME = 0.45;
 const FADE_IN_MS = 480;
 const FADE_OUT_MS = 320;
 const SWITCH_FADE_OUT_MS = 140;
+const SHORT_FADE_COMMIT_THRESHOLD_MS = 600;
 const ERROR_SKIP_DELAY_MS = 2500;
 const MAX_PLAY_HISTORY = 50;
+// 极短 1 帧静音 WAV，用于在真实用户手势中预解锁移动端主 Audio 元素，避免倒计时归零非手势起播触发 NotAllowedError
+const SILENT_WAV_DATA_URL =
+  'data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA';
+
+type NavigatorWithAudioSession = Navigator & {
+  audioSession?: {
+    type: string;
+  };
+};
+
+type WindowWithWebkitAudio = Window & {
+  webkitAudioContext?: typeof AudioContext;
+};
+
+function getAudioContextCtor(): typeof AudioContext | null {
+  if (typeof window === 'undefined') return null;
+  return window.AudioContext || (window as WindowWithWebkitAudio).webkitAudioContext || null;
+}
+
+function ensurePlaybackAudioSession(): void {
+  if (typeof navigator === 'undefined') return;
+  const audioSession = (navigator as NavigatorWithAudioSession).audioSession;
+  if (!audioSession || audioSession.type === 'playback') return;
+  try {
+    audioSession.type = 'playback';
+  } catch {
+    // 忽略浏览器不支持的音频会话类型
+  }
+}
+
+function playSilentUnlockBuffer(ctx: AudioContext): void {
+  try {
+    const buffer = ctx.createBuffer(1, 1, 22050);
+    const source = ctx.createBufferSource();
+    source.buffer = buffer;
+    source.connect(ctx.destination);
+    source.onended = () => {
+      try {
+        source.disconnect();
+      } catch {
+        // 忽略重复断开
+      }
+    };
+    source.start(0);
+  } catch {
+    // 忽略管线预热失败
+  }
+}
+
+function decodeAudioBuffer(ctx: AudioContext, data: ArrayBuffer): Promise<AudioBuffer> {
+  return new Promise((resolve, reject) => {
+    const maybePromise = ctx.decodeAudioData(data, resolve, reject);
+    if (maybePromise && typeof maybePromise.then === 'function') {
+      maybePromise.then(resolve, reject);
+    }
+  });
+}
 
 interface RadioActionsValue {
   setDrawerOpen: (open: boolean) => void;
   startPlayback: () => void;
   togglePlay: () => void;
   playTrackById: (trackId: string) => void;
+  prepareFadeOut: (fromUserGesture?: boolean) => void;
+  preloadTrackById: (trackId: string) => void;
+  releaseFadeOutResources: () => void;
   fadeOutForDuration: (durationMs: number) => void;
   restoreVolume: () => void;
   playTrackSequence: (trackId: string, nextTrackId: string) => void;
@@ -82,8 +143,10 @@ export const RadioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const fadeRafRef = useRef<number | null>(null);
+  const fadeIntervalRef = useRef<number | null>(null);
   const fadeResolveRef = useRef<(() => void) | null>(null);
   const fadeTargetRef = useRef<number | null>(null);
+  const fadeDurationRef = useRef<number>(0);
   const skipTimerRef = useRef<number | null>(null);
   const noticeTimerRef = useRef<number | null>(null);
   const handleTrackFailureRef = useRef<(failedTrack: Track) => void>(() => {});
@@ -113,6 +176,28 @@ export const RadioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   // iOS Safari 等环境禁止脚本修改 audio.volume，运行时检测以避免空等淡出动画导致暂停延迟
   const volumeWritableRef = useRef<boolean>(true);
   const isSwitchingRef = useRef<boolean>(false);
+  // 移动端（Android Chrome / WebView / iOS Safari）主 Audio 元素手势解锁与拦截补播状态
+  const audioUnlockedRef = useRef<boolean>(false);
+  const isUnlockingAudioRef = useRef<boolean>(false);
+  const pendingAutoplayRecoveryRef = useRef<boolean>(false);
+  const cleanupAutoplayRecoveryRef = useRef<(() => void) | null>(null);
+  const preloadedTrackIdsRef = useRef<Set<string>>(new Set());
+  // 外部长淡出（如倒计时）期间锁定静默态，防止自然切歌/桌宠语音恢复/切回前台打断
+  const countdownFadeActiveRef = useRef<boolean>(false);
+  const countdownFadeEndAtRef = useRef<number | null>(null);
+  const countdownMutedRef = useRef<boolean>(false);
+  const countdownFallbackTimerRef = useRef<number | null>(null);
+  // 仅在 audio.volume 只读平台（iOS/iPadOS）按需使用 Web Audio Buffer 无缝接管淡出，避免污染主 Audio 实例
+  const fadeAudioCtxRef = useRef<AudioContext | null>(null);
+  const fadeAudioCtxPrimedRef = useRef<AudioContext | null>(null);
+  const fadeBufferCacheRef = useRef<{ trackId: string; buffer: AudioBuffer } | null>(null);
+  const fadeBufferLoadingTrackIdRef = useRef<string | null>(null);
+  const fadeBufferAbortRef = useRef<AbortController | null>(null);
+  const activeBufferFadeRef = useRef<{
+    source: AudioBufferSourceNode;
+    gain: GainNode;
+    timerId: number | null;
+  } | null>(null);
 
   tracksRef.current = tracks;
   currentIndexRef.current = currentIndex;
@@ -139,11 +224,63 @@ export const RadioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     }, ms);
   }, []);
 
+  const syncAudioMuted = useCallback(() => {
+    const audio = audioRef.current;
+    if (!audio) return;
+    const userMuted =
+      isMutedRef.current || (volumeWritableRef.current && volumeRef.current <= 0.001);
+    audio.muted = userMuted || countdownMutedRef.current;
+  }, []);
+
+  const clearCountdownFallbackTimer = useCallback(() => {
+    if (countdownFallbackTimerRef.current !== null) {
+      window.clearTimeout(countdownFallbackTimerRef.current);
+      countdownFallbackTimerRef.current = null;
+    }
+  }, []);
+
+  const stopBufferFade = useCallback(() => {
+    const active = activeBufferFadeRef.current;
+    if (!active) return;
+    activeBufferFadeRef.current = null;
+    if (active.timerId !== null) {
+      window.clearTimeout(active.timerId);
+    }
+    active.source.onended = null;
+    try {
+      active.source.stop();
+    } catch {
+      // 忽略已停止节点
+    }
+    try {
+      active.source.disconnect();
+      active.gain.disconnect();
+    } catch {
+      // 忽略断开异常
+    }
+  }, []);
+
+  const clearCountdownFadeState = useCallback(() => {
+    countdownFadeActiveRef.current = false;
+    countdownFadeEndAtRef.current = null;
+    clearCountdownFallbackTimer();
+    stopBufferFade();
+    if (countdownMutedRef.current) {
+      countdownMutedRef.current = false;
+      syncAudioMuted();
+    }
+  }, [clearCountdownFallbackTimer, stopBufferFade, syncAudioMuted]);
+
   const cancelFade = useCallback(() => {
     if (fadeRafRef.current !== null) {
       window.cancelAnimationFrame(fadeRafRef.current);
       fadeRafRef.current = null;
     }
+    if (fadeIntervalRef.current !== null) {
+      window.clearInterval(fadeIntervalRef.current);
+      fadeIntervalRef.current = null;
+    }
+    fadeDurationRef.current = 0;
     if (fadeResolveRef.current) {
       const resolve = fadeResolveRef.current;
       fadeResolveRef.current = null;
@@ -175,32 +312,328 @@ export const RadioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       return new Promise((resolve) => {
         fadeResolveRef.current = resolve;
         fadeTargetRef.current = safeTo;
+        fadeDurationRef.current = durationMs;
         const start = performance.now();
         audio.volume = safeFrom;
 
-        const step = (now: number) => {
-          const progress = Math.min(1, (now - start) / durationMs);
+        const finish = () => {
+          if (fadeRafRef.current !== null) {
+            window.cancelAnimationFrame(fadeRafRef.current);
+            fadeRafRef.current = null;
+          }
+          if (fadeIntervalRef.current !== null) {
+            window.clearInterval(fadeIntervalRef.current);
+            fadeIntervalRef.current = null;
+          }
+          fadeDurationRef.current = 0;
+          fadeTargetRef.current = null;
+          const done = fadeResolveRef.current;
+          fadeResolveRef.current = null;
+          done?.();
+        };
+
+        const tick = () => {
+          const progress = Math.min(1, (performance.now() - start) / durationMs);
           const eased =
             progress < 0.5
               ? 2 * progress * progress
               : 1 - Math.pow(-2 * progress + 2, 2) / 2;
           audio.volume = Math.max(0, Math.min(1, safeFrom + (safeTo - safeFrom) * eased));
+          if (progress >= 1) {
+            finish();
+            return true;
+          }
+          return false;
+        };
 
-          if (progress < 1) {
+        const step = () => {
+          if (!tick()) {
             fadeRafRef.current = window.requestAnimationFrame(step);
-          } else {
-            fadeRafRef.current = null;
-            fadeResolveRef.current = null;
-            fadeTargetRef.current = null;
-            resolve();
           }
         };
 
         fadeRafRef.current = window.requestAnimationFrame(step);
+        // 后台标签页或 macOS 窗口遮挡时 rAF 会暂停，用定时采样兜底推进同一时间轴
+        fadeIntervalRef.current = window.setInterval(() => {
+          tick();
+        }, 100);
       });
     },
     [cancelFade],
   );
+
+  const startWebAudioBufferFade = useCallback(
+    (trackId: string, durationMs: number): boolean => {
+      const audio = audioRef.current;
+      const ctx = fadeAudioCtxRef.current;
+      const cached = fadeBufferCacheRef.current;
+      if (!audio || !ctx || !cached || cached.trackId !== trackId) {
+        return false;
+      }
+
+      ensurePlaybackAudioSession();
+      if (ctx.state !== 'running') {
+        void ctx.resume().catch(() => {});
+        return false;
+      }
+
+      const offset = Math.max(0, audio.currentTime || 0);
+      const remainingTrackSec = cached.buffer.duration - offset;
+      if (remainingTrackSec <= 0.08) {
+        countdownMutedRef.current = true;
+        syncAudioMuted();
+        return true;
+      }
+
+      stopBufferFade();
+
+      try {
+        const source = ctx.createBufferSource();
+        source.buffer = cached.buffer;
+        const gain = ctx.createGain();
+        source.connect(gain);
+        gain.connect(ctx.destination);
+
+        const now = ctx.currentTime;
+        const fadeSec = Math.max(0.05, Math.min(durationMs / 1000, remainingTrackSec));
+        const attackSec = Math.min(0.025, fadeSec * 0.15);
+
+        gain.gain.setValueAtTime(0, now);
+        gain.gain.linearRampToValueAtTime(1, now + attackSec);
+
+        // 分段线性斜坡近似 easeInOutQuad，规避 Safari 中 exponentialRamp(0) 抛错与 setValueCurveAtTime 取消缺陷
+        const segments = 10;
+        const rampSpan = Math.max(0.02, fadeSec - attackSec);
+        for (let i = 1; i <= segments; i += 1) {
+          const p = i / segments;
+          const eased = p < 0.5 ? 2 * p * p : 1 - Math.pow(-2 * p + 2, 2) / 2;
+          const targetGain = i === segments ? 0 : Math.max(0, 1 - eased);
+          gain.gain.linearRampToValueAtTime(targetGain, now + attackSec + rampSpan * p);
+        }
+
+        countdownMutedRef.current = true;
+        syncAudioMuted();
+        source.start(now, offset);
+
+        const timerId = window.setTimeout(() => {
+          stopBufferFade();
+        }, Math.ceil(fadeSec * 1000) + 120);
+
+        const entry = { source, gain, timerId };
+        activeBufferFadeRef.current = entry;
+        source.onended = () => {
+          if (activeBufferFadeRef.current === entry) {
+            stopBufferFade();
+          }
+        };
+        return true;
+      } catch {
+        stopBufferFade();
+        return false;
+      }
+    },
+    [stopBufferFade, syncAudioMuted],
+  );
+
+  const clearAutoplayRecovery = useCallback(() => {
+    pendingAutoplayRecoveryRef.current = false;
+    cleanupAutoplayRecoveryRef.current?.();
+    cleanupAutoplayRecoveryRef.current = null;
+  }, []);
+
+  const unlockPlaybackElement = useCallback(() => {
+    const audio = audioRef.current;
+    if (
+      !audio ||
+      audioUnlockedRef.current ||
+      isUnlockingAudioRef.current ||
+      !audio.paused ||
+      shouldBePlayingRef.current ||
+      !userPausedRef.current
+    ) {
+      return;
+    }
+
+    isUnlockingAudioRef.current = true;
+    const prevMuted = audio.muted;
+    const prevTrackId = audio.getAttribute('data-track-id');
+    const prevSrc = audio.getAttribute('src');
+
+    audio.muted = true;
+    audio.removeAttribute('data-track-id');
+    audio.src = SILENT_WAV_DATA_URL;
+
+    const finishUnlock = (unlocked: boolean) => {
+      if (unlocked) {
+        audioUnlockedRef.current = true;
+      }
+      if (!isUnlockingAudioRef.current) return;
+      isUnlockingAudioRef.current = false;
+
+      // 若在静音预解锁期间用户已触发真实播放，绝不覆盖或暂停正在起播的曲目
+      if (shouldBePlayingRef.current || !userPausedRef.current) {
+        syncAudioMuted();
+        return;
+      }
+
+      audio.pause();
+      if (prevTrackId && prevSrc) {
+        audio.setAttribute('data-track-id', prevTrackId);
+        audio.src = prevSrc;
+      } else {
+        audio.removeAttribute('data-track-id');
+        audio.removeAttribute('src');
+      }
+      audio.muted = prevMuted;
+      syncAudioMuted();
+    };
+
+    try {
+      const playPromise = audio.play();
+      if (playPromise && typeof playPromise.then === 'function') {
+        playPromise.then(
+          () => finishUnlock(true),
+          () => finishUnlock(false),
+        );
+      } else {
+        finishUnlock(true);
+      }
+    } catch {
+      finishUnlock(false);
+    }
+  }, [syncAudioMuted]);
+
+  const preloadTrackById = useCallback((trackId: string) => {
+    if (preloadedTrackIdsRef.current.has(trackId)) return;
+    const track = tracksRef.current.find((item) => item.id === trackId);
+    if (!track) return;
+
+    preloadedTrackIdsRef.current.add(trackId);
+    void fetch(resolveAsset(track.audio))
+      .then((res) => (res.ok ? res.blob() : null))
+      .catch(() => {
+        preloadedTrackIdsRef.current.delete(trackId);
+      });
+  }, []);
+
+  const prepareFadeOut = useCallback(
+    (fromUserGesture = false) => {
+      if (fromUserGesture) {
+        unlockPlaybackElement();
+      }
+      if (volumeWritableRef.current) return;
+
+      const AudioCtx = getAudioContextCtor();
+      if (!AudioCtx) return;
+
+      let ctx = fadeAudioCtxRef.current;
+      if (ctx && String(ctx.state) === 'closed') {
+        fadeAudioCtxRef.current = null;
+        fadeBufferCacheRef.current = null;
+        ctx = null;
+      }
+
+      if (fromUserGesture) {
+        ensurePlaybackAudioSession();
+        if (!ctx) {
+          try {
+            ctx = new AudioCtx();
+            fadeAudioCtxRef.current = ctx;
+          } catch {
+            return;
+          }
+        }
+        const needPrime = fadeAudioCtxPrimedRef.current !== ctx || ctx.state !== 'running';
+        if (ctx.state !== 'running') {
+          void ctx.resume().catch(() => {});
+        }
+        if (needPrime) {
+          playSilentUnlockBuffer(ctx);
+          fadeAudioCtxPrimedRef.current = ctx;
+        }
+      }
+
+      if (!ctx) return;
+
+      const audio = audioRef.current;
+      const trackId =
+        audio?.getAttribute('data-track-id') ?? tracksRef.current[currentIndexRef.current]?.id ?? '';
+      if (!trackId) return;
+      if (
+        fadeBufferCacheRef.current?.trackId === trackId ||
+        fadeBufferLoadingTrackIdRef.current === trackId
+      ) {
+        return;
+      }
+
+      const track = tracksRef.current.find((item) => item.id === trackId);
+      if (!track) return;
+
+      fadeBufferAbortRef.current?.abort();
+      const controller = new AbortController();
+      fadeBufferAbortRef.current = controller;
+      fadeBufferLoadingTrackIdRef.current = track.id;
+
+      const targetCtx = ctx;
+      void fetch(resolveAsset(track.audio), { signal: controller.signal })
+        .then((res) => (res.ok ? res.arrayBuffer() : null))
+        .then((rawBuf) => {
+          if (!rawBuf || controller.signal.aborted || fadeAudioCtxRef.current !== targetCtx) {
+            return null;
+          }
+          return decodeAudioBuffer(targetCtx, rawBuf.slice(0));
+        })
+        .then((decoded) => {
+          if (!decoded || controller.signal.aborted || fadeAudioCtxRef.current !== targetCtx) {
+            return;
+          }
+          fadeBufferCacheRef.current = { trackId: track.id, buffer: decoded };
+
+          // 若解码完成瞬间已进入淡出窗口且尚未被兜底静音，立即接管剩余时间平滑淡出
+          if (
+            countdownFadeActiveRef.current &&
+            !activeBufferFadeRef.current &&
+            !countdownMutedRef.current &&
+            audioRef.current &&
+            !audioRef.current.paused &&
+            shouldBePlayingRef.current &&
+            !userPausedRef.current &&
+            !isMutedRef.current
+          ) {
+            const remainingMs = (countdownFadeEndAtRef.current ?? 0) - performance.now();
+            if (remainingMs >= 250 && startWebAudioBufferFade(track.id, remainingMs)) {
+              clearCountdownFallbackTimer();
+            }
+          }
+        })
+        .catch(() => {
+          // 忽略取消或解码失败，淡出阶段会自动走静音兜底
+        })
+        .finally(() => {
+          if (fadeBufferLoadingTrackIdRef.current === track.id) {
+            fadeBufferLoadingTrackIdRef.current = null;
+          }
+          if (fadeBufferAbortRef.current === controller) {
+            fadeBufferAbortRef.current = null;
+          }
+        });
+    },
+    [clearCountdownFallbackTimer, startWebAudioBufferFade, unlockPlaybackElement],
+  );
+
+  const releaseFadeOutResources = useCallback(() => {
+    fadeBufferAbortRef.current?.abort();
+    fadeBufferAbortRef.current = null;
+    fadeBufferLoadingTrackIdRef.current = null;
+    fadeBufferCacheRef.current = null;
+    stopBufferFade();
+    const ctx = fadeAudioCtxRef.current;
+    fadeAudioCtxRef.current = null;
+    fadeAudioCtxPrimedRef.current = null;
+    if (ctx && String(ctx.state) !== 'closed') {
+      void ctx.close().catch(() => {});
+    }
+  }, [stopBufferFade]);
 
   const pickNextIndex = useCallback((fromIdx: number, direction: 1 | -1, manual: boolean): number => {
     const list = tracksRef.current;
@@ -271,9 +704,14 @@ export const RadioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   );
 
   const attemptPlayWithFadeIn = useCallback(
-    async (token: number) => {
+    async (token: number, options?: { retryOnAutoplayBlock?: boolean }) => {
       const audio = audioRef.current;
       if (!audio || userPausedRef.current || !shouldBePlayingRef.current) return;
+
+      if (isUnlockingAudioRef.current) {
+        isUnlockingAudioRef.current = false;
+        syncAudioMuted();
+      }
 
       cancelFade();
       const startVol = audio.paused ? 0 : audio.volume;
@@ -287,9 +725,49 @@ export const RadioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           audio.pause();
           return;
         }
+        audioUnlockedRef.current = true;
+        clearAutoplayRecovery();
         setIsPlaying(true);
         setIsBuffering(false);
         isBufferingRef.current = false;
+
+        if (countdownFadeActiveRef.current) {
+          const remainingMs = Math.max(0, (countdownFadeEndAtRef.current ?? 0) - performance.now());
+          if (volumeWritableRef.current) {
+            if (remainingMs <= 0) {
+              audio.volume = 0;
+              if (audio.volume > 0.05) {
+                countdownMutedRef.current = true;
+                syncAudioMuted();
+              }
+            } else {
+              const fromVol = startVol > 0.01 ? startVol : getTargetVolume();
+              await fadeVolume(fromVol, 0, remainingMs);
+              if (countdownFadeActiveRef.current && audio.volume > 0.05) {
+                countdownMutedRef.current = true;
+                syncAudioMuted();
+              }
+            }
+          } else if (remainingMs <= 0) {
+            countdownMutedRef.current = true;
+            syncAudioMuted();
+          } else {
+            const trackId =
+              audio.getAttribute('data-track-id') ?? tracksRef.current[currentIndexRef.current]?.id ?? '';
+            const started = trackId ? startWebAudioBufferFade(trackId, remainingMs) : false;
+            if (!started) {
+              clearCountdownFallbackTimer();
+              countdownFallbackTimerRef.current = window.setTimeout(() => {
+                countdownFallbackTimerRef.current = null;
+                if (!countdownFadeActiveRef.current || activeBufferFadeRef.current) return;
+                countdownMutedRef.current = true;
+                syncAudioMuted();
+              }, remainingMs);
+            }
+          }
+          return;
+        }
+
         await fadeVolume(startVol, getTargetVolume(), FADE_IN_MS);
       } catch (err) {
         if (switchTokenRef.current !== token) return;
@@ -314,11 +792,59 @@ export const RadioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         setIsBuffering(false);
         isBufferingRef.current = false;
         if (name === 'NotAllowedError') {
-          flashNotice('浏览器拦截了本次播放，请再次点击播放按钮');
+          if (options?.retryOnAutoplayBlock) {
+            clearAutoplayRecovery();
+            pendingAutoplayRecoveryRef.current = true;
+
+            const recoverPlayback = (event: Event) => {
+              if (!pendingAutoplayRecoveryRef.current) return;
+              const target = event.target;
+              if (target instanceof Element && target.closest('[data-radio-dock="true"]')) {
+                clearAutoplayRecovery();
+                return;
+              }
+              clearAutoplayRecovery();
+              const curAudio = audioRef.current;
+              const curTrack = tracksRef.current[currentIndexRef.current];
+              if (!curAudio || !curTrack) return;
+              if (curAudio.getAttribute('data-track-id') !== curTrack.id) {
+                loadAudioSource(curTrack);
+              }
+              userPausedRef.current = false;
+              shouldBePlayingRef.current = true;
+              const retryToken = ++switchTokenRef.current;
+              setIsBuffering(true);
+              isBufferingRef.current = true;
+              void attemptPlayWithFadeIn(retryToken);
+            };
+
+            window.addEventListener('pointerdown', recoverPlayback, { capture: true });
+            window.addEventListener('touchstart', recoverPlayback, { capture: true });
+            window.addEventListener('click', recoverPlayback, { capture: true });
+            window.addEventListener('keydown', recoverPlayback, { capture: true });
+            cleanupAutoplayRecoveryRef.current = () => {
+              window.removeEventListener('pointerdown', recoverPlayback, true);
+              window.removeEventListener('touchstart', recoverPlayback, true);
+              window.removeEventListener('click', recoverPlayback, true);
+              window.removeEventListener('keydown', recoverPlayback, true);
+            };
+          } else {
+            flashNotice('浏览器拦截了本次播放，请再次点击播放按钮');
+          }
         }
       }
     },
-    [cancelFade, fadeVolume, flashNotice, getTargetVolume],
+    [
+      cancelFade,
+      clearAutoplayRecovery,
+      clearCountdownFallbackTimer,
+      fadeVolume,
+      flashNotice,
+      getTargetVolume,
+      loadAudioSource,
+      startWebAudioBufferFade,
+      syncAudioMuted,
+    ],
   );
 
   const pushHistory = useCallback((index: number) => {
@@ -334,11 +860,22 @@ export const RadioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const loadAndPlayIndex = useCallback(
     async (
       index: number,
-      options?: { skipFadeOut?: boolean; recordHistory?: boolean; restart?: boolean },
+      options?: {
+        skipFadeOut?: boolean;
+        recordHistory?: boolean;
+        restart?: boolean;
+        retryOnAutoplayBlock?: boolean;
+      },
     ) => {
       const audio = audioRef.current;
       const list = tracksRef.current;
       if (!audio || index < 0 || index >= list.length) return;
+
+      if (isUnlockingAudioRef.current) {
+        isUnlockingAudioRef.current = false;
+        syncAudioMuted();
+      }
+      clearAutoplayRecovery();
 
       const prevIdx = currentIndexRef.current;
       if (options?.recordHistory !== false && prevIdx >= 0 && prevIdx !== index) {
@@ -358,20 +895,23 @@ export const RadioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       isBufferingRef.current = true;
 
       try {
+        const isSameLoadedTrack = audio.getAttribute('data-track-id') === track.id;
         if (!options?.skipFadeOut && volumeWritableRef.current && !audio.paused && audio.volume > 0.01) {
           await fadeVolume(audio.volume, 0, SWITCH_FADE_OUT_MS);
           if (switchTokenRef.current !== token || userPausedRef.current) return;
           audio.pause();
-        } else if (!audio.paused) {
+        } else if (!audio.paused && (!options?.skipFadeOut || isSameLoadedTrack)) {
           audio.pause();
         }
 
-        if (options?.restart && audio.getAttribute('data-track-id') === track.id) {
+        if (options?.restart && isSameLoadedTrack) {
           audio.currentTime = 0;
           setCurrentTime(0);
         }
         loadAudioSource(track);
-        await attemptPlayWithFadeIn(token);
+        await attemptPlayWithFadeIn(token, {
+          retryOnAutoplayBlock: options?.retryOnAutoplayBlock,
+        });
       } finally {
         if (switchTokenRef.current === token) {
           isSwitchingRef.current = false;
@@ -380,10 +920,12 @@ export const RadioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     },
     [
       attemptPlayWithFadeIn,
+      clearAutoplayRecovery,
       clearSkipTimer,
       fadeVolume,
       loadAudioSource,
       pushHistory,
+      syncAudioMuted,
       syncSelectedTrackState,
     ],
   );
@@ -433,6 +975,8 @@ export const RadioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   useEffect(() => {
     const audio = new Audio();
     audio.preload = 'metadata';
+    audio.setAttribute('playsinline', '');
+    audio.setAttribute('webkit-playsinline', '');
     audio.volume = 0.5;
     volumeWritableRef.current = Math.abs(audio.volume - 0.5) < 0.01;
     setIsVolumeControllable(volumeWritableRef.current);
@@ -449,6 +993,7 @@ export const RadioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     };
 
     const onLoadedMetadata = () => {
+      if (isUnlockingAudioRef.current) return;
       if (Number.isFinite(audio.duration) && audio.duration > 0) {
         durationRef.current = audio.duration;
         setDuration(audio.duration);
@@ -466,20 +1011,27 @@ export const RadioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     };
 
     const onWaiting = () => {
+      if (isUnlockingAudioRef.current) return;
       if (shouldBePlayingRef.current && !userPausedRef.current) {
         setIsBuffering(true);
         isBufferingRef.current = true;
       }
     };
     const onCanPlay = () => {
+      if (isUnlockingAudioRef.current) return;
       setIsBuffering(false);
       isBufferingRef.current = false;
     };
 
     const onEnded = () => {
-      // 用户已暂停（含淡出期间触发 ended）时绝不自动续播下一首
+      if (isUnlockingAudioRef.current) return;
+      // 用户已暂停（含淡出期间触发 ended）或处于外部倒计时静默期时绝不自动续播下一首
       if (userPausedRef.current || !shouldBePlayingRef.current) {
         setIsPlaying(false);
+        return;
+      }
+      if (countdownFadeActiveRef.current) {
+        stopBufferFade();
         return;
       }
       const mode = playModeRef.current;
@@ -505,6 +1057,7 @@ export const RadioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     };
 
     const onError = () => {
+      if (isUnlockingAudioRef.current) return;
       const failedTrackId = audio.getAttribute('data-track-id');
       const track =
         (failedTrackId ? tracksRef.current.find((t) => t.id === failedTrackId) : undefined) ??
@@ -519,6 +1072,7 @@ export const RadioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     // 同步系统级外部暂停/恢复（如手机来电、耳机拔出、锁屏控制中心或音频焦点被抢占）
     const onNativePause = () => {
       if (
+        isUnlockingAudioRef.current ||
         audio.ended ||
         isSwitchingRef.current ||
         isBufferingRef.current ||
@@ -528,6 +1082,8 @@ export const RadioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         return;
       }
       cancelFade();
+      stopBufferFade();
+      clearCountdownFallbackTimer();
       shouldBePlayingRef.current = false;
       userPausedRef.current = true;
       setIsPlaying(false);
@@ -536,11 +1092,13 @@ export const RadioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     };
 
     const onNativePlay = () => {
+      if (isUnlockingAudioRef.current) return;
+      audioUnlockedRef.current = true;
       if (isSwitchingRef.current) return;
       if (userPausedRef.current || !shouldBePlayingRef.current) {
         shouldBePlayingRef.current = true;
         userPausedRef.current = false;
-        if (volumeWritableRef.current) {
+        if (volumeWritableRef.current && !countdownFadeActiveRef.current) {
           audio.volume = getTargetVolume();
         }
       }
@@ -561,6 +1119,9 @@ export const RadioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     return () => {
       cancelFade();
       clearSkipTimer();
+      clearAutoplayRecovery();
+      clearCountdownFadeState();
+      releaseFadeOutResources();
       if (noticeTimerRef.current !== null) {
         window.clearTimeout(noticeTimerRef.current);
       }
@@ -575,7 +1136,20 @@ export const RadioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       audio.removeEventListener('play', onNativePlay);
       audio.src = '';
     };
-  }, [attemptPlayWithFadeIn, cancelFade, clearSkipTimer, getTargetVolume, handleTrackFailure, loadAndPlayIndex, pickNextIndex]);
+  }, [
+    attemptPlayWithFadeIn,
+    cancelFade,
+    clearAutoplayRecovery,
+    clearCountdownFadeState,
+    clearCountdownFallbackTimer,
+    clearSkipTimer,
+    getTargetVolume,
+    handleTrackFailure,
+    loadAndPlayIndex,
+    pickNextIndex,
+    releaseFadeOutResources,
+    stopBufferFade,
+  ]);
 
   // 加载 public/playlist.json 并随机预选首曲静默待命（绝不擅自出声）
   useEffect(() => {
@@ -601,7 +1175,7 @@ export const RadioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           if (pendingStartOnLoadRef.current && !userPausedRef.current) {
             pendingStartOnLoadRef.current = false;
             const token = ++switchTokenRef.current;
-            void attemptPlayWithFadeIn(token);
+            void attemptPlayWithFadeIn(token, { retryOnAutoplayBlock: true });
           }
         }
       } catch {
@@ -629,7 +1203,12 @@ export const RadioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         setFailedTrackIds(new Set());
       }
 
-      if (shouldBePlayingRef.current && !userPausedRef.current && audio.paused) {
+      if (
+        !countdownFadeActiveRef.current &&
+        shouldBePlayingRef.current &&
+        !userPausedRef.current &&
+        audio.paused
+      ) {
         const resumePos = audio.currentTime || 0;
         const currentTrack = tracksRef.current[currentIndexRef.current];
         if (currentTrack) {
@@ -649,9 +1228,21 @@ export const RadioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       if (!audio) return;
       if (document.visibilityState === 'hidden') {
         const fadeTarget = fadeTargetRef.current;
-        if (fadeTarget !== null && fadeRafRef.current !== null) {
-          window.cancelAnimationFrame(fadeRafRef.current);
-          fadeRafRef.current = null;
+        // 仅短淡入/暂停淡出在退后台时立即收敛；长淡出交由定时采样继续在后台平滑推进
+        if (
+          fadeTarget !== null &&
+          fadeDurationRef.current <= SHORT_FADE_COMMIT_THRESHOLD_MS &&
+          (fadeRafRef.current !== null || fadeIntervalRef.current !== null)
+        ) {
+          if (fadeRafRef.current !== null) {
+            window.cancelAnimationFrame(fadeRafRef.current);
+            fadeRafRef.current = null;
+          }
+          if (fadeIntervalRef.current !== null) {
+            window.clearInterval(fadeIntervalRef.current);
+            fadeIntervalRef.current = null;
+          }
+          fadeDurationRef.current = 0;
           audio.volume = fadeTarget;
           fadeTargetRef.current = null;
           const resolve = fadeResolveRef.current;
@@ -660,7 +1251,18 @@ export const RadioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         }
         return;
       }
-      if (shouldBePlayingRef.current && !userPausedRef.current && audio.paused) {
+      if (activeBufferFadeRef.current && fadeAudioCtxRef.current) {
+        const ctxState = String(fadeAudioCtxRef.current.state);
+        if (ctxState === 'suspended' || ctxState === 'interrupted') {
+          void fadeAudioCtxRef.current.resume().catch(() => {});
+        }
+      }
+      if (
+        !countdownFadeActiveRef.current &&
+        shouldBePlayingRef.current &&
+        !userPausedRef.current &&
+        audio.paused
+      ) {
         const token = ++switchTokenRef.current;
         void attemptPlayWithFadeIn(token);
       }
@@ -690,6 +1292,8 @@ export const RadioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     if (!audio) return;
     if (shouldBePlayingRef.current && !userPausedRef.current && !audio.paused) return;
 
+    clearAutoplayRecovery();
+    clearCountdownFadeState();
     clearSkipTimer();
     userPausedRef.current = false;
     shouldBePlayingRef.current = true;
@@ -713,12 +1317,21 @@ export const RadioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     setIsBuffering(true);
     isBufferingRef.current = true;
     void attemptPlayWithFadeIn(token);
-  }, [attemptPlayWithFadeIn, clearSkipTimer, loadAudioSource, prepareTrackSource]);
+  }, [
+    attemptPlayWithFadeIn,
+    clearAutoplayRecovery,
+    clearCountdownFadeState,
+    clearSkipTimer,
+    loadAudioSource,
+    prepareTrackSource,
+  ]);
 
   const togglePlay = useCallback(() => {
     const audio = audioRef.current;
     if (!audio || tracksRef.current.length === 0) return;
 
+    clearAutoplayRecovery();
+    clearCountdownFadeState();
     clearSkipTimer();
     const token = ++switchTokenRef.current;
 
@@ -761,6 +1374,8 @@ export const RadioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   }, [
     attemptPlayWithFadeIn,
     cancelFade,
+    clearAutoplayRecovery,
+    clearCountdownFadeState,
     clearSkipTimer,
     fadeVolume,
     loadAndPlayIndex,
@@ -772,6 +1387,8 @@ export const RadioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       const idx = tracksRef.current.findIndex((t) => t.id === trackId);
       if (idx < 0) return;
 
+      clearAutoplayRecovery();
+      clearCountdownFadeState();
       queuedNextTrackIdRef.current = null;
 
       if (idx === currentIndexRef.current && targetTrackIdRef.current === trackId) {
@@ -788,19 +1405,82 @@ export const RadioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
       void loadAndPlayIndex(idx);
     },
-    [loadAndPlayIndex, togglePlay],
+    [clearAutoplayRecovery, clearCountdownFadeState, loadAndPlayIndex, togglePlay],
   );
 
   const fadeOutForDuration = useCallback(
     (durationMs: number) => {
       const audio = audioRef.current;
-      if (!audio || audio.paused || !volumeWritableRef.current) return;
-      void fadeVolume(audio.volume, 0, durationMs);
+      if (!audio) return;
+
+      const safeDurationMs = Math.max(0, durationMs);
+      countdownFadeActiveRef.current = true;
+      countdownFadeEndAtRef.current = performance.now() + safeDurationMs;
+      clearCountdownFallbackTimer();
+      stopBufferFade();
+
+      if (userPausedRef.current || !shouldBePlayingRef.current || isMutedRef.current) {
+        return;
+      }
+
+      if (audio.paused) {
+        return;
+      }
+
+      if (volumeWritableRef.current) {
+        if (safeDurationMs <= 0) {
+          cancelFade();
+          audio.volume = 0;
+          if (audio.volume > 0.05) {
+            countdownMutedRef.current = true;
+            syncAudioMuted();
+          }
+          return;
+        }
+        void fadeVolume(audio.volume, 0, safeDurationMs).then(() => {
+          // 兼容 macOS AirPlay 等运行时 audio.volume 突变为只读的场景
+          if (countdownFadeActiveRef.current && audio.volume > 0.05) {
+            countdownMutedRef.current = true;
+            syncAudioMuted();
+          }
+        });
+        return;
+      }
+
+      if (safeDurationMs <= 0) {
+        countdownMutedRef.current = true;
+        syncAudioMuted();
+        return;
+      }
+
+      const currentTrackId =
+        audio.getAttribute('data-track-id') ?? tracksRef.current[currentIndexRef.current]?.id ?? '';
+      const startedWebAudio = currentTrackId
+        ? startWebAudioBufferFade(currentTrackId, safeDurationMs)
+        : false;
+
+      if (!startedWebAudio) {
+        countdownFallbackTimerRef.current = window.setTimeout(() => {
+          countdownFallbackTimerRef.current = null;
+          if (!countdownFadeActiveRef.current || activeBufferFadeRef.current) return;
+          countdownMutedRef.current = true;
+          syncAudioMuted();
+        }, safeDurationMs);
+      }
     },
-    [fadeVolume],
+    [
+      cancelFade,
+      clearCountdownFallbackTimer,
+      fadeVolume,
+      startWebAudioBufferFade,
+      stopBufferFade,
+      syncAudioMuted,
+    ],
   );
 
   const restoreVolume = useCallback(() => {
+    clearAutoplayRecovery();
+    clearCountdownFadeState();
     const audio = audioRef.current;
     if (
       !audio ||
@@ -812,10 +1492,12 @@ export const RadioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       return;
     }
     void fadeVolume(audio.volume, getTargetVolume(), FADE_IN_MS);
-  }, [fadeVolume, getTargetVolume]);
+  }, [clearAutoplayRecovery, clearCountdownFadeState, fadeVolume, getTargetVolume]);
 
   const playTrackSequence = useCallback(
     (trackId: string, nextTrackId: string) => {
+      clearAutoplayRecovery();
+      clearCountdownFadeState();
       if (failedIdsRef.current.has(trackId) || failedIdsRef.current.has(nextTrackId)) {
         const nextSet = new Set(failedIdsRef.current);
         nextSet.delete(trackId);
@@ -835,9 +1517,13 @@ export const RadioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       if (firstIdx < 0) return;
       queuedNextTrackIdRef.current = nextTrackId;
       const restart = audioRef.current?.getAttribute('data-track-id') === trackId;
-      void loadAndPlayIndex(firstIdx, { restart });
+      void loadAndPlayIndex(firstIdx, {
+        restart,
+        skipFadeOut: true,
+        retryOnAutoplayBlock: true,
+      });
     },
-    [loadAndPlayIndex],
+    [clearAutoplayRecovery, clearCountdownFadeState, loadAndPlayIndex],
   );
 
   const ensureTrackPlaying = useCallback(
@@ -849,6 +1535,8 @@ export const RadioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       if (onceKey && onceTriggerKeysRef.current.has(onceKey)) {
         return;
       }
+
+      clearCountdownFadeState();
 
       if (tracksRef.current.length === 0) {
         if (onceKey) {
@@ -902,13 +1590,14 @@ export const RadioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       queuedNextTrackIdRef.current = null;
       void loadAndPlayIndex(idx);
     },
-    [attemptPlayWithFadeIn, clearSkipTimer, loadAndPlayIndex],
+    [attemptPlayWithFadeIn, clearCountdownFadeState, clearSkipTimer, loadAndPlayIndex],
   );
 
   const nextTrack = useCallback(() => {
     const nextIdx = pickNextIndex(currentIndexRef.current, 1, true);
     if (nextIdx < 0) return;
 
+    clearCountdownFadeState();
     queuedNextTrackIdRef.current = null;
 
     // 若用户已暂停，切歌仅切换曲目，保持暂停不强行发声
@@ -922,10 +1611,11 @@ export const RadioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       return;
     }
     void loadAndPlayIndex(nextIdx);
-  }, [cancelFade, loadAndPlayIndex, pickNextIndex, prepareTrackSource, pushHistory]);
+  }, [cancelFade, clearCountdownFadeState, loadAndPlayIndex, pickNextIndex, prepareTrackSource, pushHistory]);
 
   const prevTrack = useCallback(() => {
     const audio = audioRef.current;
+    clearCountdownFadeState();
     if (audio && audio.currentTime > 3) {
       audio.currentTime = 0;
       setCurrentTime(0);
@@ -961,7 +1651,7 @@ export const RadioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       return;
     }
     void loadAndPlayIndex(prevIdx, { recordHistory: false });
-  }, [cancelFade, loadAndPlayIndex, pickNextIndex, prepareTrackSource]);
+  }, [cancelFade, clearCountdownFadeState, loadAndPlayIndex, pickNextIndex, prepareTrackSource]);
 
   const seekTo = useCallback(
     (time: number) => {
@@ -987,6 +1677,7 @@ export const RadioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   const setVolume = useCallback(
     (vol: number) => {
+      clearCountdownFadeState();
       const clamped = Math.max(0, Math.min(1, vol));
       setVolumeState(clamped);
       volumeRef.current = clamped;
@@ -999,7 +1690,7 @@ export const RadioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       }
       const audio = audioRef.current;
       if (audio) {
-        audio.muted = clamped <= 0.001;
+        syncAudioMuted();
         if (
           volumeWritableRef.current &&
           !audio.paused &&
@@ -1011,11 +1702,13 @@ export const RadioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         }
       }
     },
-    [cancelFade],
+    [cancelFade, clearCountdownFadeState, syncAudioMuted],
   );
 
   const toggleMute = useCallback(() => {
-    const isEffectivelyMuted = isMutedRef.current || volumeRef.current <= 0.001;
+    clearCountdownFadeState();
+    const isEffectivelyMuted =
+      isMutedRef.current || (volumeWritableRef.current && volumeRef.current <= 0.001);
     const nextMuted = !isEffectivelyMuted;
     let nextVol = volumeRef.current;
 
@@ -1029,7 +1722,7 @@ export const RadioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     isMutedRef.current = nextMuted;
     const audio = audioRef.current;
     if (audio) {
-      audio.muted = nextMuted;
+      syncAudioMuted();
       if (
         volumeWritableRef.current &&
         !audio.paused &&
@@ -1040,7 +1733,7 @@ export const RadioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         audio.volume = nextMuted ? 0 : nextVol * duckFactorRef.current;
       }
     }
-  }, [cancelFade]);
+  }, [cancelFade, clearCountdownFadeState, syncAudioMuted]);
 
   // 桌宠语音播放期间临时压低背景音乐，播完后平滑恢复
   const setDucking = useCallback(
@@ -1049,7 +1742,7 @@ export const RadioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       duckActiveRef.current = active;
       duckFactorRef.current = active ? 0.35 : 1;
 
-      if (!volumeWritableRef.current) return;
+      if (!volumeWritableRef.current || countdownFadeActiveRef.current) return;
       const audio = audioRef.current;
       if (
         !audio ||
@@ -1131,6 +1824,9 @@ export const RadioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       startPlayback,
       togglePlay,
       playTrackById,
+      prepareFadeOut,
+      preloadTrackById,
+      releaseFadeOutResources,
       fadeOutForDuration,
       restoreVolume,
       playTrackSequence,
@@ -1147,6 +1843,9 @@ export const RadioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       startPlayback,
       togglePlay,
       playTrackById,
+      prepareFadeOut,
+      preloadTrackById,
+      releaseFadeOutResources,
       fadeOutForDuration,
       restoreVolume,
       playTrackSequence,

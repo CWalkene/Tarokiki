@@ -2,6 +2,7 @@ import React from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowUpRight } from 'lucide-react';
 import { StarSparkle } from '../components/EditorialOrnaments';
+import { useRadioActions } from '../context/RadioContext';
 import { warmUpFireworkAudioFromUserGesture } from '../utils/fireworkAudio';
 import { preloadRoute } from '../utils/routePreload';
 
@@ -22,6 +23,8 @@ const TOOL_CARDS: ToolCardItem[] = [
 ];
 
 export const ToolsPage: React.FC = () => {
+  const { prepareFadeOut } = useRadioActions();
+
   return (
     <div className="mt-10 md:mt-16">
       {/* 极简刊物页眉 */}
@@ -47,6 +50,7 @@ export const ToolsPage: React.FC = () => {
             onClick={() => {
               if (tool.id === 'new-year-2027') {
                 warmUpFireworkAudioFromUserGesture();
+                prepareFadeOut(true);
               }
             }}
             onMouseEnter={() => void preloadRoute(tool.to)}

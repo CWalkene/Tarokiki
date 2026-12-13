@@ -12,7 +12,7 @@ import {
 import { useSearchParams } from 'react-router-dom';
 import { FireworksCanvas, type FireworksCanvasHandle } from './FireworksCanvas';
 import { resolveAsset } from '../utils/assets';
-import { useRadioActions } from '../context/RadioContext';
+import { useRadioActions, useRadioPlayback } from '../context/RadioContext';
 
 const TARGET_2027_MS = new Date(2027, 0, 1, 0, 0, 0, 0).getTime();
 const PREVIEW_LEAD_MS = 15_000;
@@ -128,7 +128,16 @@ export const NewYearCountdownTool: React.FC = () => {
   const celebrationTriggeredRef = useRef(false);
   const chromeRevealTimerRef = useRef<number | null>(null);
   const [searchParams] = useSearchParams();
-  const { fadeOutForDuration, restoreVolume, playTrackSequence } = useRadioActions();
+  const {
+    prepareFadeOut,
+    preloadTrackById,
+    releaseFadeOutResources,
+    fadeOutForDuration,
+    restoreVolume,
+    playTrackSequence,
+  } = useRadioActions();
+  const { currentTrack } = useRadioPlayback();
+  const diffMsRef = useRef<number>(0);
   const [previewOffsetMs, setPreviewOffsetMs] = useState<number | null>(null);
   const [nowMs, setNowMs] = useState<number | null>(null);
   const [fireworksPaused, setFireworksPaused] = useState(false);
@@ -237,11 +246,13 @@ export const NewYearCountdownTool: React.FC = () => {
 
   const clockReady = nowMs !== null;
   const diffMs = clockReady ? TARGET_2027_MS - nowMs : 0;
+  diffMsRef.current = diffMs;
   const isNewYear = clockReady && diffMs <= 0;
   const isPreviewMode = previewOffsetMs !== null;
 
   // 倒计时阶段：仅保留 时 : 分 : 秒
   const remainingTotalSec = !clockReady || isNewYear ? 0 : Math.ceil(diffMs / 1000);
+  const isPreloadWindow = clockReady && !isNewYear && remainingTotalSec <= 30 && remainingTotalSec > 0;
   const isFinalTenSeconds = clockReady && !isNewYear && remainingTotalSec <= 10 && remainingTotalSec > 0;
   const remHours = Math.floor(remainingTotalSec / 3600);
   const remMinutes = Math.floor((remainingTotalSec % 3600) / 60);
@@ -272,9 +283,36 @@ export const NewYearCountdownTool: React.FC = () => {
       if (finalTenTriggeredRef.current && !celebrationTriggeredRef.current) {
         restoreVolume();
       }
+      releaseFadeOutResources();
     },
-    [restoreVolume],
+    [releaseFadeOutResources, restoreVolume],
   );
+
+  // 在倒计时页内通过用户手势预热并按需预解码当前曲目，供 iOS/iPadOS 在 10-5 秒无缝平滑淡出
+  useEffect(() => {
+    if (isNewYear) return;
+    prepareFadeOut(false);
+  }, [currentTrack?.id, isNewYear, prepareFadeOut]);
+
+  useEffect(() => {
+    if (isNewYear) return;
+    const handleUnlockGesture = () => {
+      prepareFadeOut(true);
+    };
+    window.addEventListener('pointerdown', handleUnlockGesture, { capture: true, passive: true });
+    window.addEventListener('touchstart', handleUnlockGesture, { capture: true, passive: true });
+    window.addEventListener('keydown', handleUnlockGesture, { capture: true, passive: true });
+    return () => {
+      window.removeEventListener('pointerdown', handleUnlockGesture, true);
+      window.removeEventListener('touchstart', handleUnlockGesture, true);
+      window.removeEventListener('keydown', handleUnlockGesture, true);
+    };
+  }, [isNewYear, prepareFadeOut]);
+
+  useEffect(() => {
+    if (!isPreloadWindow) return;
+    preloadTrackById(COUNTDOWN_START_TRACK_ID);
+  }, [isPreloadWindow, preloadTrackById]);
 
   useEffect(() => {
     if (!isFinalTenSeconds) {
@@ -283,14 +321,16 @@ export const NewYearCountdownTool: React.FC = () => {
     }
     if (finalTenTriggeredRef.current) return;
     finalTenTriggeredRef.current = true;
-    fadeOutForDuration(5000);
+    const fadeDurationMs = Math.max(0, Math.min(5000, Math.round(diffMsRef.current - 5000)));
+    fadeOutForDuration(fadeDurationMs);
   }, [fadeOutForDuration, isFinalTenSeconds]);
 
   useEffect(() => {
     if (!isNewYear || celebrationTriggeredRef.current) return;
     celebrationTriggeredRef.current = true;
     playTrackSequence(COUNTDOWN_START_TRACK_ID, COUNTDOWN_NEXT_TRACK_ID);
-  }, [isNewYear, playTrackSequence]);
+    releaseFadeOutResources();
+  }, [isNewYear, playTrackSequence, releaseFadeOutResources]);
 
   // 正计时阶段：2027年已过去 时 : 分 : 秒
   const elapsedTotalSec = isNewYear ? Math.floor(-diffMs / 1000) : 0;
@@ -320,6 +360,8 @@ export const NewYearCountdownTool: React.FC = () => {
     const anchor = internetClockRef.current;
     if (!anchor) return;
     fireworksRef.current?.unlockAudio(false);
+    prepareFadeOut(true);
+    preloadTrackById(COUNTDOWN_START_TRACK_ID);
     if (chromeRevealTimerRef.current !== null) {
       window.clearTimeout(chromeRevealTimerRef.current);
       chromeRevealTimerRef.current = null;
@@ -333,7 +375,7 @@ export const NewYearCountdownTool: React.FC = () => {
     setFireworksPaused(false);
     setPreviewOffsetMs(offset);
     setNowMs(TARGET_2027_MS - PREVIEW_LEAD_MS);
-  }, []);
+  }, [preloadTrackById, prepareFadeOut]);
 
   const restoreRealTime = useCallback(() => {
     if (chromeRevealTimerRef.current !== null) {
