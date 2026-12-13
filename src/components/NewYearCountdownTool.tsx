@@ -252,7 +252,7 @@ export const NewYearCountdownTool: React.FC = () => {
 
   // 倒计时阶段：仅保留 时 : 分 : 秒
   const remainingTotalSec = !clockReady || isNewYear ? 0 : Math.ceil(diffMs / 1000);
-  const isPreloadWindow = clockReady && !isNewYear && remainingTotalSec <= 30 && remainingTotalSec > 0;
+  const isPreloadWindow = clockReady && !isNewYear && remainingTotalSec <= 9 && remainingTotalSec > 0;
   const isFinalTenSeconds = clockReady && !isNewYear && remainingTotalSec <= 10 && remainingTotalSec > 0;
   const remHours = Math.floor(remainingTotalSec / 3600);
   const remMinutes = Math.floor((remainingTotalSec % 3600) / 60);
@@ -301,10 +301,14 @@ export const NewYearCountdownTool: React.FC = () => {
     };
     window.addEventListener('pointerdown', handleUnlockGesture, { capture: true, passive: true });
     window.addEventListener('touchstart', handleUnlockGesture, { capture: true, passive: true });
+    window.addEventListener('touchend', handleUnlockGesture, { capture: true, passive: true });
+    window.addEventListener('click', handleUnlockGesture, { capture: true, passive: true });
     window.addEventListener('keydown', handleUnlockGesture, { capture: true, passive: true });
     return () => {
       window.removeEventListener('pointerdown', handleUnlockGesture, true);
       window.removeEventListener('touchstart', handleUnlockGesture, true);
+      window.removeEventListener('touchend', handleUnlockGesture, true);
+      window.removeEventListener('click', handleUnlockGesture, true);
       window.removeEventListener('keydown', handleUnlockGesture, true);
     };
   }, [isNewYear, prepareFadeOut]);
@@ -361,7 +365,6 @@ export const NewYearCountdownTool: React.FC = () => {
     if (!anchor) return;
     fireworksRef.current?.unlockAudio(false);
     prepareFadeOut(true);
-    preloadTrackById(COUNTDOWN_START_TRACK_ID);
     if (chromeRevealTimerRef.current !== null) {
       window.clearTimeout(chromeRevealTimerRef.current);
       chromeRevealTimerRef.current = null;
@@ -375,7 +378,7 @@ export const NewYearCountdownTool: React.FC = () => {
     setFireworksPaused(false);
     setPreviewOffsetMs(offset);
     setNowMs(TARGET_2027_MS - PREVIEW_LEAD_MS);
-  }, [preloadTrackById, prepareFadeOut]);
+  }, [prepareFadeOut]);
 
   const restoreRealTime = useCallback(() => {
     if (chromeRevealTimerRef.current !== null) {

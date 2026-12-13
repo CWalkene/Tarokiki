@@ -36,6 +36,15 @@ function getAudioContextCtor(): typeof AudioContext | null {
   return window.AudioContext || (window as WindowWithWebkitAudio).webkitAudioContext || null;
 }
 
+// iOS/iPadOS Safari 虽可能允许 JS 读写 audio.volume，但系统硬件管线始终忽略该属性，必须显式识别
+function isIOSLikeDevice(): boolean {
+  if (typeof navigator === 'undefined') return false;
+  return (
+    /iPad|iPhone|iPod/.test(navigator.userAgent) ||
+    (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
+  );
+}
+
 function ensurePlaybackAudioSession(): void {
   if (typeof navigator === 'undefined') return;
   const audioSession = (navigator as NavigatorWithAudioSession).audioSession;
@@ -373,7 +382,24 @@ export const RadioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
       ensurePlaybackAudioSession();
       if (ctx.state !== 'running') {
-        void ctx.resume().catch(() => {});
+        void ctx
+          .resume()
+          .then(() => {
+            if (
+              fadeAudioCtxRef.current !== ctx ||
+              ctx.state !== 'running' ||
+              !countdownFadeActiveRef.current ||
+              activeBufferFadeRef.current ||
+              countdownMutedRef.current
+            ) {
+              return;
+            }
+            const remainingMs = (countdownFadeEndAtRef.current ?? 0) - performance.now();
+            if (remainingMs >= 200 && startWebAudioBufferFade(trackId, remainingMs)) {
+              clearCountdownFallbackTimer();
+            }
+          })
+          .catch(() => {});
         return false;
       }
 
@@ -401,13 +427,12 @@ export const RadioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         gain.gain.setValueAtTime(0, now);
         gain.gain.linearRampToValueAtTime(1, now + attackSec);
 
-        // 分段线性斜坡近似 easeInOutQuad，规避 Safari 中 exponentialRamp(0) 抛错与 setValueCurveAtTime 取消缺陷
-        const segments = 10;
+        // 分段线性斜坡近似二次感知衰减，进入 10 秒立刻可听出渐弱且规避 Safari 的 exponentialRamp(0) 抛错
+        const segments = 12;
         const rampSpan = Math.max(0.02, fadeSec - attackSec);
         for (let i = 1; i <= segments; i += 1) {
           const p = i / segments;
-          const eased = p < 0.5 ? 2 * p * p : 1 - Math.pow(-2 * p + 2, 2) / 2;
-          const targetGain = i === segments ? 0 : Math.max(0, 1 - eased);
+          const targetGain = i === segments ? 0 : Math.pow(1 - p, 2);
           gain.gain.linearRampToValueAtTime(targetGain, now + attackSec + rampSpan * p);
         }
 
@@ -432,7 +457,7 @@ export const RadioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         return false;
       }
     },
-    [stopBufferFade, syncAudioMuted],
+    [clearCountdownFallbackTimer, stopBufferFade, syncAudioMuted],
   );
 
   const clearAutoplayRecovery = useCallback(() => {
@@ -978,11 +1003,10 @@ export const RadioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     audio.setAttribute('playsinline', '');
     audio.setAttribute('webkit-playsinline', '');
     audio.volume = 0.5;
-    volumeWritableRef.current = Math.abs(audio.volume - 0.5) < 0.01;
+    const runtimeWritable = Math.abs(audio.volume - 0.5) < 0.01;
+    volumeWritableRef.current = !isIOSLikeDevice() && runtimeWritable;
     setIsVolumeControllable(volumeWritableRef.current);
-    if (volumeWritableRef.current) {
-      audio.volume = 0;
-    }
+    audio.volume = volumeWritableRef.current ? 0 : 1;
     audioRef.current = audio;
 
     const onTimeUpdate = () => {
