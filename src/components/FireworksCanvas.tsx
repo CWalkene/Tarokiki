@@ -28,6 +28,8 @@ type ShellKind =
   | 'goldenPalm'
   | 'senrinCluster'
   | 'peonyClassic'
+  | 'solidHeart'
+  | 'solidStar'
   | 'glyph'
   | 'hollowHeart'
   | 'phoebe';
@@ -528,6 +530,72 @@ function sampleHollowHeart(targetCount = 108): { x: number; y: number }[] {
   return points;
 }
 
+function sampleSolidHeart(): { x: number; y: number; edge: boolean }[] {
+  const rings: readonly [number, number][] = [
+    [1.0, 48],
+    [0.78, 38],
+    [0.56, 28],
+    [0.34, 18],
+    [0.14, 8],
+  ];
+  const points: { x: number; y: number; edge: boolean }[] = [];
+  for (const [ringScale, count] of rings) {
+    const contour = sampleHollowHeart(count);
+    for (const pt of contour) {
+      points.push({
+        x: pt.x * ringScale,
+        y: pt.y * ringScale,
+        edge: ringScale === 1.0,
+      });
+    }
+  }
+  points.push({ x: 0, y: 0.02, edge: false });
+  return points;
+}
+
+function sampleStarRing(outerR: number, innerR: number, pointsPerEdge: number): { x: number; y: number }[] {
+  const vertices: { x: number; y: number }[] = [];
+  for (let i = 0; i < 10; i++) {
+    const angle = -Math.PI / 2 + (i * Math.PI) / 5;
+    const radius = i % 2 === 0 ? outerR : innerR;
+    vertices.push({ x: Math.cos(angle) * radius, y: Math.sin(angle) * radius });
+  }
+  const result: { x: number; y: number }[] = [];
+  for (let i = 0; i < 10; i++) {
+    const a = vertices[i];
+    const b = vertices[(i + 1) % 10];
+    for (let s = 0; s < pointsPerEdge; s++) {
+      const t = s / pointsPerEdge;
+      result.push({
+        x: a.x + (b.x - a.x) * t,
+        y: a.y + (b.y - a.y) * t,
+      });
+    }
+  }
+  return result;
+}
+
+function sampleSolidStar(): { x: number; y: number; edge: boolean }[] {
+  const rings: readonly [number, number][] = [
+    [1.0, 5],
+    [0.76, 4],
+    [0.54, 3],
+    [0.32, 2],
+    [0.14, 1],
+  ];
+  const points: { x: number; y: number; edge: boolean }[] = [];
+  for (const [ringScale, perEdge] of rings) {
+    const outerR = 0.5 * ringScale;
+    const innerR = outerR * 0.42;
+    const contour = sampleStarRing(outerR, innerR, perEdge);
+    for (const pt of contour) {
+      points.push({ x: pt.x, y: pt.y, edge: ringScale === 1.0 });
+    }
+  }
+  points.push({ x: 0, y: 0, edge: false });
+  return points;
+}
+
 const CLOSING_PUNCT_RE = /^[，。！？、；：～,.!?;:]$/u;
 const CLAUSE_BREAK_PUNCT_RE = /^[，。！？、；：,!?;:]$/u;
 const TRAILING_AVOID_RE = /^[这那每各在和与为向从把被将给祝愿场个位份次段首]$/u;
@@ -977,12 +1045,14 @@ const SHELL_PAIRS: readonly [number, number][] = [
 
 const pickKind = (): ShellKind => {
   const r = Math.random();
-  if (r < 0.28) return 'kamuro';
-  if (r < 0.56) return 'chrysanthemumPistil';
-  if (r < 0.72) return 'silverStrobe';
-  if (r < 0.84) return 'goldenPalm';
-  if (r < 0.93) return 'senrinCluster';
-  return 'peonyClassic';
+  if (r < 0.21) return 'kamuro';
+  if (r < 0.42) return 'chrysanthemumPistil';
+  if (r < 0.55) return 'silverStrobe';
+  if (r < 0.65) return 'goldenPalm';
+  if (r < 0.73) return 'senrinCluster';
+  if (r < 0.80) return 'peonyClassic';
+  if (r < 0.90) return 'solidHeart';
+  return 'solidStar';
 };
 
 export const FireworksCanvas = React.forwardRef<FireworksCanvasHandle, FireworksCanvasProps>(
@@ -1136,6 +1206,8 @@ export const FireworksCanvas = React.forwardRef<FireworksCanvasHandle, Fireworks
         });
 
       const hollowHeartPoints = sampleHollowHeart(108);
+      const solidHeartPoints = sampleSolidHeart();
+      const solidStarPoints = sampleSolidStar();
 
       // 按 (rampIdx * 4 + stage) 合批绘制所有拖尾线段，每帧仅 ~25 次 stroke()，零残影且 60fps+ 丝滑
       const bucketCount = THERMAL_RAMPS.length * 4;
@@ -1387,11 +1459,15 @@ export const FireworksCanvas = React.forwardRef<FireworksCanvasHandle, Fireworks
         const startY = height + 8;
 
         const [defaultOuter, defaultInner] =
-          kind === 'kamuro' || kind === 'goldenPalm'
-            ? SHELL_PAIRS[0]
-            : kind === 'silverStrobe'
-              ? SHELL_PAIRS[1]
-              : pick(SHELL_PAIRS);
+          kind === 'solidHeart'
+            ? ([7, 7] as const)
+            : kind === 'solidStar'
+              ? ([0, 8] as const)
+              : kind === 'kamuro' || kind === 'goldenPalm'
+                ? SHELL_PAIRS[0]
+                : kind === 'silverStrobe'
+                  ? SHELL_PAIRS[1]
+                  : pick(SHELL_PAIRS);
 
         const outerRamp = options?.outerRamp ?? defaultOuter;
         const innerRamp = options?.innerRamp ?? defaultInner;
@@ -1451,6 +1527,88 @@ export const FireworksCanvas = React.forwardRef<FireworksCanvasHandle, Fireworks
         const { x, y, kind, outerRamp, innerRamp, scale } = r;
         const load = Math.max(0.45, 1 - sparks.length / (maxSparks * 1.12));
         const pan = width > 0 ? (x / width) * 2 - 1 : 0;
+
+        // 实心红色爱心 & 金色实心五角星造型礼花
+        if (kind === 'solidHeart' || kind === 'solidStar') {
+          const isSolidHeart = kind === 'solidHeart';
+          if (!r.silentBurst) {
+            soundEngineRef.current?.playBurst(pan, Math.max(1.05, scale));
+          }
+
+          const baseSpan = isSolidHeart
+            ? isMobilePortrait
+              ? 136
+              : 184
+            : isMobilePortrait
+              ? 144
+              : 196;
+          const spanPx = baseSpan * scale;
+          const mainRamp = isSolidHeart ? 7 : 0;
+
+          glows.push({
+            x,
+            y,
+            radius: spanPx * 0.72,
+            rampIdx: mainRamp,
+            alpha: isSolidHeart ? 0.52 : 0.48,
+            age: 0,
+            life: 0.36,
+            isCore: false,
+          });
+          glows.push({
+            x,
+            y,
+            radius: spanPx * 0.28,
+            rampIdx: isSolidHeart ? 7 : 8,
+            alpha: 0.62,
+            age: 0,
+            life: 0.18,
+            isCore: true,
+          });
+
+          const dragPerFrame = 0.892;
+          const decayPerSec = -60 * Math.log(dragPerFrame);
+          const tilt = isSolidHeart ? rand(-0.2, 0.2) : rand(-0.32, 0.32);
+          const cosT = Math.cos(tilt);
+          const sinT = Math.sin(tilt);
+          const baseRadius = isMobilePortrait ? 2.1 : 2.55;
+          const jitter = Math.max(0.6, spanPx * 0.006);
+          const shapePoints = isSolidHeart ? solidHeartPoints : solidStarPoints;
+
+          for (const pt of shapePoints) {
+            const rx = pt.x * cosT - pt.y * sinT;
+            const ry = pt.x * sinT + pt.y * cosT;
+            const targetDx = rx * spanPx + rand(-jitter, jitter);
+            const targetDy = ry * spanPx + rand(-jitter, jitter);
+            const radiusScale = pt.edge ? 1.06 : 0.92;
+            makeSpark(
+              {
+                x,
+                y,
+                vx: targetDx * decayPerSec,
+                vy: targetDy * decayPerSec,
+                depth: rand(-0.22, 0.26),
+                rampIdx: isSolidHeart ? 7 : pt.edge || Math.random() < 0.72 ? 0 : 8,
+                age: 0,
+                life: (isSolidHeart ? 2.2 : 2.3) + rand(-0.22, 0.28),
+                glowRadius: rand(baseRadius * radiusScale * 0.88, baseRadius * radiusScale * 1.14),
+                drag: dragPerFrame,
+                gravity: isMobilePortrait ? 9 : 12,
+                strobe: Math.random() < (isSolidHeart ? 0.32 : 0.44),
+                strobePhase: rand(0, Math.PI * 2),
+                shedEmbers: Math.random() < 0.12,
+                splitAt: 0,
+                subRamp: 0,
+                isPattern: true,
+                patternHaloScale: isMobilePortrait ? 2.55 : 2.45,
+                patternHaloAlpha: isSolidHeart ? 0.44 : 0.4,
+                trailInterval: 0.018,
+              },
+              true,
+            );
+          }
+          return;
+        }
 
         // 菲比 Q 版彩色轮廓彩蛋礼花
         if (kind === 'phoebe') {
@@ -2730,6 +2888,8 @@ export const FireworksCanvas = React.forwardRef<FireworksCanvasHandle, Fireworks
                   'chrysanthemumPistil',
                   'silverStrobe',
                   'goldenPalm',
+                  'solidHeart',
+                  'solidStar',
                 ] as const);
                 const [outerRamp, innerRamp] = pick(SHELL_PAIRS);
                 const sc = isMobilePortrait ? rand(1.06, 1.28) : rand(1.18, 1.42);
@@ -2860,7 +3020,7 @@ export const FireworksCanvas = React.forwardRef<FireworksCanvasHandle, Fireworks
           if (r.tLen >= 2) {
             ctx.globalAlpha = isPatternRocket ? 0.55 : 0.78;
             ctx.strokeStyle =
-              r.kind === 'hollowHeart'
+              r.kind === 'hollowHeart' || r.kind === 'solidHeart'
                 ? 'rgba(255, 108, 124, 0.85)'
                 : r.kind === 'phoebe'
                   ? 'rgba(214, 174, 255, 0.9)'
@@ -2878,7 +3038,7 @@ export const FireworksCanvas = React.forwardRef<FireworksCanvasHandle, Fireworks
           ctx.globalAlpha = 0.92;
           const rocketHeadHalf = isMobilePortrait ? 4.0 : 4.8;
           ctx.drawImage(
-            ramps[r.kind === 'hollowHeart' ? 7 : r.kind === 'phoebe' ? 10 : 0].sprites[0],
+            ramps[r.kind === 'hollowHeart' || r.kind === 'solidHeart' ? 7 : r.kind === 'phoebe' ? 10 : 0].sprites[0],
             r.x - rocketHeadHalf,
             r.y - rocketHeadHalf,
             rocketHeadHalf * 2,
