@@ -271,7 +271,8 @@ h6 {
   align-items: center;
   justify-content: center;
   min-height: 32px;
-  padding: 6px 15px;
+  padding: 5px 14px;
+  border: 1px solid transparent;
   border-radius: 9999px;
   transition: color 0.26s ease, transform 0.2s cubic-bezier(0.22, 1, 0.36, 1);
 }
@@ -280,7 +281,7 @@ h6 {
   transform: scale(0.96);
 }
 
-/* 演出入口专属暗夜星海胶囊（在浅色页面中自带深蓝夜空质感，吸引点击） */
+/* 首页 Hero 演出主 CTA：独立暗夜星海实心胶囊 */
 @keyframes live-pill-shimmer {
   0%, 72% {
     transform: translateX(-140%) skewX(-20deg);
@@ -295,7 +296,7 @@ h6 {
   }
 }
 
-.nav-link-live-special {
+.hero-live-cta {
   position: relative;
   z-index: 2;
   overflow: hidden;
@@ -313,7 +314,7 @@ h6 {
     background 0.3s ease;
 }
 
-.nav-link-live-special::after {
+.hero-live-cta::after {
   content: "";
   position: absolute;
   inset: -2px auto -2px 0;
@@ -330,7 +331,7 @@ h6 {
 }
 
 @media (hover: hover) and (pointer: fine) {
-  .nav-link-live-special:hover {
+  .hero-live-cta:hover {
     transform: translateY(-1px) scale(1.045);
     border-color: rgba(168, 220, 255, 0.78);
     box-shadow:
@@ -340,8 +341,113 @@ h6 {
   }
 }
 
+.hero-live-cta:active {
+  transform: scale(0.96);
+}
+
+/* 顶栏未选中演出入口：静态完全透明，靠星海蓝字与闪烁星芒轻提示；悬停时丝滑入夜剧透传送门 */
+@keyframes live-pill-hover-shimmer {
+  0% {
+    transform: translateX(-140%) skewX(-20deg);
+    opacity: 0;
+  }
+  20% {
+    opacity: 0.72;
+  }
+  100% {
+    transform: translateX(250%) skewX(-20deg);
+    opacity: 0;
+  }
+}
+
+.nav-link-live-special {
+  position: relative;
+  z-index: 2;
+  overflow: hidden;
+  color: #1f55a4;
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+  transition:
+    color 0.32s ease,
+    transform 0.28s cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 0.34s ease;
+}
+
+.nav-link-live-special::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: linear-gradient(135deg, #071024 0%, #102a5e 52%, #0a183b 100%);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.34s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.nav-link-live-special::after {
+  content: "";
+  position: absolute;
+  inset: -2px auto -2px 0;
+  z-index: 1;
+  width: 44%;
+  opacity: 0;
+  background: linear-gradient(
+    90deg,
+    transparent,
+    rgba(166, 220, 255, 0.36),
+    rgba(255, 255, 255, 0.28),
+    transparent
+  );
+  pointer-events: none;
+}
+
+.nav-live-star {
+  color: #8fd0ff;
+  filter: drop-shadow(0 0 6px rgba(126, 196, 255, 0.85));
+  transition: color 0.32s ease, filter 0.32s ease, transform 0.32s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.nav-link-live-special .nav-live-star {
+  color: #2f7fe6;
+  filter: drop-shadow(0 0 5px rgba(56, 142, 245, 0.42));
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .nav-link-live-special:hover,
+  .nav-link-live-special:focus-visible {
+    color: #f3f9ff;
+    transform: translateY(-1px) scale(1.035);
+    box-shadow:
+      0 10px 24px -6px rgba(14, 42, 108, 0.72),
+      0 0 22px -4px rgba(84, 170, 255, 0.58);
+  }
+
+  .nav-link-live-special:hover::before,
+  .nav-link-live-special:focus-visible::before {
+    opacity: 1;
+  }
+
+  .nav-link-live-special:hover::after,
+  .nav-link-live-special:focus-visible::after {
+    animation: live-pill-hover-shimmer 1.15s cubic-bezier(0.22, 1, 0.36, 1) 0.08s 1 both;
+  }
+
+  .nav-link-live-special:hover .nav-live-star,
+  .nav-link-live-special:focus-visible .nav-live-star {
+    color: #96d6ff;
+    filter: drop-shadow(0 0 7px rgba(132, 204, 255, 0.95));
+  }
+}
+
 .nav-link-live-special:active {
   transform: scale(0.96);
+}
+
+.nav-link--active {
+  color: #ffffff;
+  font-weight: 600;
+  text-shadow: 0 1px 2px rgba(61, 42, 77, 0.16);
 }
 
 /* 移动端常驻吸顶直达胶囊的紧凑按钮 */
@@ -441,17 +547,12 @@ html.concert-portal-transition::view-transition-new(root) {
   left: 0;
   z-index: 0;
   border-radius: 9999px;
-  background: linear-gradient(
-    135deg,
-    rgba(252, 238, 242, 0.96) 0%,
-    rgba(244, 204, 215, 0.56) 58%,
-    rgba(220, 201, 229, 0.48) 100%
-  );
-  border: 1px solid rgba(255, 255, 255, 0.92);
+  background: linear-gradient(135deg, #dc83a6 0%, #c97fa8 54%, #a280bc 100%);
+  border: 1px solid rgba(255, 255, 255, 0.42);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.9),
-    0 6px 16px -8px rgba(201, 117, 149, 0.42),
-    0 2px 6px -3px rgba(184, 154, 196, 0.24);
+    inset 0 1px 0 rgba(255, 255, 255, 0.36),
+    0 8px 18px -7px rgba(186, 104, 144, 0.56),
+    0 2px 6px -2px rgba(154, 118, 184, 0.32);
   pointer-events: none;
 }
 
@@ -1001,15 +1102,20 @@ input[type="range"].dream-range--compact::-moz-range-thumb {
 .theme-concert .nav-active-pill {
   background: linear-gradient(
     135deg,
-    rgba(96, 174, 255, 0.34) 0%,
-    rgba(56, 128, 240, 0.24) 55%,
-    rgba(130, 154, 255, 0.24) 100%
+    rgba(72, 156, 255, 0.56) 0%,
+    rgba(46, 116, 236, 0.44) 55%,
+    rgba(116, 142, 255, 0.44) 100%
   );
-  border: 1px solid rgba(164, 216, 255, 0.42);
+  border: 1px solid rgba(176, 222, 255, 0.54);
   box-shadow:
-    inset 0 1px 0 rgba(226, 244, 255, 0.28),
-    0 6px 20px -6px rgba(56, 148, 255, 0.55),
-    0 0 16px -4px rgba(120, 198, 255, 0.32);
+    inset 0 1px 0 rgba(232, 246, 255, 0.34),
+    0 8px 22px -6px rgba(48, 142, 255, 0.62),
+    0 0 18px -4px rgba(120, 198, 255, 0.38);
+}
+
+.theme-concert .nav-link--active {
+  color: #f6fbff;
+  text-shadow: 0 1px 6px rgba(8, 26, 68, 0.48);
 }
 
 .theme-concert .nav-hover-pill {
@@ -1083,15 +1189,32 @@ input[type="range"].dream-range--compact::-moz-range-thumb {
 .theme-tools .nav-active-pill {
   background: linear-gradient(
     135deg,
-    rgba(239, 177, 201, 0.28) 0%,
-    rgba(197, 165, 223, 0.22) 56%,
-    rgba(245, 211, 155, 0.18) 100%
+    rgba(232, 152, 186, 0.46) 0%,
+    rgba(182, 140, 214, 0.38) 56%,
+    rgba(236, 194, 134, 0.3) 100%
   );
-  border: 1px solid rgba(246, 208, 226, 0.34);
+  border: 1px solid rgba(250, 216, 232, 0.44);
   box-shadow:
-    inset 0 1px 0 rgba(255, 246, 252, 0.22),
-    0 6px 20px -6px rgba(239, 177, 201, 0.36),
-    0 0 16px -4px rgba(197, 165, 223, 0.28);
+    inset 0 1px 0 rgba(255, 246, 252, 0.28),
+    0 8px 22px -6px rgba(232, 152, 186, 0.46),
+    0 0 18px -4px rgba(197, 165, 223, 0.34);
+}
+
+.theme-tools .nav-link--active {
+  color: #fff8fc;
+  text-shadow: 0 1px 4px rgba(16, 8, 28, 0.46);
+}
+
+.theme-tools .nav-link-live-special {
+  color: #b9deff;
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+}
+
+.theme-tools .nav-link-live-special .nav-live-star {
+  color: #8fd0ff;
+  filter: drop-shadow(0 0 6px rgba(126, 196, 255, 0.85));
 }
 
 .theme-tools .nav-hover-pill {
@@ -1592,6 +1715,7 @@ html.ny-countdown-chrome-hidden [data-phoebe-pet="true"] {
   .eq-blocked-2,
   .eq-blocked-3,
   .eq-blocked-4,
+  .hero-live-cta::after,
   .nav-link-live-special::after,
   .ny-roll-out-down,
   .ny-roll-in-down,
@@ -1603,6 +1727,9 @@ html.ny-countdown-chrome-hidden [data-phoebe-pet="true"] {
   .nav-active-pill,
   .nav-hover-pill,
   .nav-link,
+  .nav-link-live-special,
+  .nav-link-live-special::before,
+  .nav-live-star,
   .mobile-pill-link,
   .radio-dock-expand,
   .radio-dock-content,

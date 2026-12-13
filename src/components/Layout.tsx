@@ -229,7 +229,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
       preloadConcertBackdrop();
       void preloadRoute('/live');
       if (!isLivePage) {
-        // 演出入口在浅色页面拥有独立暗夜胶囊外观，不叠加浅粉悬停底色
+        // 演出入口在非演出页拥有独立星海悬停入夜动效，不叠加常规悬停底色
         setHoverPill((prev) => (prev.visible ? { ...prev, visible: false, glide: false } : prev));
         return;
       }
@@ -559,7 +559,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
         </div>
       </div>
 
-      {/* 移动端常驻吸顶直达胶囊：5 页零折叠直达，C 位突出暗夜星海「✦ 演出」入口 */}
+      {/* 移动端常驻吸顶直达胶囊：5 页零折叠直达，C 位以星海蓝字与星芒轻突出「✦ 演出」入口 */}
       <div
         data-countdown-hideable="true"
         className="sticky top-[env(safe-area-inset-top,0px)] z-40 pt-1.5 pr-[max(0.75rem,env(safe-area-inset-right,0px))] pb-1 pl-[max(0.75rem,env(safe-area-inset-left,0px))] md:hidden"
@@ -597,8 +597,8 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
                     if (isLiveItem && !isActive) {
                       return 'mobile-pill-link nav-link-live-special font-body text-[12px] font-medium';
                     }
-                    return `mobile-pill-link font-body text-[12px] font-medium ${
-                      isActive ? 'text-[var(--color-ink)]' : 'text-[var(--color-ink-soft)]'
+                    return `mobile-pill-link font-body text-[12px] ${
+                      isActive ? 'nav-link--active' : 'font-medium text-[var(--color-ink-soft)]'
                     }`;
                   }}
                 >
@@ -606,7 +606,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
                     {isLiveItem && (
                       <StarSparkle
                         size={10}
-                        className="twinkle shrink-0 text-[#8fd0ff] drop-shadow-[0_0_6px_rgba(126,196,255,0.85)]"
+                        className="twinkle nav-live-star shrink-0"
                       />
                     )}
                     <span>{item.label}</span>
@@ -688,10 +688,10 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
                       if (isLiveItem && !isActive) {
                         return 'nav-link nav-link-live-special font-body text-[13px] font-medium';
                       }
-                      return `nav-link font-body text-[13px] font-medium ${
+                      return `nav-link font-body text-[13px] ${
                         isActive
-                          ? 'text-[var(--color-ink)]'
-                          : 'text-[var(--color-ink-soft)] hover:text-[var(--color-ink)]'
+                          ? 'nav-link--active'
+                          : 'font-medium text-[var(--color-ink-soft)] hover:text-[var(--color-ink)]'
                       }`;
                     }}
                   >
@@ -699,7 +699,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
                       {isLiveItem && (
                         <StarSparkle
                           size={11}
-                          className="twinkle text-[#8fd0ff] drop-shadow-[0_0_6px_rgba(126,196,255,0.85)]"
+                          className="twinkle nav-live-star"
                         />
                       )}
                       <span>{item.label}</span>

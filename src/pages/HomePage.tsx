@@ -103,7 +103,7 @@ export const HomePage: React.FC<HomePageProps> = ({ gatePhase = 'entered' }) => 
             <Link
               to="/live"
               data-portal-to="/live"
-              className="nav-link-live-special group inline-flex items-center gap-2 rounded-full px-7 py-3.5 text-sm font-semibold"
+              className="hero-live-cta group inline-flex items-center gap-2 rounded-full px-7 py-3.5 text-sm font-semibold"
             >
               <span className="relative z-10 inline-flex items-center gap-2">
                 <StarSparkle

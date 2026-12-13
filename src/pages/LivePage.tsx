@@ -290,15 +290,10 @@ export const LivePage: React.FC = () => {
 
       {/* 往期巡演时间线（从早到近按巡演顺序排列） */}
       <section id="concert-stops" className="scroll-mt-24 pt-6 md:pt-10">
-        <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
-          <p className="inline-flex items-center gap-2 text-xs font-medium tracking-[0.22em] text-[#84c5ff] uppercase">
-            <StarSparkle size={12} className="text-[#84c5ff]" />
-            <span>Tour Chronicle · 巡演足迹</span>
-          </p>
-          <p className="text-balance text-xs leading-relaxed text-[#94b5da] md:whitespace-nowrap md:text-right md:text-sm">
-            从上海启程，跨越亚洲与太平洋，沿着时间线重温每一座城市的星海与声线。
-          </p>
-        </div>
+        <p className="inline-flex items-center gap-2 text-xs font-medium tracking-[0.22em] text-[#84c5ff] uppercase">
+          <StarSparkle size={12} className="text-[#84c5ff]" />
+          <span>Tour Chronicle · 巡演足迹</span>
+        </p>
 
         <div className="relative mt-10 space-y-7 before:absolute before:top-6 before:bottom-6 before:left-4 before:hidden before:w-px before:bg-gradient-to-b before:from-[#7ec4ff] before:via-[#4d8de8]/45 before:to-transparent md:pl-12 md:before:block">
           {PAST_CONCERTS.map((concert, concertIdx) => (
