@@ -21,6 +21,7 @@ const INTERACTION_RADIUS = 150;
 const INTERACTION_RADIUS_SQ = INTERACTION_RADIUS * INTERACTION_RADIUS;
 const LINK_DISTANCE_SQ = 78 * 78;
 const FRAME_INTERVAL_MS = 1000 / 90;
+const FIREWORKS_BG_FRAME_INTERVAL_MS = 1000 / 24;
 const BUCKET_COLORS = [
   'rgba(194, 208, 236, 0.36)',
   'rgba(215, 226, 248, 0.54)',
@@ -261,7 +262,9 @@ export const NewYearStarfield: React.FC = () => {
         rafId = 0;
         return;
       }
-      if (now - lastFrameAt >= FRAME_INTERVAL_MS) {
+      const skyDisabled = document.documentElement.classList.contains('ny-sky-interaction-disabled');
+      const interval = skyDisabled ? FIREWORKS_BG_FRAME_INTERVAL_MS : FRAME_INTERVAL_MS;
+      if (now - lastFrameAt >= interval) {
         render(now);
         lastFrameAt = now;
       }

@@ -180,6 +180,7 @@ const THERMAL_RAMPS: readonly ThermalRamp[] = [
 
 interface BakedRamp {
   sprites: HTMLCanvasElement[];
+  patternSprites: HTMLCanvasElement[];
   headStrokes: string[];
   tailStrokes: string[];
   ambientGlow: HTMLCanvasElement;
@@ -208,6 +209,44 @@ function makeSparkSprite(rgb: Rgb, intensity: number): HTMLCanvasElement {
   grad.addColorStop(1, `rgba(${r}, ${gr}, ${b}, 0)`);
 
   g.fillStyle = grad;
+  g.fillRect(0, 0, size, size);
+  return c;
+}
+
+// 预烘焙“外光晕 + 亮核心”单张纹理，将图案烟花每颗粒子的双次 drawImage 合并为单次绘制
+function makePatternSparkSprite(
+  coreRgb: Rgb,
+  haloRgb: Rgb,
+  intensity: number,
+): HTMLCanvasElement {
+  const size = 48;
+  const c = document.createElement('canvas');
+  c.width = size;
+  c.height = size;
+  const g = c.getContext('2d');
+  if (!g) return c;
+
+  const half = size / 2;
+  const [hr, hg, hb] = haloRgb;
+  const halo = g.createRadialGradient(half, half, 0, half, half, half);
+  halo.addColorStop(0, `rgba(${Math.min(255, hr + 40)}, ${Math.min(255, hg + 40)}, ${Math.min(255, hb + 40)}, ${0.38 * intensity})`);
+  halo.addColorStop(0.38, `rgba(${hr}, ${hg}, ${hb}, ${0.22 * intensity})`);
+  halo.addColorStop(0.72, `rgba(${hr}, ${hg}, ${hb}, ${0.06 * intensity})`);
+  halo.addColorStop(1, `rgba(${hr}, ${hg}, ${hb}, 0)`);
+  g.fillStyle = halo;
+  g.fillRect(0, 0, size, size);
+
+  const [r, gr, b] = coreRgb;
+  const coreRadius = half * 0.44;
+  const core = g.createRadialGradient(half, half, 0, half, half, coreRadius);
+  core.addColorStop(0, `rgba(255, 255, 252, ${intensity})`);
+  core.addColorStop(
+    0.22,
+    `rgba(${Math.min(255, r + 55)}, ${Math.min(255, gr + 55)}, ${Math.min(255, b + 55)}, ${0.92 * intensity})`,
+  );
+  core.addColorStop(0.55, `rgba(${r}, ${gr}, ${b}, ${0.46 * intensity})`);
+  core.addColorStop(1, `rgba(${r}, ${gr}, ${b}, 0)`);
+  g.fillStyle = core;
   g.fillRect(0, 0, size, size);
   return c;
 }
@@ -266,6 +305,12 @@ function bakeRamps(): BakedRamp[] {
       makeSparkSprite(ramp.stages[1], 0.96),
       makeSparkSprite(ramp.stages[2], 0.86),
       makeSparkSprite(ramp.stages[3], 0.64),
+    ],
+    patternSprites: [
+      makePatternSparkSprite(ramp.stages[0], ramp.stages[0], 1.0),
+      makePatternSparkSprite(ramp.stages[1], ramp.stages[1], 0.96),
+      makePatternSparkSprite(ramp.stages[2], ramp.stages[1], 0.86),
+      makePatternSparkSprite(ramp.stages[3], ramp.stages[1], 0.64),
     ],
     headStrokes: ramp.stages.map(([r, g, b], idx) => {
       const a = idx === 0 ? 0.92 : idx === 1 ? 0.82 : idx === 2 ? 0.64 : 0.36;
@@ -532,11 +577,10 @@ function sampleHollowHeart(targetCount = 108): { x: number; y: number }[] {
 
 function sampleSolidHeart(): { x: number; y: number; edge: boolean }[] {
   const rings: readonly [number, number][] = [
-    [1.0, 48],
-    [0.78, 38],
-    [0.56, 28],
-    [0.34, 18],
-    [0.14, 8],
+    [1.0, 34],
+    [0.72, 24],
+    [0.46, 16],
+    [0.22, 8],
   ];
   const points: { x: number; y: number; edge: boolean }[] = [];
   for (const [ringScale, count] of rings) {
@@ -577,11 +621,9 @@ function sampleStarRing(outerR: number, innerR: number, pointsPerEdge: number): 
 
 function sampleSolidStar(): { x: number; y: number; edge: boolean }[] {
   const rings: readonly [number, number][] = [
-    [1.0, 5],
-    [0.76, 4],
-    [0.54, 3],
-    [0.32, 2],
-    [0.14, 1],
+    [1.0, 4],
+    [0.68, 3],
+    [0.38, 1],
   ];
   const points: { x: number; y: number; edge: boolean }[] = [];
   for (const [ringScale, perEdge] of rings) {
@@ -985,6 +1027,7 @@ interface Spark {
   subRamp: number;
   subScale?: number;
   isPattern?: boolean;
+  isProtected?: boolean;
   patternHaloScale?: number;
   patternHaloAlpha?: number;
   // 轻量环形轨迹缓冲（仅普通烟花与文字起爆初期使用）
@@ -1227,8 +1270,8 @@ export const FireworksCanvas = React.forwardRef<FireworksCanvasHandle, Fireworks
       let height = initialVp.vh;
       let isPortrait = height > width * 1.1;
       let isMobilePortrait = width < 640 && height > width * 1.15;
-      let dpr = Math.min(window.devicePixelRatio || 1, isMobilePortrait ? 2 : 1.5);
-      let maxSparks = width < 768 ? 1300 : 2300;
+      let dpr = Math.min(window.devicePixelRatio || 1, isMobilePortrait ? 1.5 : 1.35);
+      let maxSparks = width < 768 ? 1050 : 1750;
       let messageSparkReserve = 0;
 
       const getFireworkScaleFactor = () => {
@@ -1244,8 +1287,8 @@ export const FireworksCanvas = React.forwardRef<FireworksCanvasHandle, Fireworks
         height = vp.vh;
         isPortrait = height > width * 1.1;
         isMobilePortrait = width < 640 && height > width * 1.15;
-        dpr = Math.min(window.devicePixelRatio || 1, isMobilePortrait ? 2 : 1.5);
-        maxSparks = width < 768 ? 1300 : 2300;
+        dpr = Math.min(window.devicePixelRatio || 1, isMobilePortrait ? 1.5 : 1.35);
+        maxSparks = width < 768 ? 1050 : 1750;
         canvas.width = Math.floor(width * dpr);
         canvas.height = Math.floor(height * dpr);
         canvas.style.width = `${width}px`;
@@ -1265,6 +1308,7 @@ export const FireworksCanvas = React.forwardRef<FireworksCanvasHandle, Fireworks
       const dragFactorCache = new Map<number, number>();
 
       let rafId: number | null = null;
+      let inTick = false;
       let lastTime = performance.now();
       let simTime = 0;
       let nextAutoLaunchIn = 0.2;
@@ -1328,6 +1372,8 @@ export const FireworksCanvas = React.forwardRef<FireworksCanvasHandle, Fireworks
         }
       };
 
+      let evictCursor = 0;
+
       const makeSpark = (
         params: Omit<Spark, 'tx' | 'ty' | 'tLen' | 'tHead' | 'tAcc' | 'tInterval'> & {
           trailInterval?: number;
@@ -1336,7 +1382,18 @@ export const FireworksCanvas = React.forwardRef<FireworksCanvasHandle, Fireworks
       ) => {
         if (sparks.length >= maxSparks + messageSparkReserve) {
           if (!priority) return;
-          const dropIdx = sparks.findIndex((item) => !item.isPattern);
+          // O(1) 常数步长探查淘汰最先命中的非文字保护粒子，避免满池时 O(N) 扫描导致单帧卡死
+          const len = sparks.length;
+          let dropIdx = -1;
+          const probes = Math.min(len, 16);
+          for (let p = 0; p < probes; p++) {
+            const idx = (evictCursor + p) % len;
+            if (!sparks[idx].isProtected) {
+              dropIdx = idx;
+              evictCursor = (idx + 1) % len;
+              break;
+            }
+          }
           if (dropIdx !== -1) {
             releaseSparkAt(dropIdx);
           } else {
@@ -1364,6 +1421,7 @@ export const FireworksCanvas = React.forwardRef<FireworksCanvasHandle, Fireworks
           reused.subRamp = params.subRamp;
           reused.subScale = params.subScale;
           reused.isPattern = params.isPattern;
+          reused.isProtected = params.isProtected;
           reused.patternHaloScale = params.patternHaloScale;
           reused.patternHaloAlpha = params.patternHaloAlpha;
           reused.tx[0] = params.x;
@@ -1571,7 +1629,7 @@ export const FireworksCanvas = React.forwardRef<FireworksCanvasHandle, Fireworks
           const tilt = isSolidHeart ? rand(-0.2, 0.2) : rand(-0.32, 0.32);
           const cosT = Math.cos(tilt);
           const sinT = Math.sin(tilt);
-          const baseRadius = isMobilePortrait ? 2.1 : 2.55;
+          const baseRadius = isMobilePortrait ? 2.35 : 2.85;
           const jitter = Math.max(0.6, spanPx * 0.006);
           const shapePoints = isSolidHeart ? solidHeartPoints : solidStarPoints;
 
@@ -1580,7 +1638,7 @@ export const FireworksCanvas = React.forwardRef<FireworksCanvasHandle, Fireworks
             const ry = pt.x * sinT + pt.y * cosT;
             const targetDx = rx * spanPx + rand(-jitter, jitter);
             const targetDy = ry * spanPx + rand(-jitter, jitter);
-            const radiusScale = pt.edge ? 1.06 : 0.92;
+            const radiusScale = pt.edge ? 1.08 : 0.96;
             makeSpark(
               {
                 x,
@@ -1591,18 +1649,17 @@ export const FireworksCanvas = React.forwardRef<FireworksCanvasHandle, Fireworks
                 rampIdx: isSolidHeart ? 7 : pt.edge || Math.random() < 0.72 ? 0 : 8,
                 age: 0,
                 life: (isSolidHeart ? 2.2 : 2.3) + rand(-0.22, 0.28),
-                glowRadius: rand(baseRadius * radiusScale * 0.88, baseRadius * radiusScale * 1.14),
+                glowRadius: rand(baseRadius * radiusScale * 0.9, baseRadius * radiusScale * 1.12),
                 drag: dragPerFrame,
                 gravity: isMobilePortrait ? 9 : 12,
-                strobe: Math.random() < (isSolidHeart ? 0.32 : 0.44),
+                strobe: Math.random() < (isSolidHeart ? 0.28 : 0.4),
                 strobePhase: rand(0, Math.PI * 2),
-                shedEmbers: Math.random() < 0.12,
+                shedEmbers: false,
                 splitAt: 0,
                 subRamp: 0,
                 isPattern: true,
-                patternHaloScale: isMobilePortrait ? 2.55 : 2.45,
-                patternHaloAlpha: isSolidHeart ? 0.44 : 0.4,
-                trailInterval: 0.018,
+                patternHaloScale: isMobilePortrait ? 2.4 : 2.3,
+                trailInterval: 0.022,
               },
               true,
             );
@@ -1646,7 +1703,7 @@ export const FireworksCanvas = React.forwardRef<FireworksCanvasHandle, Fireworks
           const tilt = rand(-0.06, 0.06);
           const cosT = Math.cos(tilt);
           const sinT = Math.sin(tilt);
-          const baseRadius = isMobilePortrait ? 1.95 : 2.35;
+          const baseRadius = isMobilePortrait ? 2.05 : 2.45;
           const jitter = Math.max(0.35, spanPx * 0.0018);
 
           for (const [px, py, ptRamp, sizeScale] of PHOEBE_FIREWORK_POINTS) {
@@ -1668,15 +1725,14 @@ export const FireworksCanvas = React.forwardRef<FireworksCanvasHandle, Fireworks
                 glowRadius: rand(ptRadius * 0.9, ptRadius * 1.1),
                 drag: dragPerFrame,
                 gravity: isMobilePortrait ? 5.5 : 7.5,
-                strobe: Math.random() < 0.24,
+                strobe: Math.random() < 0.22,
                 strobePhase: rand(0, Math.PI * 2),
-                shedEmbers: Math.random() < 0.07,
+                shedEmbers: false,
                 splitAt: 0,
                 subRamp: 0,
                 isPattern: true,
-                patternHaloScale: isMobilePortrait ? 2.45 : 2.35,
-                patternHaloAlpha: isMobilePortrait ? 0.38 : 0.34,
-                trailInterval: 0.018,
+                patternHaloScale: isMobilePortrait ? 2.35 : 2.28,
+                trailInterval: 0.022,
               },
               true,
             );
@@ -1764,6 +1820,7 @@ export const FireworksCanvas = React.forwardRef<FireworksCanvasHandle, Fireworks
                 splitAt: 0,
                 subRamp: 0,
                 isPattern: true,
+                isProtected: true,
                 patternHaloScale,
                 patternHaloAlpha,
                 trailInterval: 0.018,
@@ -2528,7 +2585,7 @@ export const FireworksCanvas = React.forwardRef<FireworksCanvasHandle, Fireworks
       };
 
       const wakeLoop = () => {
-        if (rafId !== null) return;
+        if (rafId !== null || inTick) return;
         lastTime = performance.now();
         rafId = window.requestAnimationFrame(tick);
       };
@@ -2628,7 +2685,7 @@ export const FireworksCanvas = React.forwardRef<FireworksCanvasHandle, Fireworks
         wakeLoop();
       };
 
-      const launchPhoebeShow = () => {
+      const spawnPhoebeRocket = () => {
         lastPhoebeAt = simTime;
         spawnRocket({
           kind: 'phoebe',
@@ -2641,6 +2698,10 @@ export const FireworksCanvas = React.forwardRef<FireworksCanvasHandle, Fireworks
           outerRamp: 10,
           innerRamp: 11,
         });
+      };
+
+      const launchPhoebeShow = () => {
+        spawnPhoebeRocket();
         wakeLoop();
       };
 
@@ -2703,6 +2764,7 @@ export const FireworksCanvas = React.forwardRef<FireworksCanvasHandle, Fireworks
 
       const tick = (now: number) => {
         rafId = null;
+        inTick = true;
 
         const rawDt = (now - lastTime) / 1000;
         lastTime = now;
@@ -2838,9 +2900,9 @@ export const FireworksCanvas = React.forwardRef<FireworksCanvasHandle, Fireworks
             }
           }
 
-          const autoLaunchRate = (messagesFinished ? 0.66 : 1) * (isMobilePortrait ? 1.18 : 1);
+          const autoLaunchRate = (messagesFinished ? 0.78 : 1) * (isMobilePortrait ? 1.2 : 1);
           if (simTime >= centerClearUntil && simTime - lastPhoebeAt >= 5) {
-            launchPhoebeShow();
+            spawnPhoebeRocket();
             nextAutoLaunchIn = Math.max(nextAutoLaunchIn, rand(1.1, 1.6) * autoLaunchRate);
           }
 
@@ -2876,7 +2938,7 @@ export const FireworksCanvas = React.forwardRef<FireworksCanvasHandle, Fireworks
             } else {
               const roll = Math.random();
               if (simTime - lastPhoebeAt >= 5 || roll < 0.4) {
-                launchPhoebeShow();
+                spawnPhoebeRocket();
                 nextAutoLaunchIn = rand(1.3, 1.9) * autoLaunchRate;
               } else if (roll < 0.62) {
                 const offset = isMobilePortrait ? rand(0.2, 0.3) : rand(0.16, 0.34);
@@ -2943,13 +3005,16 @@ export const FireworksCanvas = React.forwardRef<FireworksCanvasHandle, Fireworks
 
         const hasParticles = rockets.length > 0 || sparks.length > 0 || glows.length > 0;
         if (!hasParticles) {
-          if (isActiveNow) {
+          inTick = false;
+          if (isActiveNow && rafId === null) {
             rafId = window.requestAnimationFrame(tick);
           }
           return;
         }
 
-        rafId = window.requestAnimationFrame(tick);
+        if (rafId === null) {
+          rafId = window.requestAnimationFrame(tick);
+        }
 
         ctx.globalCompositeOperation = 'lighter';
         ctx.lineCap = 'round';
@@ -3065,6 +3130,7 @@ export const FireworksCanvas = React.forwardRef<FireworksCanvasHandle, Fireworks
         dragFactorCache.clear();
 
         // 3. 更新火花粒子 + 收集丝滑拖尾折线 + 绘制精细发光火星精灵
+        let lastGlobalAlpha = -1;
         for (let i = sparks.length - 1; i >= 0; i--) {
           const s = sparks[i];
           s.age += dt;
@@ -3142,15 +3208,17 @@ export const FireworksCanvas = React.forwardRef<FireworksCanvasHandle, Fireworks
           s.x += s.vx * dt;
           s.y += s.vy * dt;
 
-          // 固定时间间隔采样历史轨迹点（60Hz / 120Hz / 144Hz 拖尾长度完全一致）
-          s.tAcc += dt;
-          if (s.tAcc >= s.tInterval) {
-            s.tAcc -= s.tInterval;
-            if (s.tAcc > s.tInterval) s.tAcc = 0;
-            s.tHead = (s.tHead + 1) % TRAIL_CAP;
-            s.tx[s.tHead] = s.x;
-            s.ty[s.tHead] = s.y;
-            if (s.tLen < TRAIL_CAP) s.tLen++;
+          // 固定时间间隔采样历史轨迹点（图案烟花仅起爆初期需要拖尾，定格期跳过数组写入）
+          if (!s.isPattern || s.age < 0.42) {
+            s.tAcc += dt;
+            if (s.tAcc >= s.tInterval) {
+              s.tAcc -= s.tInterval;
+              if (s.tAcc > s.tInterval) s.tAcc = 0;
+              s.tHead = (s.tHead + 1) % TRAIL_CAP;
+              s.tx[s.tHead] = s.x;
+              s.ty[s.tHead] = s.y;
+              if (s.tLen < TRAIL_CAP) s.tLen++;
+            }
           }
 
           if (
@@ -3244,23 +3312,26 @@ export const FireworksCanvas = React.forwardRef<FireworksCanvasHandle, Fireworks
             }
           }
 
-          // 绘制针尖炽热火星精灵
+          // 绘制针尖炽热火星精灵（图案粒子直接使用预烘焙光晕核心单纹理，绘制次数减半）
           const ramp = ramps[s.rampIdx];
           const rDraw =
             s.glowRadius * (stage === 0 ? 1.18 : 1 - progress * (s.isPattern ? 0.14 : 0.3));
-          if (s.isPattern) {
-            const haloRadius = rDraw * (s.patternHaloScale ?? 2.6);
-            ctx.globalAlpha = clampedAlpha * (s.patternHaloAlpha ?? 0.34);
-            ctx.drawImage(
-              ramp.sprites[Math.min(stage, 1)],
-              s.x - haloRadius,
-              s.y - haloRadius,
-              haloRadius * 2,
-              haloRadius * 2,
-            );
+          if (Math.abs(clampedAlpha - lastGlobalAlpha) >= 0.025) {
+            ctx.globalAlpha = clampedAlpha;
+            lastGlobalAlpha = clampedAlpha;
           }
-          ctx.globalAlpha = clampedAlpha;
-          ctx.drawImage(ramp.sprites[stage], s.x - rDraw, s.y - rDraw, rDraw * 2, rDraw * 2);
+          if (s.isPattern) {
+            const drawRadius = rDraw * (s.patternHaloScale ?? 2.35);
+            ctx.drawImage(
+              ramp.patternSprites[stage],
+              s.x - drawRadius,
+              s.y - drawRadius,
+              drawRadius * 2,
+              drawRadius * 2,
+            );
+          } else {
+            ctx.drawImage(ramp.sprites[stage], s.x - rDraw, s.y - rDraw, rDraw * 2, rDraw * 2);
+          }
         }
 
         // 4. 批量一次性绘制所有拖尾光丝（每帧总计最多几十次 stroke，极致丝滑且 100% 无残影）
@@ -3295,6 +3366,7 @@ export const FireworksCanvas = React.forwardRef<FireworksCanvasHandle, Fireworks
             ctx.stroke();
           }
         }
+        inTick = false;
       };
 
       if (activeRef.current) {
