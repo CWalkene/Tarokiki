@@ -548,11 +548,11 @@ export const RadioDock: React.FC = () => {
           role="status"
           aria-live="polite"
           data-visible={noticeVisible ? 'true' : 'false'}
-          className="radio-notice-toast glass-card-strong max-w-full rounded-full px-3.5 py-1.5 text-xs text-[var(--color-ink)]"
+          className="radio-notice-toast glass-card-strong max-w-[min(calc(100vw-1.5rem),26rem)] rounded-2xl px-3.5 py-1.5 text-xs leading-snug text-[var(--color-ink)]"
         >
-          <span className="inline-flex max-w-full items-center gap-1.5">
-            <StarSparkle size={12} className="shrink-0 text-[var(--color-rose)]" />
-            <span className="truncate">{displayedNotice}</span>
+          <span className="inline-flex max-w-full items-start gap-1.5">
+            <StarSparkle size={12} className="mt-0.5 shrink-0 text-[var(--color-rose)]" />
+            <span className="break-words">{displayedNotice}</span>
           </span>
         </div>
       )}
