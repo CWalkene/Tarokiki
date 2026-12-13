@@ -18,6 +18,7 @@ const SHORT_FADE_COMMIT_THRESHOLD_MS = 600;
 const ERROR_SKIP_DELAY_MS = 2500;
 const MAX_CONSECUTIVE_FAILURES = 3;
 const CIRCUIT_BREAK_NOTICE_MS = 5600;
+const STABLE_PLAYBACK_SEC = 2;
 const MAX_PLAY_HISTORY = 50;
 // 极短 1 帧静音 WAV，用于在真实用户手势中预解锁移动端主 Audio 元素，避免倒计时归零非手势起播触发 NotAllowedError
 const SILENT_WAV_DATA_URL =
@@ -84,34 +85,6 @@ function decodeAudioBuffer(ctx: AudioContext, data: ArrayBuffer): Promise<AudioB
       maybePromise.then(resolve, reject);
     }
   });
-}
-
-function describeAudioError(audio: HTMLAudioElement | null, err?: unknown): string {
-  const mediaError = audio?.error;
-  if (mediaError) {
-    switch (mediaError.code) {
-      case 1:
-        return '加载中断 (E1)';
-      case 2:
-        return '网络错误 (E2)';
-      case 3:
-        return '音频解码失败 (E3)';
-      case 4:
-        return '媒体源不可用或不受支持 (E4)';
-      default:
-        return `媒体错误 (E${mediaError.code})`;
-    }
-  }
-  if (err instanceof DOMException) {
-    if (err.name === 'NotSupportedError') {
-      return '浏览器不支持当前音频源 (NotSupported)';
-    }
-    return `播放异常 (${err.name})`;
-  }
-  if (err instanceof Error && err.name) {
-    return `播放异常 (${err.name})`;
-  }
-  return '未知加载错误';
 }
 
 interface RadioActionsValue {
@@ -188,7 +161,9 @@ export const RadioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const fadeDurationRef = useRef<number>(0);
   const skipTimerRef = useRef<number | null>(null);
   const noticeTimerRef = useRef<number | null>(null);
-  const handleTrackFailureRef = useRef<(failedTrack: Track, reason?: string) => void>(() => {});
+  const handleTrackFailureRef = useRef<
+    (failedTrack: Track, options?: { skipBlobFallback?: boolean }) => void
+  >(() => {});
   const tracksRef = useRef<Track[]>([]);
   const currentIndexRef = useRef<number>(-1);
   const playModeRef = useRef<PlayMode>('shuffle');
@@ -211,6 +186,13 @@ export const RadioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const failedIdsRef = useRef<Set<string>>(new Set());
   const consecutiveFailuresRef = useRef<number>(0);
   const lastFailedAttemptRef = useRef<{ token: number; trackId: string } | null>(null);
+  const trackPlayStartedAtRef = useRef<number>(0);
+  const lastUserSeekAtRef = useRef<number>(0);
+  const activeBlobUrlRef = useRef<string | null>(null);
+  const activeBlobPlaybackTrackIdRef = useRef<string | null>(null);
+  const blobFetchAbortRef = useRef<AbortController | null>(null);
+  const blobRetriedTrackIdRef = useRef<string | null>(null);
+  const preferBlobPlaybackRef = useRef<boolean>(false);
   const onceTriggerKeysRef = useRef<Set<string>>(new Set());
   const queuedNextTrackIdRef = useRef<string | null>(null);
   const switchTokenRef = useRef<number>(0);
@@ -748,26 +730,55 @@ export const RadioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const resetFailureCircuit = useCallback(() => {
     consecutiveFailuresRef.current = 0;
     lastFailedAttemptRef.current = null;
+    blobRetriedTrackIdRef.current = null;
   }, []);
 
-  const loadAudioSource = useCallback((track: Track, forceReload = false) => {
-    const audio = audioRef.current;
-    if (!audio) return;
+  const abortBlobFetch = useCallback(() => {
+    blobFetchAbortRef.current?.abort();
+    blobFetchAbortRef.current = null;
+  }, []);
 
-    const nextSrc = resolveAsset(track.audio);
-    if (forceReload || audio.getAttribute('data-track-id') !== track.id || !audio.src || audio.error) {
-      audio.setAttribute('data-track-id', track.id);
-      audio.preload = 'metadata';
-      audio.src = nextSrc;
-      audio.load();
+  const revokeActiveBlobUrl = useCallback(() => {
+    const prevUrl = activeBlobUrlRef.current;
+    activeBlobUrlRef.current = null;
+    activeBlobPlaybackTrackIdRef.current = null;
+    if (prevUrl) {
+      URL.revokeObjectURL(prevUrl);
     }
   }, []);
+
+  const loadAudioSource = useCallback(
+    (track: Track, options?: { forceReload?: boolean; forPlayback?: boolean }) => {
+      const audio = audioRef.current;
+      if (!audio) return;
+
+      const forceReload = options?.forceReload ?? false;
+      const forPlayback = options?.forPlayback ?? false;
+      const isDifferentTrack = audio.getAttribute('data-track-id') !== track.id;
+      const needsInitForPlayback = forPlayback && (audio.readyState === 0 || audio.preload === 'none');
+
+      if (forceReload || isDifferentTrack || !audio.src || audio.error || needsInitForPlayback) {
+        abortBlobFetch();
+        revokeActiveBlobUrl();
+        const nextSrc = resolveAsset(track.audio);
+        const deferPreload = !forPlayback && isIOSLikeDevice();
+        audio.setAttribute('data-track-id', track.id);
+        audio.preload = forPlayback ? 'auto' : deferPreload ? 'none' : 'metadata';
+        audio.src = nextSrc;
+        // iOS/iPadOS 在无用户手势的待命阶段不主动 load()，避免 Safari 预加载节流产生 0 时长僵尸流
+        if (!deferPreload) {
+          audio.load();
+        }
+      }
+    },
+    [abortBlobFetch, revokeActiveBlobUrl],
+  );
 
   const prepareTrackSource = useCallback(
     (index: number) => {
       const track = syncSelectedTrackState(index);
       if (!track) return null;
-      loadAudioSource(track);
+      loadAudioSource(track, { forPlayback: false });
       return track;
     },
     [loadAudioSource, syncSelectedTrackState],
@@ -785,23 +796,22 @@ export const RadioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
       cancelFade();
       const startVol = audio.paused ? 0 : audio.volume;
-      if (audio.paused) {
-        audio.volume = 0;
+      if (volumeWritableRef.current) {
+        if (audio.paused) {
+          audio.volume = 0;
+        }
+      } else {
+        audio.volume = 1;
       }
 
       try {
+        trackPlayStartedAtRef.current = performance.now();
         await audio.play();
         if (switchTokenRef.current !== token || userPausedRef.current || !shouldBePlayingRef.current) {
           audio.pause();
           return;
         }
         audioUnlockedRef.current = true;
-        resetFailureCircuit();
-        const activeTrackId =
-          audio.getAttribute('data-track-id') ?? tracksRef.current[currentIndexRef.current]?.id;
-        if (activeTrackId) {
-          clearTrackFailedState(activeTrackId);
-        }
         clearAutoplayRecovery();
         setIsPlaying(true);
         setIsBuffering(false);
@@ -850,14 +860,14 @@ export const RadioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         const name = err instanceof DOMException ? err.name : '';
         if (name === 'AbortError') return;
 
-        // 媒体加载或解码失败时保留播放意图，交由 handleTrackFailure 统一提示并自动跳下一首
+        // 媒体加载或解码失败时保留播放意图，交由 handleTrackFailure 统一兜底或自动跳下一首
         if (name === 'NotSupportedError' || audio.error) {
           const failedTrackId = audio.getAttribute('data-track-id');
           const failedTrack =
             (failedTrackId ? tracksRef.current.find((t) => t.id === failedTrackId) : undefined) ??
             tracksRef.current[currentIndexRef.current];
           if (failedTrack && (!targetTrackIdRef.current || failedTrack.id === targetTrackIdRef.current)) {
-            handleTrackFailureRef.current(failedTrack, describeAudioError(audio, err));
+            handleTrackFailureRef.current(failedTrack);
           }
           return;
         }
@@ -885,8 +895,12 @@ export const RadioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
               if (!curAudio || !curTrack) return;
               resetFailureCircuit();
               clearTrackFailedState(curTrack.id);
-              if (curAudio.getAttribute('data-track-id') !== curTrack.id || curAudio.error) {
-                loadAudioSource(curTrack, true);
+              if (
+                curAudio.getAttribute('data-track-id') !== curTrack.id ||
+                curAudio.error ||
+                !curAudio.src
+              ) {
+                loadAudioSource(curTrack, { forPlayback: true, forceReload: true });
               }
               userPausedRef.current = false;
               shouldBePlayingRef.current = true;
@@ -910,7 +924,7 @@ export const RadioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
             flashNotice('浏览器拦截了本次播放，请再次点击播放按钮');
           }
         } else {
-          flashNotice(`音频播放失败（${describeAudioError(audio, err)}），请重试`, CIRCUIT_BREAK_NOTICE_MS);
+          flashNotice('播放未能启动，请再次点击播放按钮');
         }
       }
     },
@@ -927,6 +941,82 @@ export const RadioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       startWebAudioBufferFade,
       syncAudioMuted,
     ],
+  );
+
+  // 通过整包 fetch -> Blob URL 绕过 Safari 流式 Range 分片或损坏缓存导致的 0 秒结束与加载异常
+  const loadAndPlayTrackViaBlob = useCallback(
+    async (
+      track: Track,
+      options?: {
+        token?: number;
+        retryOnAutoplayBlock?: boolean;
+        cacheMode?: RequestCache;
+      },
+    ) => {
+      const audio = audioRef.current;
+      if (!audio) return;
+
+      abortBlobFetch();
+      const controller = new AbortController();
+      blobFetchAbortRef.current = controller;
+      const token = options?.token ?? ++switchTokenRef.current;
+
+      isSwitchingRef.current = true;
+      setIsBuffering(true);
+      isBufferingRef.current = true;
+
+      try {
+        const res = await fetch(resolveAsset(track.audio), {
+          signal: controller.signal,
+          cache: options?.cacheMode ?? 'default',
+        });
+        const contentType = (res.headers.get('content-type') || '').toLowerCase();
+        if (!res.ok || contentType.includes('text/html')) {
+          throw new Error('Invalid audio response');
+        }
+        const buf = await res.arrayBuffer();
+        if (buf.byteLength <= 1024) {
+          throw new Error('Truncated audio response');
+        }
+        if (
+          controller.signal.aborted ||
+          switchTokenRef.current !== token ||
+          userPausedRef.current ||
+          !shouldBePlayingRef.current
+        ) {
+          return;
+        }
+
+        const blobUrl = URL.createObjectURL(new Blob([buf], { type: 'audio/mpeg' }));
+        revokeActiveBlobUrl();
+        activeBlobUrlRef.current = blobUrl;
+        activeBlobPlaybackTrackIdRef.current = track.id;
+
+        audio.setAttribute('data-track-id', track.id);
+        audio.preload = 'auto';
+        audio.src = blobUrl;
+        audio.load();
+
+        await attemptPlayWithFadeIn(token, {
+          retryOnAutoplayBlock: options?.retryOnAutoplayBlock ?? true,
+        });
+      } catch (err) {
+        if (controller.signal.aborted || (err instanceof DOMException && err.name === 'AbortError')) {
+          return;
+        }
+        if (switchTokenRef.current === token && shouldBePlayingRef.current && !userPausedRef.current) {
+          handleTrackFailureRef.current(track, { skipBlobFallback: true });
+        }
+      } finally {
+        if (blobFetchAbortRef.current === controller) {
+          blobFetchAbortRef.current = null;
+        }
+        if (switchTokenRef.current === token) {
+          isSwitchingRef.current = false;
+        }
+      }
+    },
+    [abortBlobFetch, attemptPlayWithFadeIn, revokeActiveBlobUrl],
   );
 
   const pushHistory = useCallback((index: number) => {
@@ -990,10 +1080,19 @@ export const RadioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           audio.currentTime = 0;
           setCurrentTime(0);
         }
-        loadAudioSource(track);
-        await attemptPlayWithFadeIn(token, {
-          retryOnAutoplayBlock: options?.retryOnAutoplayBlock,
-        });
+        blobRetriedTrackIdRef.current = null;
+        if (preferBlobPlaybackRef.current && (!isSameLoadedTrack || !activeBlobUrlRef.current || audio.error)) {
+          blobRetriedTrackIdRef.current = track.id;
+          await loadAndPlayTrackViaBlob(track, {
+            token,
+            retryOnAutoplayBlock: options?.retryOnAutoplayBlock,
+          });
+        } else {
+          loadAudioSource(track, { forPlayback: true });
+          await attemptPlayWithFadeIn(token, {
+            retryOnAutoplayBlock: options?.retryOnAutoplayBlock,
+          });
+        }
       } finally {
         if (switchTokenRef.current === token) {
           isSwitchingRef.current = false;
@@ -1005,6 +1104,7 @@ export const RadioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       clearAutoplayRecovery,
       clearSkipTimer,
       fadeVolume,
+      loadAndPlayTrackViaBlob,
       loadAudioSource,
       pushHistory,
       syncAudioMuted,
@@ -1013,7 +1113,7 @@ export const RadioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   );
 
   const handleTrackFailure = useCallback(
-    (failedTrack: Track, reason?: string) => {
+    (failedTrack: Track, options?: { skipBlobFallback?: boolean }) => {
       const currentToken = switchTokenRef.current;
       // 同一轮切歌中 onError 与 play().catch 可能先后触发，避免重复计数或覆盖提示
       if (
@@ -1025,6 +1125,29 @@ export const RadioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       }
       lastFailedAttemptRef.current = { token: currentToken, trackId: failedTrack.id };
 
+      // 若用户本就处于暂停状态（如静默预加载失败），绝不借错误恢复擅自开播或计入连续失败
+      if (userPausedRef.current || !shouldBePlayingRef.current) {
+        const nextSet = new Set(failedIdsRef.current);
+        nextSet.add(failedTrack.id);
+        failedIdsRef.current = nextSet;
+        setFailedTrackIds(nextSet);
+        setIsPlaying(false);
+        setIsBuffering(false);
+        isBufferingRef.current = false;
+        return;
+      }
+
+      // 流式直连失败或异常提前结束时，先透明使用整包 Blob 重试当前曲目一次，修复 Safari Range/缓存异常
+      if (!options?.skipBlobFallback && blobRetriedTrackIdRef.current !== failedTrack.id) {
+        blobRetriedTrackIdRef.current = failedTrack.id;
+        clearSkipTimer();
+        void loadAndPlayTrackViaBlob(failedTrack, {
+          retryOnAutoplayBlock: true,
+          cacheMode: 'reload',
+        });
+        return;
+      }
+
       const nextSet = new Set(failedIdsRef.current);
       nextSet.add(failedTrack.id);
       failedIdsRef.current = nextSet;
@@ -1033,12 +1156,6 @@ export const RadioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       setIsBuffering(false);
       isBufferingRef.current = false;
 
-      // 若用户本就处于暂停状态（如静默预加载失败），绝不借错误恢复擅自开播或计入连续失败
-      if (userPausedRef.current || !shouldBePlayingRef.current) {
-        return;
-      }
-
-      const detail = reason || describeAudioError(audioRef.current);
       consecutiveFailuresRef.current += 1;
 
       const allFailed = tracksRef.current.length > 0 && nextSet.size >= tracksRef.current.length;
@@ -1048,24 +1165,16 @@ export const RadioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         clearSkipTimer();
         shouldBePlayingRef.current = false;
         userPausedRef.current = true;
-        if (allFailed) {
-          flashNotice(
-            `当前曲库音频均无法加载（${detail}），请检查网络或刷新重试`,
-            CIRCUIT_BREAK_NOTICE_MS,
-          );
-        } else {
-          flashNotice(
-            `连续 ${consecutiveFailuresRef.current} 首加载失败（${detail}），已停止切歌，请检查网络或点击重试`,
-            CIRCUIT_BREAK_NOTICE_MS,
-          );
-        }
+        flashNotice(
+          allFailed
+            ? '当前音频暂无法加载，请检查网络后刷新重试'
+            : '当前网络或浏览器暂无法加载音频，已暂停自动切歌，请稍后重试',
+          CIRCUIT_BREAK_NOTICE_MS,
+        );
         return;
       }
 
-      flashNotice(
-        `《${failedTrack.title}》加载失败（${detail}），2.5 秒后自动切下一首`,
-        ERROR_SKIP_DELAY_MS,
-      );
+      flashNotice(`《${failedTrack.title}》加载失败，2.5 秒后自动切换下一首`, ERROR_SKIP_DELAY_MS);
       clearSkipTimer();
       skipTimerRef.current = window.setTimeout(() => {
         skipTimerRef.current = null;
@@ -1076,7 +1185,7 @@ export const RadioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         }
       }, ERROR_SKIP_DELAY_MS);
     },
-    [clearSkipTimer, flashNotice, loadAndPlayIndex, pickNextIndex],
+    [clearSkipTimer, flashNotice, loadAndPlayIndex, loadAndPlayTrackViaBlob, pickNextIndex],
   );
   handleTrackFailureRef.current = handleTrackFailure;
 
@@ -1094,6 +1203,21 @@ export const RadioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     audioRef.current = audio;
 
     const onTimeUpdate = () => {
+      if (!isUnlockingAudioRef.current && !audio.paused && audio.currentTime >= STABLE_PLAYBACK_SEC) {
+        if (consecutiveFailuresRef.current > 0 || lastFailedAttemptRef.current !== null) {
+          resetFailureCircuit();
+        }
+        const activeTrackId =
+          audio.getAttribute('data-track-id') ?? tracksRef.current[currentIndexRef.current]?.id;
+        if (activeTrackId) {
+          if (activeBlobPlaybackTrackIdRef.current === activeTrackId) {
+            preferBlobPlaybackRef.current = true;
+          }
+          if (failedIdsRef.current.has(activeTrackId)) {
+            clearTrackFailedState(activeTrackId);
+          }
+        }
+      }
       // 仅在歌单抽屉打开展示进度条时推送时间状态，避免全站每秒多次无效重渲染
       if (isDrawerOpenRef.current) {
         setCurrentTime(audio.currentTime || 0);
@@ -1142,6 +1266,26 @@ export const RadioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         stopBufferFade();
         return;
       }
+
+      // 防御部分浏览器（如 iPad Safari 缓存/管线异常）在未真正播放时直接触发 ended 引发无限切歌
+      const curTrack = tracksRef.current[currentIndexRef.current];
+      const expectedDur = curTrack?.duration || 0;
+      const now = performance.now();
+      const elapsedMs = now - trackPlayStartedAtRef.current;
+      const recentlySeeked = now - lastUserSeekAtRef.current < 5000;
+      const curTime = Number.isFinite(audio.currentTime) ? audio.currentTime : 0;
+      const actualDur = Number.isFinite(audio.duration) ? audio.duration : NaN;
+      const isPrematureEnded =
+        expectedDur > 10 &&
+        !recentlySeeked &&
+        (curTime < 3 ||
+          (Number.isFinite(actualDur) && actualDur < expectedDur * 0.5) ||
+          elapsedMs < 1500);
+      if (isPrematureEnded && curTrack) {
+        handleTrackFailure(curTrack);
+        return;
+      }
+
       const mode = playModeRef.current;
       const queuedTrackId = queuedNextTrackIdRef.current;
       if (queuedTrackId) {
@@ -1174,17 +1318,7 @@ export const RadioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       if (targetTrackIdRef.current && track.id !== targetTrackIdRef.current) {
         return;
       }
-      handleTrackFailure(track, describeAudioError(audio));
-    };
-
-    const onPlaying = () => {
-      if (isUnlockingAudioRef.current) return;
-      resetFailureCircuit();
-      const activeTrackId =
-        audio.getAttribute('data-track-id') ?? tracksRef.current[currentIndexRef.current]?.id;
-      if (activeTrackId) {
-        clearTrackFailedState(activeTrackId);
-      }
+      handleTrackFailure(track);
     };
 
     // 同步系统级外部暂停/恢复（如手机来电、耳机拔出、锁屏控制中心或音频焦点被抢占）
@@ -1231,7 +1365,6 @@ export const RadioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     audio.addEventListener('canplay', onCanPlay);
     audio.addEventListener('ended', onEnded);
     audio.addEventListener('error', onError);
-    audio.addEventListener('playing', onPlaying);
     audio.addEventListener('pause', onNativePause);
     audio.addEventListener('play', onNativePlay);
 
@@ -1241,6 +1374,8 @@ export const RadioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       clearAutoplayRecovery();
       clearCountdownFadeState();
       releaseFadeOutResources();
+      abortBlobFetch();
+      revokeActiveBlobUrl();
       if (noticeTimerRef.current !== null) {
         window.clearTimeout(noticeTimerRef.current);
       }
@@ -1251,12 +1386,12 @@ export const RadioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       audio.removeEventListener('canplay', onCanPlay);
       audio.removeEventListener('ended', onEnded);
       audio.removeEventListener('error', onError);
-      audio.removeEventListener('playing', onPlaying);
       audio.removeEventListener('pause', onNativePause);
       audio.removeEventListener('play', onNativePlay);
       audio.src = '';
     };
   }, [
+    abortBlobFetch,
     attemptPlayWithFadeIn,
     cancelFade,
     clearAutoplayRecovery,
@@ -1270,6 +1405,7 @@ export const RadioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     pickNextIndex,
     releaseFadeOutResources,
     resetFailureCircuit,
+    revokeActiveBlobUrl,
     stopBufferFade,
   ]);
 
@@ -1293,11 +1429,16 @@ export const RadioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           pendingTrackIdRef.current = null;
           const pendingIdx = pendingId ? data.findIndex((t) => t.id === pendingId) : -1;
           const initialIndex = pendingIdx >= 0 ? pendingIdx : Math.floor(Math.random() * data.length);
-          prepareTrackSource(initialIndex);
           if (pendingStartOnLoadRef.current && !userPausedRef.current) {
             pendingStartOnLoadRef.current = false;
-            const token = ++switchTokenRef.current;
-            void attemptPlayWithFadeIn(token, { retryOnAutoplayBlock: true });
+            const track = syncSelectedTrackState(initialIndex);
+            if (track) {
+              loadAudioSource(track, { forPlayback: true });
+              const token = ++switchTokenRef.current;
+              void attemptPlayWithFadeIn(token, { retryOnAutoplayBlock: true });
+            }
+          } else {
+            prepareTrackSource(initialIndex);
           }
         }
       } catch {
@@ -1312,7 +1453,7 @@ export const RadioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     return () => {
       cancelled = true;
     };
-  }, [attemptPlayWithFadeIn, flashNotice, prepareTrackSource]);
+  }, [attemptPlayWithFadeIn, flashNotice, loadAudioSource, prepareTrackSource, syncSelectedTrackState]);
 
   // 断网恢复 (online) 与切回标签页 (visibilitychange)：仅在用户确实正在播放且未暂停时续播
   useEffect(() => {
@@ -1336,12 +1477,15 @@ export const RadioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         const currentTrack = tracksRef.current[currentIndexRef.current];
         if (currentTrack) {
           flashNotice('网络已恢复，正在续播…', 2000);
-          audio.setAttribute('data-track-id', currentTrack.id);
           pendingSeekRef.current = resumePos > 0 ? resumePos : null;
-          audio.src = resolveAsset(currentTrack.audio);
-          audio.load();
           const token = ++switchTokenRef.current;
-          void attemptPlayWithFadeIn(token);
+          if (preferBlobPlaybackRef.current) {
+            blobRetriedTrackIdRef.current = currentTrack.id;
+            void loadAndPlayTrackViaBlob(currentTrack, { token, retryOnAutoplayBlock: true });
+          } else {
+            loadAudioSource(currentTrack, { forPlayback: true, forceReload: true });
+            void attemptPlayWithFadeIn(token);
+          }
         }
       }
     };
@@ -1397,7 +1541,7 @@ export const RadioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       window.removeEventListener('online', handleOnline);
       document.removeEventListener('visibilitychange', handleVisibility);
     };
-  }, [attemptPlayWithFadeIn, flashNotice, resetFailureCircuit]);
+  }, [attemptPlayWithFadeIn, flashNotice, loadAndPlayTrackViaBlob, loadAudioSource, resetFailureCircuit]);
 
   // 歌单抽屉打开时同步一次当前播放进度与时长
   useEffect(() => {
@@ -1427,25 +1571,40 @@ export const RadioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       return;
     }
 
+    let targetTrack: Track | null = null;
     if (currentIndexRef.current < 0) {
       const randomIndex = Math.floor(Math.random() * tracksRef.current.length);
-      prepareTrackSource(randomIndex);
+      targetTrack = syncSelectedTrackState(randomIndex);
     } else {
-      const curTrack = tracksRef.current[currentIndexRef.current];
-      if (curTrack) {
-        const hadFailed = failedIdsRef.current.has(curTrack.id);
-        if (hadFailed) {
-          clearTrackFailedState(curTrack.id);
-        }
-        if (audio.getAttribute('data-track-id') !== curTrack.id || audio.error || hadFailed) {
-          loadAudioSource(curTrack, true);
-        }
-      }
+      targetTrack = tracksRef.current[currentIndexRef.current] ?? null;
+    }
+    if (!targetTrack) return;
+
+    const hadFailed = failedIdsRef.current.has(targetTrack.id);
+    if (hadFailed) {
+      clearTrackFailedState(targetTrack.id);
     }
 
     const token = ++switchTokenRef.current;
     setIsBuffering(true);
     isBufferingRef.current = true;
+
+    const isBlobReady =
+      activeBlobPlaybackTrackIdRef.current === targetTrack.id &&
+      Boolean(activeBlobUrlRef.current) &&
+      !audio.error &&
+      !hadFailed;
+
+    if (preferBlobPlaybackRef.current && !isBlobReady) {
+      blobRetriedTrackIdRef.current = targetTrack.id;
+      void loadAndPlayTrackViaBlob(targetTrack, { token, retryOnAutoplayBlock: true });
+      return;
+    }
+
+    loadAudioSource(targetTrack, {
+      forPlayback: true,
+      forceReload: Boolean(audio.error || hadFailed),
+    });
     void attemptPlayWithFadeIn(token);
   }, [
     attemptPlayWithFadeIn,
@@ -1453,9 +1612,10 @@ export const RadioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     clearCountdownFadeState,
     clearSkipTimer,
     clearTrackFailedState,
+    loadAndPlayTrackViaBlob,
     loadAudioSource,
-    prepareTrackSource,
     resetFailureCircuit,
+    syncSelectedTrackState,
   ]);
 
   const togglePlay = useCallback(() => {
@@ -1469,6 +1629,7 @@ export const RadioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
     if (shouldBePlayingRef.current) {
       // 用户主动暂停：立即锁定暂停态并平滑淡出
+      abortBlobFetch();
       userPausedRef.current = true;
       shouldBePlayingRef.current = false;
       setIsPlaying(false);
@@ -1496,22 +1657,36 @@ export const RadioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
     resetFailureCircuit();
     const curTrack = tracksRef.current[currentIndexRef.current];
-    if (curTrack) {
-      const hadFailed = failedIdsRef.current.has(curTrack.id);
-      if (hadFailed) {
-        clearTrackFailedState(curTrack.id);
-      }
-      if (audio.getAttribute('data-track-id') !== curTrack.id || audio.error || hadFailed) {
-        loadAudioSource(curTrack, true);
-      }
+    if (!curTrack) return;
+    const hadFailed = failedIdsRef.current.has(curTrack.id);
+    if (hadFailed) {
+      clearTrackFailedState(curTrack.id);
     }
 
     userPausedRef.current = false;
     shouldBePlayingRef.current = true;
     setIsBuffering(true);
     isBufferingRef.current = true;
+
+    const isBlobReady =
+      activeBlobPlaybackTrackIdRef.current === curTrack.id &&
+      Boolean(activeBlobUrlRef.current) &&
+      !audio.error &&
+      !hadFailed;
+
+    if (preferBlobPlaybackRef.current && !isBlobReady) {
+      blobRetriedTrackIdRef.current = curTrack.id;
+      void loadAndPlayTrackViaBlob(curTrack, { token, retryOnAutoplayBlock: true });
+      return;
+    }
+
+    loadAudioSource(curTrack, {
+      forPlayback: true,
+      forceReload: Boolean(audio.error || hadFailed),
+    });
     void attemptPlayWithFadeIn(token);
   }, [
+    abortBlobFetch,
     attemptPlayWithFadeIn,
     cancelFade,
     clearAutoplayRecovery,
@@ -1520,6 +1695,7 @@ export const RadioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     clearTrackFailedState,
     fadeVolume,
     loadAndPlayIndex,
+    loadAndPlayTrackViaBlob,
     loadAudioSource,
     resetFailureCircuit,
   ]);
@@ -1724,14 +1900,26 @@ export const RadioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         if (hadFailed) {
           clearTrackFailedState(trackId);
         }
-        if (audio.error || hadFailed) {
-          loadAudioSource(tracksRef.current[idx], true);
-        }
+        const curTrack = tracksRef.current[idx];
         userPausedRef.current = false;
         shouldBePlayingRef.current = true;
         const token = ++switchTokenRef.current;
         setIsBuffering(true);
         isBufferingRef.current = true;
+        const isBlobReady =
+          activeBlobPlaybackTrackIdRef.current === curTrack.id &&
+          Boolean(activeBlobUrlRef.current) &&
+          !audio.error &&
+          !hadFailed;
+        if (preferBlobPlaybackRef.current && !isBlobReady) {
+          blobRetriedTrackIdRef.current = curTrack.id;
+          void loadAndPlayTrackViaBlob(curTrack, { token, retryOnAutoplayBlock: true });
+          return;
+        }
+        loadAudioSource(curTrack, {
+          forPlayback: true,
+          forceReload: Boolean(audio.error || hadFailed),
+        });
         void attemptPlayWithFadeIn(token);
         return;
       }
@@ -1750,6 +1938,7 @@ export const RadioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       clearSkipTimer,
       clearTrackFailedState,
       loadAndPlayIndex,
+      loadAndPlayTrackViaBlob,
       loadAudioSource,
       resetFailureCircuit,
     ],
@@ -1837,12 +2026,13 @@ export const RadioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       const audio = audioRef.current;
       if (!audio) return;
       const curTrack = tracksRef.current[currentIndexRef.current];
-      if (curTrack && audio.getAttribute('data-track-id') !== curTrack.id) {
-        loadAudioSource(curTrack);
+      if (curTrack && (audio.getAttribute('data-track-id') !== curTrack.id || audio.preload === 'none')) {
+        loadAudioSource(curTrack, { forPlayback: true });
       }
       const maxDur =
         Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : durationRef.current;
       const clamped = Math.max(0, Math.min(maxDur || 0, time));
+      lastUserSeekAtRef.current = performance.now();
       setCurrentTime(clamped);
       if (audio.readyState >= 1) {
         pendingSeekRef.current = null;
