@@ -133,7 +133,7 @@ export const NewYearCountdownTool: React.FC = () => {
   const celebrationTriggeredRef = useRef(false);
   const chromeRevealTimerRef = useRef<number | null>(null);
   const [searchParams] = useSearchParams();
-  const { fadeOutForDuration, playTrackSequence } = useRadioActions();
+  const { fadeOutForDuration, restoreVolume, playTrackSequence } = useRadioActions();
   const [previewOffsetMs, setPreviewOffsetMs] = useState<number | null>(null);
   const [nowMs, setNowMs] = useState<number | null>(null);
   const [fireworksPaused, setFireworksPaused] = useState(false);
@@ -164,19 +164,32 @@ export const NewYearCountdownTool: React.FC = () => {
       );
     };
 
+    const fetchServerTime = async () => {
+      const clockUrl = resolveAsset('404.html');
+      const headRes = await fetch(clockUrl, { method: 'HEAD', cache: 'no-store' });
+      const headDate = headRes.headers.get('Date');
+      const headMs = headDate ? Date.parse(headDate) : Number.NaN;
+      if (headRes.ok && Number.isFinite(headMs)) {
+        return headMs;
+      }
+
+      const getRes = await fetch(clockUrl, { cache: 'no-store' });
+      const getDate = getRes.headers.get('Date');
+      const getMs = getDate ? Date.parse(getDate) : Number.NaN;
+      if (!getRes.ok || !Number.isFinite(getMs)) {
+        throw new Error('网络时间响应无效');
+      }
+      return getMs;
+    };
+
     const syncInternetClock = async () => {
       if (syncing || disposed) return;
       syncing = true;
       const requestStartedAt = performance.now();
 
       try {
-        const response = await fetch(resolveAsset('404.html'), { cache: 'no-store' });
+        const serverTimeMs = await fetchServerTime();
         const responseReceivedAt = performance.now();
-        const serverDate = response.headers.get('Date');
-        const serverTimeMs = serverDate ? Date.parse(serverDate) : Number.NaN;
-        if (!response.ok || !Number.isFinite(serverTimeMs)) {
-          throw new Error('网络时间响应无效');
-        }
 
         internetClockRef.current = {
           serverTimeMs: serverTimeMs + (responseReceivedAt - requestStartedAt) / 2,
@@ -193,6 +206,12 @@ export const NewYearCountdownTool: React.FC = () => {
       }
     };
 
+    const handleResumeSync = () => {
+      if (document.visibilityState === 'visible') {
+        void syncInternetClock();
+      }
+    };
+
     void syncInternetClock();
     const timer = window.setInterval(() => {
       updateClock();
@@ -200,10 +219,14 @@ export const NewYearCountdownTool: React.FC = () => {
         void syncInternetClock();
       }
     }, 100);
+    document.addEventListener('visibilitychange', handleResumeSync);
+    window.addEventListener('online', handleResumeSync);
 
     return () => {
       disposed = true;
       window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', handleResumeSync);
+      window.removeEventListener('online', handleResumeSync);
     };
   }, []);
 
@@ -241,8 +264,11 @@ export const NewYearCountdownTool: React.FC = () => {
       if (chromeRevealTimerRef.current !== null) {
         window.clearTimeout(chromeRevealTimerRef.current);
       }
+      if (finalTenTriggeredRef.current && !celebrationTriggeredRef.current) {
+        restoreVolume();
+      }
     },
-    [],
+    [restoreVolume],
   );
 
   useEffect(() => {
@@ -253,7 +279,7 @@ export const NewYearCountdownTool: React.FC = () => {
     if (finalTenTriggeredRef.current) return;
     finalTenTriggeredRef.current = true;
     fadeOutForDuration(5000);
-  }, [diffMs, fadeOutForDuration, isFinalTenSeconds]);
+  }, [fadeOutForDuration, isFinalTenSeconds]);
 
   useEffect(() => {
     if (!isNewYear || celebrationTriggeredRef.current) return;
@@ -271,23 +297,15 @@ export const NewYearCountdownTool: React.FC = () => {
   const displayMinutes = clockReady ? pad2(isNewYear ? elapsedMinutes : remMinutes) : '--';
   const displaySeconds = clockReady ? pad2(isNewYear ? elapsedSeconds : remSeconds) : '--';
 
-  const clockSizeClass = isNewYear
-    ? displayHours.length >= 4
-      ? 'text-[1.75rem] sm:text-[2.65rem] md:text-[3.25rem]'
-      : displayHours.length >= 3
-        ? 'text-[1.95rem] sm:text-[2.95rem] md:text-[3.65rem]'
-        : 'text-[2.15rem] sm:text-[3.25rem] md:text-[4rem]'
-    : displayHours.length >= 4
+  const clockSizeClass =
+    displayHours.length >= 4
       ? 'text-[2.8rem] sm:text-[5rem] md:text-[6.8rem]'
       : displayHours.length >= 3
         ? 'text-[3.3rem] sm:text-[5.8rem] md:text-[7.5rem]'
         : 'text-[3.8rem] sm:text-[6.4rem] md:text-[8.25rem]';
 
-  const colonSizeClass = isNewYear
-    ? displayHours.length >= 4
-      ? 'text-[1.45rem] sm:text-[2.15rem] md:text-[2.6rem]'
-      : 'text-[1.65rem] sm:text-[2.5rem] md:text-[3.1rem]'
-    : displayHours.length >= 4
+  const colonSizeClass =
+    displayHours.length >= 4
       ? 'text-[2.2rem] sm:text-[4rem] md:text-[5.2rem]'
       : 'text-[2.6rem] sm:text-[4.6rem] md:text-[6rem]';
 
@@ -304,29 +322,43 @@ export const NewYearCountdownTool: React.FC = () => {
       : 'ny-clock-glow';
 
   const startPreviewCountdown = useCallback(() => {
-    if (nowMs === null) return;
+    const anchor = internetClockRef.current;
+    if (!anchor) return;
     if (chromeRevealTimerRef.current !== null) {
       window.clearTimeout(chromeRevealTimerRef.current);
       chromeRevealTimerRef.current = null;
     }
+    finalTenTriggeredRef.current = false;
+    celebrationTriggeredRef.current = false;
     setChromeRevealed(false);
-    const offset = TARGET_2027_MS - PREVIEW_LEAD_MS - nowMs;
+    const realInternetNow = anchor.serverTimeMs + (performance.now() - anchor.performanceMs);
+    const offset = TARGET_2027_MS - PREVIEW_LEAD_MS - realInternetNow;
     previewOffsetRef.current = offset;
     setFireworksPaused(false);
     setPreviewOffsetMs(offset);
     setNowMs(TARGET_2027_MS - PREVIEW_LEAD_MS);
-  }, [nowMs]);
+  }, []);
 
   const restoreRealTime = useCallback(() => {
     if (chromeRevealTimerRef.current !== null) {
       window.clearTimeout(chromeRevealTimerRef.current);
       chromeRevealTimerRef.current = null;
     }
+    const shouldRestoreVol = finalTenTriggeredRef.current && !celebrationTriggeredRef.current;
+    finalTenTriggeredRef.current = false;
+    celebrationTriggeredRef.current = false;
     setChromeRevealed(false);
     previewOffsetRef.current = null;
     setPreviewOffsetMs(null);
     setFireworksPaused(false);
-  }, []);
+    if (shouldRestoreVol) {
+      restoreVolume();
+    }
+    const anchor = internetClockRef.current;
+    if (anchor) {
+      setNowMs(anchor.serverTimeMs + (performance.now() - anchor.performanceMs));
+    }
+  }, [restoreVolume]);
 
   const handleMessagesFinished = useCallback(() => {
     if (chromeRevealTimerRef.current !== null) {
@@ -374,20 +406,16 @@ export const NewYearCountdownTool: React.FC = () => {
           data-celebrating={isNewYear ? 'true' : 'false'}
           className="ny-stage-shell flex w-full flex-col items-center"
         >
-          {/* 主标题（与脚注同款手写字体，原生矢量字号平滑缩放不发糊） */}
-          <div>
-            <p
-              className={`ny-smooth-scale script text-[var(--color-rose)] ${
-                isNewYear ? 'text-lg sm:text-xl' : 'text-2xl sm:text-3xl'
-              }`}
-            >
+          {/* 主标题（保持大字号渲染，跨年时纯 GPU 缩小，避免逐帧重排与发糊） */}
+          <div className="ny-header-scale">
+            <p className="script text-2xl text-[var(--color-rose)] sm:text-3xl">
               {isNewYear ? 'Welcome to 2027' : 'Counting down to 2027'}
             </p>
             <h1
-              className={`ny-smooth-scale font-handwriting-cn page-title font-normal tracking-[0.04em] ${
+              className={`font-handwriting-cn page-title mt-2 text-4xl font-normal tracking-[0.04em] sm:text-5xl md:text-6xl ${
                 isNewYear
-                  ? 'mt-1 bg-gradient-to-r from-[#fff6fa] via-[#f7c8db] to-[#f5d39b] bg-clip-text text-2xl text-transparent sm:text-3xl md:text-4xl'
-                  : 'mt-2 text-4xl text-[var(--color-ink)] sm:text-5xl md:text-6xl'
+                  ? 'bg-gradient-to-r from-[#fff6fa] via-[#f7c8db] to-[#f5d39b] bg-clip-text text-transparent'
+                  : 'text-[var(--color-ink)]'
               }`}
             >
               {isNewYear ? '2027年已过去' : '距离 2027 年还有'}
@@ -397,61 +425,58 @@ export const NewYearCountdownTool: React.FC = () => {
           {/* 全屏无边框通透悬浮滚轮计时（时 : 分 : 秒） */}
           <div
             aria-live="off"
-            className={`ny-smooth-scale flex items-center justify-center ${
-              isNewYear
-                ? 'mt-3.5 gap-1.5 sm:mt-4 sm:gap-2.5 md:gap-3.5'
-                : 'mt-7 gap-2 sm:mt-10 sm:gap-4 md:gap-6'
-            } ${clockGlowClass}`}
+            className={`ny-clock-scale mt-7 flex items-center justify-center gap-2 sm:mt-10 sm:gap-4 md:gap-6 ${clockGlowClass}`}
           >
             <RollingSegment
               value={displayHours}
               ariaUnit="小时"
               direction={isNewYear ? 'up' : 'down'}
-              sizeClass={`ny-smooth-scale ${clockSizeClass}`}
+              sizeClass={clockSizeClass}
               digitColorClass={digitColorClass}
             />
             <ColonSeparator
-              sizeClass={`ny-smooth-scale ${colonSizeClass}`}
+              sizeClass={colonSizeClass}
               celebrating={isNewYear}
             />
             <RollingSegment
               value={displayMinutes}
               ariaUnit="分钟"
               direction={isNewYear ? 'up' : 'down'}
-              sizeClass={`ny-smooth-scale ${clockSizeClass}`}
+              sizeClass={clockSizeClass}
               digitColorClass={digitColorClass}
             />
             <ColonSeparator
-              sizeClass={`ny-smooth-scale ${colonSizeClass}`}
+              sizeClass={colonSizeClass}
               celebrating={isNewYear}
             />
             <RollingSegment
               value={displaySeconds}
               ariaUnit="秒"
               direction={isNewYear ? 'up' : 'down'}
-              sizeClass={`ny-smooth-scale ${clockSizeClass}`}
+              sizeClass={clockSizeClass}
               digitColorClass={digitColorClass}
             />
           </div>
 
-          {!clockReady && (
-            <p role="status" className="font-body mt-4 text-xs text-[var(--color-ink-mute)]">
-              {clockUnavailable ? '暂时无法校准网络时间，请检查网络连接' : '正在校准网络时间…'}
-            </p>
-          )}
+          <div className="ny-footer-lift flex flex-col items-center">
+            {!clockReady && (
+              <p role="status" className="font-body mt-4 text-xs text-[var(--color-ink-mute)]">
+                {clockUnavailable ? '暂时无法校准网络时间，请检查网络连接' : '正在校准网络时间…'}
+              </p>
+            )}
 
-          {isNewYear && (
-            <p className="font-body mt-4 text-xs tracking-wide text-[#f5eaf2]/70 sm:mt-5">
-              点击夜空任意处即可点亮专属烟花
-            </p>
-          )}
+            {isNewYear && (
+              <p className="font-body mt-4 text-xs tracking-wide text-[#f5eaf2]/70 sm:mt-5">
+                点击夜空任意处即可点亮专属烟花
+              </p>
+            )}
 
-          {debugMode && (
-            <div
-              className={`ny-smooth-scale flex flex-wrap items-center justify-center gap-2 ${
-                isNewYear ? 'mt-4 sm:mt-5' : 'mt-8 gap-2.5 sm:mt-10'
-              }`}
-            >
+            {debugMode && (
+              <div
+                className={`flex flex-wrap items-center justify-center gap-2 ${
+                  isNewYear ? 'mt-4 sm:mt-5' : 'mt-8 gap-2.5 sm:mt-10'
+                }`}
+              >
           {isNewYear ? (
             <>
               <button
@@ -571,7 +596,8 @@ export const NewYearCountdownTool: React.FC = () => {
             </>
             )}
             </div>
-          )}
+            )}
+          </div>
         </div>
       </section>
     </>

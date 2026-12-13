@@ -79,22 +79,39 @@ const STAR_DOTS: StarDot[] = [
   { left: '72%', top: '94%', size: 4.5, color: 'rgba(232, 164, 189, 0.85)', delay: '2.6s' },
 ];
 
+const STAR_GROUP_DELAYS = ['0s', '0.9s', '1.8s', '2.7s'] as const;
+
+// 将 30 颗星按 4 个相位分组渲染，使 GPU 合成层从 30 个降至 4 个，并用径向渐变替代每颗星的 box-shadow
+const STAR_DOT_GROUPS: { dot: StarDot; idx: number }[][] = STAR_GROUP_DELAYS.map((_, groupIdx) =>
+  STAR_DOTS.map((dot, idx) => ({ dot, idx })).filter(({ idx }) => idx % STAR_GROUP_DELAYS.length === groupIdx),
+);
+
 export const StarfieldCanvas: React.FC = () => (
   <div className="pointer-events-none absolute inset-0 overflow-hidden opacity-90 [contain:layout_style_paint]" aria-hidden="true">
-    {STAR_DOTS.map((dot, idx) => (
-      <span
-        key={idx}
-        className={`twinkle absolute rounded-full ${idx % 2 === 1 ? 'hidden sm:block' : ''}`}
-        style={{
-          left: dot.left,
-          top: dot.top,
-          width: `${dot.size}px`,
-          height: `${dot.size}px`,
-          background: dot.color,
-          boxShadow: `0 0 ${dot.size * 2}px ${dot.color}`,
-          animationDelay: dot.delay,
-        }}
-      />
+    {STAR_DOT_GROUPS.map((group, groupIdx) => (
+      <div
+        key={groupIdx}
+        className="starfield-group absolute inset-0"
+        style={{ animationDelay: STAR_GROUP_DELAYS[groupIdx] }}
+      >
+        {group.map(({ dot, idx }) => {
+          const haloSize = dot.size * 3;
+          return (
+            <span
+              key={idx}
+              className={`absolute rounded-full ${idx % 2 === 1 ? 'hidden sm:block' : ''}`}
+              style={{
+                left: dot.left,
+                top: dot.top,
+                width: `${haloSize}px`,
+                height: `${haloSize}px`,
+                transform: 'translate(-50%, -50%)',
+                background: `radial-gradient(circle, ${dot.color} 0%, ${dot.color} 32%, transparent 72%)`,
+              }}
+            />
+          );
+        })}
+      </div>
     ))}
     <span
       className="shooting absolute top-0 left-0 h-[1px] w-[120px]"

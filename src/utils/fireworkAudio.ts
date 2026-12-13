@@ -1,12 +1,12 @@
-import burstSmall1 from '../assets/fireworks/burst-sm-1.mp3?inline';
-import burstSmall2 from '../assets/fireworks/burst-sm-2.mp3?inline';
-import burst1 from '../assets/fireworks/burst1.mp3?inline';
-import burst2 from '../assets/fireworks/burst2.mp3?inline';
-import crackleSmall from '../assets/fireworks/crackle-sm-1.mp3?inline';
-import crackle from '../assets/fireworks/crackle1.mp3?inline';
-import lift1 from '../assets/fireworks/lift1.mp3?inline';
-import lift2 from '../assets/fireworks/lift2.mp3?inline';
-import lift3 from '../assets/fireworks/lift3.mp3?inline';
+import burstSmall1 from '../assets/fireworks/burst-sm-1.mp3';
+import burstSmall2 from '../assets/fireworks/burst-sm-2.mp3';
+import burst1 from '../assets/fireworks/burst1.mp3';
+import burst2 from '../assets/fireworks/burst2.mp3';
+import crackleSmall from '../assets/fireworks/crackle-sm-1.mp3';
+import crackle from '../assets/fireworks/crackle1.mp3';
+import lift1 from '../assets/fireworks/lift1.mp3';
+import lift2 from '../assets/fireworks/lift2.mp3';
+import lift3 from '../assets/fireworks/lift3.mp3';
 
 type SoundGroup = 'lift' | 'burst' | 'burstSmall' | 'crackle' | 'crackleSmall';
 type PlayBufferOptions = {
@@ -96,7 +96,8 @@ export class FireworkSoundEngine {
     let ctx = this.ensureReady();
     if (!ctx) return;
     if (this.resumePromise) return;
-    if (ctx.state !== 'running') {
+    const state = String(ctx.state);
+    if (state === 'interrupted' || state === 'closed') {
       ctx = this.recreateContext(ctx);
     }
     if (!ctx || ctx.state !== 'suspended') return;

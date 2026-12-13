@@ -263,6 +263,7 @@ interface FireworkMessage {
 }
 
 interface FireworkAuthor {
+  id: number;
   name: string;
   x: number;
   y: number;
@@ -311,14 +312,58 @@ async function loadMessages(signal: AbortSignal): Promise<FireworkMessage[]> {
   return messages;
 }
 
-// 按首页同款 Playfair Display 字体做高分辨轮廓优先 + 最小间距均匀采样
-function sampleGlyph(char: string): GlyphSample {
-  const size = 180;
-  const fontSize = 128;
+const scratchCanvasCache = new Map<number, CanvasRenderingContext2D>();
+
+function getScratchContext(size: number): CanvasRenderingContext2D | null {
+  const existing = scratchCanvasCache.get(size);
+  if (existing) return existing;
   const c = document.createElement('canvas');
   c.width = size;
   c.height = size;
   const g = c.getContext('2d', { willReadFrequently: true });
+  if (!g) return null;
+  scratchCanvasCache.set(size, g);
+  return g;
+}
+
+function createSpatialPointSelector(size: number, cellSize: number, maxPts = Infinity) {
+  const cols = Math.ceil(size / cellSize);
+  const grid: { x: number; y: number }[][] = Array.from({ length: cols * cols }, () => []);
+  const selected: { x: number; y: number }[] = [];
+
+  const tryAdd = (cand: { x: number; y: number }, minSq: number) => {
+    if (selected.length >= maxPts) return false;
+    const gx = Math.floor(cand.x / cellSize);
+    const gy = Math.floor(cand.y / cellSize);
+    const minX = gx > 0 ? gx - 1 : 0;
+    const maxX = gx + 1 < cols ? gx + 1 : cols - 1;
+    const minY = gy > 0 ? gy - 1 : 0;
+    const maxY = gy + 1 < cols ? gy + 1 : cols - 1;
+
+    for (let ny = minY; ny <= maxY; ny++) {
+      const rowOffset = ny * cols;
+      for (let nx = minX; nx <= maxX; nx++) {
+        const bucket = grid[rowOffset + nx];
+        for (let i = 0; i < bucket.length; i++) {
+          const dx = cand.x - bucket[i].x;
+          const dy = cand.y - bucket[i].y;
+          if (dx * dx + dy * dy < minSq) return false;
+        }
+      }
+    }
+    grid[gy * cols + gx].push(cand);
+    selected.push(cand);
+    return true;
+  };
+
+  return { selected, tryAdd };
+}
+
+// 按首页同款 Playfair Display 字体做高分辨轮廓优先 + 最小间距均匀采样
+function sampleGlyph(char: string): GlyphSample {
+  const size = 180;
+  const fontSize = 128;
+  const g = getScratchContext(size);
   if (!g) return { advance: 0.6, points: [] };
 
   g.clearRect(0, 0, size, size);
@@ -355,19 +400,9 @@ function sampleGlyph(char: string): GlyphSample {
     }
   }
 
-  const selected: { x: number; y: number }[] = [];
   const minDistEdgeSq = 4.6 * 4.6;
   const minDistInnerSq = 6.2 * 6.2;
-
-  const tryAdd = (cand: { x: number; y: number }, minSq: number) => {
-    for (let i = 0; i < selected.length; i++) {
-      const dx = cand.x - selected[i].x;
-      const dy = cand.y - selected[i].y;
-      if (dx * dx + dy * dy < minSq) return false;
-    }
-    selected.push(cand);
-    return true;
-  };
+  const { selected, tryAdd } = createSpatialPointSelector(size, 7);
 
   for (const pt of edgeCandidates) {
     tryAdd(pt, minDistEdgeSq);
@@ -423,10 +458,7 @@ function sampleHollowHeart(targetCount = 108): { x: number; y: number }[] {
 function sampleMottoGlyph(char: string): GlyphSample {
   const size = 160;
   const fontSize = 112;
-  const c = document.createElement('canvas');
-  c.width = size;
-  c.height = size;
-  const g = c.getContext('2d', { willReadFrequently: true });
+  const g = getScratchContext(size);
   if (!g) return { advance: 1, points: [] };
 
   g.clearRect(0, 0, size, size);
@@ -462,21 +494,10 @@ function sampleMottoGlyph(char: string): GlyphSample {
     }
   }
 
-  const selected: { x: number; y: number }[] = [];
   const minDistEdgeSq = 4.8 * 4.8;
   const minDistInnerSq = 6.8 * 6.8;
   const maxPts = isPunct ? 20 : 128;
-
-  const tryAdd = (cand: { x: number; y: number }, minSq: number) => {
-    if (selected.length >= maxPts) return false;
-    for (let i = 0; i < selected.length; i++) {
-      const dx = cand.x - selected[i].x;
-      const dy = cand.y - selected[i].y;
-      if (dx * dx + dy * dy < minSq) return false;
-    }
-    selected.push(cand);
-    return true;
-  };
+  const { selected, tryAdd } = createSpatialPointSelector(size, 7, maxPts);
 
   const edgeBudget = isPunct ? maxPts : Math.ceil(maxPts * 0.58);
   for (const pt of edgeCandidates) {
@@ -629,15 +650,24 @@ export const FireworksCanvas = React.forwardRef<FireworksCanvasHandle, Fireworks
     const activeRef = useRef(active);
     const pausedRef = useRef(paused);
     const clickToLaunchRef = useRef(clickToLaunch);
+    const onMessagesFinishedRef = useRef(onMessagesFinished);
     const soundEngineRef = useRef<FireworkSoundEngine | null>(null);
     const launchSalvoFnRef = useRef<(() => void) | null>(null);
     const playMessagesFnRef = useRef<(() => void) | null>(null);
     const launchAtFnRef = useRef<((clientX: number, clientY: number) => void) | null>(null);
+    const wakeLoopFnRef = useRef<(() => void) | null>(null);
     const [author, setAuthor] = useState<FireworkAuthor | null>(null);
 
     activeRef.current = active;
     pausedRef.current = paused;
     clickToLaunchRef.current = clickToLaunch;
+    onMessagesFinishedRef.current = onMessagesFinished;
+
+    useEffect(() => {
+      if (active) {
+        wakeLoopFnRef.current?.();
+      }
+    }, [active]);
 
     useEffect(() => {
       if (!soundEngineRef.current) {
@@ -686,9 +716,57 @@ export const FireworksCanvas = React.forwardRef<FireworksCanvasHandle, Fireworks
 
       const configRequest = new AbortController();
       let messages: FireworkMessage[] = [];
+      let cancelGlyphPrewarm: (() => void) | null = null;
+
+      const scheduleGlyphPrewarm = (loadedMessages: FireworkMessage[]) => {
+        const uniqueChars = Array.from(
+          new Set(loadedMessages.flatMap(({ text }) => Array.from(text))),
+        ).filter((char) => char.trim());
+        let cursor = 0;
+        const win = window as Window & {
+          requestIdleCallback?: (
+            cb: (deadline: { timeRemaining: () => number }) => void,
+            opts?: { timeout: number },
+          ) => number;
+          cancelIdleCallback?: (id: number) => void;
+        };
+
+        const runSlice = (deadline?: { timeRemaining: () => number }) => {
+          if (configRequest.signal.aborted) return;
+          let sampled = 0;
+          while (cursor < uniqueChars.length) {
+            const char = uniqueChars[cursor++];
+            if (!glyphCache.has(char)) {
+              getGlyph(char, usesLatinFont(char));
+              sampled++;
+            }
+            if (deadline ? deadline.timeRemaining() < 4 : sampled >= 3) break;
+          }
+          if (cursor < uniqueChars.length) {
+            queueNext();
+          } else {
+            cancelGlyphPrewarm = null;
+          }
+        };
+
+        const queueNext = () => {
+          if (typeof win.requestIdleCallback === 'function') {
+            const id = win.requestIdleCallback((deadline) => runSlice(deadline), { timeout: 1200 });
+            cancelGlyphPrewarm = () => win.cancelIdleCallback?.(id);
+          } else {
+            const id = window.setTimeout(() => runSlice(), 32);
+            cancelGlyphPrewarm = () => window.clearTimeout(id);
+          }
+        };
+
+        if (uniqueChars.length > 0) queueNext();
+      };
+
       void loadMessages(configRequest.signal)
         .then((config) => {
-          if (!configRequest.signal.aborted) messages = config;
+          if (configRequest.signal.aborted) return;
+          messages = config;
+          scheduleGlyphPrewarm(config);
         })
         .catch((error: unknown) => {
           if (!configRequest.signal.aborted) console.warn('无法加载文字烟花配置', error);
@@ -723,8 +801,10 @@ export const FireworksCanvas = React.forwardRef<FireworksCanvasHandle, Fireworks
 
       const rockets: Rocket[] = [];
       const sparks: Spark[] = [];
+      const sparkPool: Spark[] = [];
       const glows: BurstGlow[] = [];
       const timers = new Set<number>();
+      const dragFactorCache = new Map<number, number>();
 
       let rafId: number | null = null;
       let lastTime = performance.now();
@@ -741,6 +821,15 @@ export const FireworksCanvas = React.forwardRef<FireworksCanvasHandle, Fireworks
       let windX = rand(-10, 12);
       let centerClearUntil = 0;
 
+      let authorSeq = 0;
+      let authorClearTimer: number | null = null;
+      const clearAuthorTimer = () => {
+        if (authorClearTimer !== null) {
+          window.clearTimeout(authorClearTimer);
+          authorClearTimer = null;
+        }
+      };
+
       const schedule = (fn: () => void, delayMs: number) => {
         const id = window.setTimeout(() => {
           timers.delete(id);
@@ -750,8 +839,30 @@ export const FireworksCanvas = React.forwardRef<FireworksCanvasHandle, Fireworks
       };
 
       const clearAllTimers = () => {
+        clearAuthorTimer();
         timers.forEach((id) => window.clearTimeout(id));
         timers.clear();
+      };
+
+      const releaseSparkAt = (index: number) => {
+        const removed = sparks[index];
+        const last = sparks.pop();
+        if (last && index < sparks.length) {
+          sparks[index] = last;
+        }
+        if (removed && sparkPool.length < maxSparks + 512) {
+          sparkPool.push(removed);
+        }
+      };
+
+      const recycleAllSparks = () => {
+        const cap = maxSparks + 512;
+        while (sparks.length > 0) {
+          const item = sparks.pop()!;
+          if (sparkPool.length < cap) {
+            sparkPool.push(item);
+          }
+        }
       };
 
       const makeSpark = (
@@ -764,10 +875,39 @@ export const FireworksCanvas = React.forwardRef<FireworksCanvasHandle, Fireworks
           if (!priority) return;
           const dropIdx = sparks.findIndex((item) => !item.isPattern);
           if (dropIdx !== -1) {
-            sparks.splice(dropIdx, 1);
+            releaseSparkAt(dropIdx);
           } else {
             return;
           }
+        }
+        const tInterval = params.trailInterval ?? 0.024;
+        const reused = sparkPool.pop();
+        if (reused) {
+          reused.x = params.x;
+          reused.y = params.y;
+          reused.vx = params.vx;
+          reused.vy = params.vy;
+          reused.depth = params.depth;
+          reused.rampIdx = params.rampIdx;
+          reused.age = params.age;
+          reused.life = params.life;
+          reused.glowRadius = params.glowRadius;
+          reused.drag = params.drag;
+          reused.gravity = params.gravity;
+          reused.strobe = params.strobe;
+          reused.strobePhase = params.strobePhase;
+          reused.shedEmbers = params.shedEmbers;
+          reused.splitAt = params.splitAt;
+          reused.subRamp = params.subRamp;
+          reused.isPattern = params.isPattern;
+          reused.tx[0] = params.x;
+          reused.ty[0] = params.y;
+          reused.tLen = 1;
+          reused.tHead = 0;
+          reused.tAcc = 0;
+          reused.tInterval = tInterval;
+          sparks.push(reused);
+          return;
         }
         const tx = new Float32Array(TRAIL_CAP);
         const ty = new Float32Array(TRAIL_CAP);
@@ -780,7 +920,7 @@ export const FireworksCanvas = React.forwardRef<FireworksCanvasHandle, Fireworks
           tLen: 1,
           tHead: 0,
           tAcc: 0,
-          tInterval: params.trailInterval ?? 0.024,
+          tInterval,
         });
       };
 
@@ -1309,17 +1449,26 @@ export const FireworksCanvas = React.forwardRef<FireworksCanvasHandle, Fireworks
           revealMs + (MESSAGE_FLIGHT_SEC + holdSec + 0.35) * 1000,
         );
         centerClearUntil = simTime + MESSAGE_FLIGHT_SEC + revealMs / 1000 + holdSec + 0.25;
+        clearAuthorTimer();
         setAuthor(null);
 
         const lastRow = rows[rows.length - 1];
         const showAuthor = message.author
-          ? () =>
+          ? () => {
+              clearAuthorTimer();
+              const id = ++authorSeq;
               setAuthor({
+                id,
                 name: message.author,
                 x: (width + lastRow.units * unitPx) / 2,
                 y: firstRowY + (rows.length - 1) * rowStep + unitPx * 0.55 + 4,
                 holdSec,
-              })
+              });
+              authorClearTimer = window.setTimeout(() => {
+                authorClearTimer = null;
+                setAuthor((current) => (current?.id === id ? null : current));
+              }, holdSec * 1000 + 200);
+            }
           : undefined;
 
         let index = 0;
@@ -1522,6 +1671,12 @@ export const FireworksCanvas = React.forwardRef<FireworksCanvasHandle, Fireworks
         }, 3450);
       };
 
+      const wakeLoop = () => {
+        if (rafId !== null) return;
+        lastTime = performance.now();
+        rafId = window.requestAnimationFrame(tick);
+      };
+
       const launchGrandSalvo = () => {
         const w = width;
         const h = height;
@@ -1542,6 +1697,7 @@ export const FireworksCanvas = React.forwardRef<FireworksCanvasHandle, Fireworks
             });
           }, idx * 130);
         });
+        wakeLoop();
       };
 
       const replayMessages = () => {
@@ -1550,6 +1706,7 @@ export const FireworksCanvas = React.forwardRef<FireworksCanvasHandle, Fireworks
         messagesFinished = false;
         messageEndAt = -Infinity;
         nextMessageAt = messageClock;
+        wakeLoop();
       };
 
       const launchAtPoint = (clientX: number, clientY: number) => {
@@ -1559,11 +1716,13 @@ export const FireworksCanvas = React.forwardRef<FireworksCanvasHandle, Fireworks
           targetY: clampedY,
           scale: rand(1.18, 1.48),
         });
+        wakeLoop();
       };
 
       launchSalvoFnRef.current = launchGrandSalvo;
       playMessagesFnRef.current = replayMessages;
       launchAtFnRef.current = launchAtPoint;
+      wakeLoopFnRef.current = wakeLoop;
 
       const handlePointerDown = (event: PointerEvent) => {
         soundEngineRef.current?.unlockFromUserGesture();
@@ -1577,12 +1736,15 @@ export const FireworksCanvas = React.forwardRef<FireworksCanvasHandle, Fireworks
       const handleVisibilityChange = () => {
         if (!document.hidden) {
           lastTime = performance.now();
+          if (activeRef.current || rockets.length > 0 || sparks.length > 0 || glows.length > 0) {
+            wakeLoop();
+          }
         }
       };
       document.addEventListener('visibilitychange', handleVisibilityChange);
 
       const tick = (now: number) => {
-        rafId = window.requestAnimationFrame(tick);
+        rafId = null;
 
         const rawDt = (now - lastTime) / 1000;
         lastTime = now;
@@ -1612,7 +1774,7 @@ export const FireworksCanvas = React.forwardRef<FireworksCanvasHandle, Fireworks
           centerClearUntil = 0;
           clearAllTimers();
           rockets.length = 0;
-          sparks.length = 0;
+          recycleAllSparks();
           glows.length = 0;
           setAuthor(null);
         }
@@ -1623,7 +1785,7 @@ export const FireworksCanvas = React.forwardRef<FireworksCanvasHandle, Fireworks
             messagePlaying = false;
             if (currentMessageIsLast) {
               messagesFinished = true;
-              onMessagesFinished?.();
+              onMessagesFinishedRef.current?.();
             }
             nextMessageAt = currentMessageIsLast
               ? Infinity
@@ -1711,9 +1873,15 @@ export const FireworksCanvas = React.forwardRef<FireworksCanvasHandle, Fireworks
         // 每帧彻底透明清屏：彻底杜绝 8-bit 残影脏印子，同时让爆炸夜空光晕清澈无雾
         ctx.clearRect(0, 0, width, height);
 
-        if (rockets.length === 0 && sparks.length === 0 && glows.length === 0) {
+        const hasParticles = rockets.length > 0 || sparks.length > 0 || glows.length > 0;
+        if (!hasParticles) {
+          if (isActiveNow) {
+            rafId = window.requestAnimationFrame(tick);
+          }
           return;
         }
+
+        rafId = window.requestAnimationFrame(tick);
 
         ctx.globalCompositeOperation = 'lighter';
         ctx.lineCap = 'round';
@@ -1724,7 +1892,8 @@ export const FireworksCanvas = React.forwardRef<FireworksCanvasHandle, Fireworks
           const g = glows[i];
           g.age += dt;
           if (g.age >= g.life) {
-            glows.splice(i, 1);
+            const lastGlow = glows.pop();
+            if (lastGlow && i < glows.length) glows[i] = lastGlow;
             continue;
           }
           const progress = g.age / g.life;
@@ -1810,7 +1979,8 @@ export const FireworksCanvas = React.forwardRef<FireworksCanvasHandle, Fireworks
               r.x = r.targetX;
               r.y = r.targetY;
             }
-            rockets.splice(i, 1);
+            const lastRocket = rockets.pop();
+            if (lastRocket && i < rockets.length) rockets[i] = lastRocket;
             explodeShell(r);
             r.onBurst?.();
           }
@@ -1821,24 +1991,32 @@ export const FireworksCanvas = React.forwardRef<FireworksCanvasHandle, Fireworks
           headBatches[b].length = 0;
           tailBatches[b].length = 0;
         }
+        dragFactorCache.clear();
 
         // 3. 更新火花粒子 + 收集丝滑拖尾折线 + 绘制精细发光火星精灵
         for (let i = sparks.length - 1; i >= 0; i--) {
           const s = sparks[i];
           s.age += dt;
           if (s.age >= s.life) {
-            sparks.splice(i, 1);
+            releaseSparkAt(i);
             continue;
           }
 
           if (s.splitAt > 0 && s.age >= s.splitAt) {
-            const subPan = width > 0 ? (s.x / width) * 2 - 1 : 0;
+            const sx = s.x;
+            const sy = s.y;
+            const svx = s.vx;
+            const svy = s.vy;
+            const subRamp = s.subRamp;
+            releaseSparkAt(i);
+
+            const subPan = width > 0 ? (sx / width) * 2 - 1 : 0;
             soundEngineRef.current?.playSubBurst(subPan);
             glows.push({
-              x: s.x,
-              y: s.y,
+              x: sx,
+              y: sy,
               radius: 56,
-              rampIdx: s.subRamp,
+              rampIdx: subRamp,
               alpha: 0.45,
               age: 0,
               life: 0.16,
@@ -1849,12 +2027,12 @@ export const FireworksCanvas = React.forwardRef<FireworksCanvasHandle, Fireworks
               const [dx, dy, dz] = fibonacciSphereDir(c, subCount, 0.12);
               const speed = rand(180, 265);
               makeSpark({
-                x: s.x,
-                y: s.y,
-                vx: s.vx * 0.18 + dx * speed,
-                vy: s.vy * 0.18 + dy * speed,
+                x: sx,
+                y: sy,
+                vx: svx * 0.18 + dx * speed,
+                vy: svy * 0.18 + dy * speed,
                 depth: dz,
-                rampIdx: s.subRamp,
+                rampIdx: subRamp,
                 age: 0,
                 life: rand(0.7, 1.15),
                 glowRadius: rand(2.8, 4.1),
@@ -1868,12 +2046,15 @@ export const FireworksCanvas = React.forwardRef<FireworksCanvasHandle, Fireworks
                 trailInterval: 0.022,
               });
             }
-            sparks.splice(i, 1);
             continue;
           }
 
           const progress = s.age / s.life;
-          const dragFactor = Math.pow(s.drag, frameScale);
+          let dragFactor = dragFactorCache.get(s.drag);
+          if (dragFactor === undefined) {
+            dragFactor = Math.pow(s.drag, frameScale);
+            dragFactorCache.set(s.drag, dragFactor);
+          }
 
           if (s.isPattern) {
             const effGravity = progress < 0.74 ? 5 : 44;
@@ -2040,10 +2221,13 @@ export const FireworksCanvas = React.forwardRef<FireworksCanvasHandle, Fireworks
         }
       };
 
-      rafId = window.requestAnimationFrame(tick);
+      if (activeRef.current) {
+        wakeLoop();
+      }
 
       return () => {
         configRequest.abort();
+        cancelGlyphPrewarm?.();
         if (rafId !== null) window.cancelAnimationFrame(rafId);
         clearAllTimers();
         window.removeEventListener('resize', resize);
@@ -2052,6 +2236,7 @@ export const FireworksCanvas = React.forwardRef<FireworksCanvasHandle, Fireworks
         launchSalvoFnRef.current = null;
         playMessagesFnRef.current = null;
         launchAtFnRef.current = null;
+        wakeLoopFnRef.current = null;
       };
     }, []);
 
@@ -2064,6 +2249,7 @@ export const FireworksCanvas = React.forwardRef<FireworksCanvasHandle, Fireworks
         />
         {active && author && (
           <span
+            key={author.id}
             className="ny-firework-author pointer-events-none fixed z-[6] -translate-x-full text-right text-[#c9c9cf]"
             style={{
               left: `min(${author.x}px, 97vw)`,
@@ -2071,7 +2257,7 @@ export const FireworksCanvas = React.forwardRef<FireworksCanvasHandle, Fireworks
               fontSize: `${Math.min(32, (window.innerWidth * 0.9) / Array.from(`——${author.name}`).length)}px`,
               animationDuration: `${author.holdSec}s`,
             }}
-            onAnimationEnd={() => setAuthor(null)}
+            onAnimationEnd={() => setAuthor((current) => (current?.id === author.id ? null : current))}
           >
             ——{author.name}
           </span>

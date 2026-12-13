@@ -18,7 +18,33 @@ interface PointerState {
 
 const STAR_COUNT = 760;
 const INTERACTION_RADIUS = 150;
+const INTERACTION_RADIUS_SQ = INTERACTION_RADIUS * INTERACTION_RADIUS;
+const LINK_DISTANCE_SQ = 78 * 78;
 const FRAME_INTERVAL_MS = 1000 / 90;
+const BUCKET_COLORS = [
+  'rgba(194, 208, 236, 0.36)',
+  'rgba(215, 226, 248, 0.54)',
+  'rgba(235, 241, 255, 0.76)',
+  'rgba(255, 255, 255, 0.96)',
+] as const;
+
+function createStarGlowSprite(): HTMLCanvasElement {
+  const size = 64;
+  const sprite = document.createElement('canvas');
+  sprite.width = size;
+  sprite.height = size;
+  const g = sprite.getContext('2d');
+  if (!g) return sprite;
+
+  const half = size / 2;
+  const grad = g.createRadialGradient(half, half, 0, half, half, half);
+  grad.addColorStop(0, 'rgba(255, 255, 255, 0.62)');
+  grad.addColorStop(0.22, 'rgba(231, 239, 255, 0.18)');
+  grad.addColorStop(1, 'rgba(220, 231, 255, 0)');
+  g.fillStyle = grad;
+  g.fillRect(0, 0, size, size);
+  return sprite;
+}
 
 function createStars(): Star[] {
   let seed = 20270101;
@@ -62,12 +88,27 @@ export const NewYearStarfield: React.FC = () => {
     if (!canvas || !ctx) return;
 
     const stars = createStars();
+    const glowSprite = createStarGlowSprite();
     const pointer: PointerState = {
       x: -1000,
       y: -1000,
       lastMoveAt: -10000,
     };
     const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const px = new Float32Array(STAR_COUNT);
+    const py = new Float32Array(STAR_COUNT);
+    const pr = new Float32Array(STAR_COUNT);
+    const pAlpha = new Float32Array(STAR_COUNT);
+    const pInf = new Float32Array(STAR_COUNT);
+    const buckets = [
+      new Int32Array(STAR_COUNT),
+      new Int32Array(STAR_COUNT),
+      new Int32Array(STAR_COUNT),
+      new Int32Array(STAR_COUNT),
+    ];
+    const bucketCounts = new Int32Array(4);
+    const glowIndices = new Int32Array(STAR_COUNT);
+    const activeIndices = new Int32Array(STAR_COUNT);
     let width = 0;
     let height = 0;
     let dpr = 1;
@@ -94,92 +135,147 @@ export const NewYearStarfield: React.FC = () => {
       const interactionFade = interactionDisabled
         ? 0
         : Math.max(0, 1 - (now - pointer.lastMoveAt) / 3200);
-      const points: { x: number; y: number; radius: number; alpha: number; influence: number }[] = [];
-      const buckets: { x: number; y: number; radius: number }[][] = [[], [], [], []];
+      const hasInteraction = interactionFade > 0;
+      const timeSec = now * 0.001;
 
-      for (const star of stars) {
+      bucketCounts.fill(0);
+      let glowCount = 0;
+      let activeCount = 0;
+
+      for (let i = 0; i < STAR_COUNT; i++) {
+        const star = stars[i];
         const baseX = star.x * width;
         const baseY = star.y * height;
-        const dx = baseX - pointer.x;
-        const dy = baseY - pointer.y;
-        const distance = Math.hypot(dx, dy);
-        const influence = Math.max(0, 1 - distance / INTERACTION_RADIUS) * interactionFade;
-        const wave = reduceMotion ? 0.82 : 0.65 + 0.35 * Math.sin(now * 0.001 * star.speed + star.phase);
-        const alpha = Math.min(1, star.alpha * wave + influence * 0.34);
-        const pull = influence * 7 * star.depth;
-        const x = baseX - (distance > 0 ? (dx / distance) * pull : 0);
-        const y = baseY - (distance > 0 ? (dy / distance) * pull : 0);
-        const radius = star.radius * (1 + influence * 0.22);
-        const bucket = alpha > 0.82 ? 3 : alpha > 0.64 ? 2 : alpha > 0.46 ? 1 : 0;
 
-        buckets[bucket].push({ x, y, radius });
-        points.push({ x, y, radius, alpha, influence });
-      }
+        let influence = 0;
+        let x = baseX;
+        let y = baseY;
 
-      const bucketColors = [
-        'rgba(194, 208, 236, 0.36)',
-        'rgba(215, 226, 248, 0.54)',
-        'rgba(235, 241, 255, 0.76)',
-        'rgba(255, 255, 255, 0.96)',
-      ];
-      buckets.forEach((bucket, index) => {
-        ctx.fillStyle = bucketColors[index];
-        ctx.beginPath();
-        for (const star of bucket) {
-          ctx.moveTo(star.x + star.radius, star.y);
-          ctx.arc(star.x, star.y, star.radius, 0, Math.PI * 2);
-        }
-        ctx.fill();
-      });
-
-      for (const point of points) {
-        if (point.radius < 1.25 && point.influence < 0.38) continue;
-        const glowRadius = point.radius * (point.influence > 0 ? 4.5 : 3.4);
-        const glow = ctx.createRadialGradient(point.x, point.y, 0, point.x, point.y, glowRadius);
-        glow.addColorStop(0, `rgba(255, 255, 255, ${point.alpha * 0.62})`);
-        glow.addColorStop(0.22, `rgba(231, 239, 255, ${point.alpha * 0.18})`);
-        glow.addColorStop(1, 'rgba(220, 231, 255, 0)');
-        ctx.fillStyle = glow;
-        ctx.beginPath();
-        ctx.arc(point.x, point.y, glowRadius, 0, Math.PI * 2);
-        ctx.fill();
-      }
-
-      if (interactionFade > 0) {
-        ctx.lineWidth = 0.5;
-        for (let i = 0; i < points.length; i++) {
-          const a = points[i];
-          if (a.influence < 0.38) continue;
-          let nearestIndex = -1;
-          let nearestDistance = 78;
-          for (let j = i + 1; j < points.length; j++) {
-            const b = points[j];
-            if (b.influence < 0.38) continue;
-            const distance = Math.hypot(a.x - b.x, a.y - b.y);
-            if (distance < nearestDistance) {
-              nearestDistance = distance;
-              nearestIndex = j;
+        if (hasInteraction) {
+          const dx = baseX - pointer.x;
+          const dy = baseY - pointer.y;
+          const distSq = dx * dx + dy * dy;
+          if (distSq < INTERACTION_RADIUS_SQ) {
+            const distance = Math.sqrt(distSq);
+            influence = (1 - distance / INTERACTION_RADIUS) * interactionFade;
+            if (distance > 0) {
+              const pull = (influence * 7 * star.depth) / distance;
+              x = baseX - dx * pull;
+              y = baseY - dy * pull;
             }
           }
-          if (nearestIndex !== -1) {
-            const b = points[nearestIndex];
-            ctx.strokeStyle = `rgba(222, 234, 255, ${Math.min(a.influence, b.influence) * 0.1})`;
+        }
+
+        const wave = reduceMotion ? 0.82 : 0.65 + 0.35 * Math.sin(timeSec * star.speed + star.phase);
+        const rawAlpha = star.alpha * wave + influence * 0.34;
+        const alpha = rawAlpha > 1 ? 1 : rawAlpha;
+        const radius = star.radius * (1 + influence * 0.22);
+
+        px[i] = x;
+        py[i] = y;
+        pr[i] = radius;
+        pAlpha[i] = alpha;
+        pInf[i] = influence;
+
+        const bucket = alpha > 0.82 ? 3 : alpha > 0.64 ? 2 : alpha > 0.46 ? 1 : 0;
+        buckets[bucket][bucketCounts[bucket]++] = i;
+
+        if (radius >= 1.25 || influence >= 0.38) {
+          glowIndices[glowCount++] = i;
+        }
+        if (influence >= 0.38) {
+          activeIndices[activeCount++] = i;
+        }
+      }
+
+      for (let b = 0; b < 4; b++) {
+        const count = bucketCounts[b];
+        if (count === 0) continue;
+        const indices = buckets[b];
+        ctx.fillStyle = BUCKET_COLORS[b];
+        ctx.beginPath();
+        for (let k = 0; k < count; k++) {
+          const idx = indices[k];
+          const sx = px[idx];
+          const sy = py[idx];
+          const sr = pr[idx];
+          ctx.moveTo(sx + sr, sy);
+          ctx.arc(sx, sy, sr, 0, Math.PI * 2);
+        }
+        ctx.fill();
+      }
+
+      for (let k = 0; k < glowCount; k++) {
+        const idx = glowIndices[k];
+        const glowRadius = pr[idx] * (pInf[idx] > 0 ? 4.5 : 3.4);
+        ctx.globalAlpha = pAlpha[idx];
+        ctx.drawImage(
+          glowSprite,
+          px[idx] - glowRadius,
+          py[idx] - glowRadius,
+          glowRadius * 2,
+          glowRadius * 2,
+        );
+      }
+      ctx.globalAlpha = 1;
+
+      if (activeCount > 1) {
+        ctx.lineWidth = 0.5;
+        for (let i = 0; i < activeCount; i++) {
+          const aIdx = activeIndices[i];
+          const ax = px[aIdx];
+          const ay = py[aIdx];
+          let nearestIdx = -1;
+          let nearestDistSq = LINK_DISTANCE_SQ;
+          for (let j = i + 1; j < activeCount; j++) {
+            const bIdx = activeIndices[j];
+            const dx = ax - px[bIdx];
+            const dy = ay - py[bIdx];
+            const distSq = dx * dx + dy * dy;
+            if (distSq < nearestDistSq) {
+              nearestDistSq = distSq;
+              nearestIdx = bIdx;
+            }
+          }
+          if (nearestIdx !== -1) {
+            const infA = pInf[aIdx];
+            const infB = pInf[nearestIdx];
+            ctx.strokeStyle = `rgba(222, 234, 255, ${(infA < infB ? infA : infB) * 0.1})`;
             ctx.beginPath();
-            ctx.moveTo(a.x, a.y);
-            ctx.lineTo(b.x, b.y);
+            ctx.moveTo(ax, ay);
+            ctx.lineTo(px[nearestIdx], py[nearestIdx]);
             ctx.stroke();
           }
         }
       }
-
     };
 
     const animate = (now: number) => {
+      if (document.hidden) {
+        rafId = 0;
+        return;
+      }
       if (now - lastFrameAt >= FRAME_INTERVAL_MS) {
         render(now);
         lastFrameAt = now;
       }
       if (!reduceMotion) rafId = window.requestAnimationFrame(animate);
+    };
+
+    const handleVisibilityChange = () => {
+      if (document.hidden) {
+        if (rafId) {
+          window.cancelAnimationFrame(rafId);
+          rafId = 0;
+        }
+        return;
+      }
+      lastFrameAt = 0;
+      if (reduceMotion) {
+        render(performance.now());
+      } else if (!rafId) {
+        rafId = window.requestAnimationFrame(animate);
+      }
     };
 
     const handlePointerMove = (event: PointerEvent) => {
@@ -199,16 +295,20 @@ export const NewYearStarfield: React.FC = () => {
     };
 
     resize();
-    rafId = window.requestAnimationFrame(animate);
+    if (!document.hidden) {
+      rafId = window.requestAnimationFrame(animate);
+    }
     window.addEventListener('resize', resize, { passive: true });
     window.addEventListener('pointermove', handlePointerMove, { passive: true });
     window.addEventListener('pointerdown', handlePointerDown, { passive: true });
+    document.addEventListener('visibilitychange', handleVisibilityChange);
 
     return () => {
-      window.cancelAnimationFrame(rafId);
+      if (rafId) window.cancelAnimationFrame(rafId);
       window.removeEventListener('resize', resize);
       window.removeEventListener('pointermove', handlePointerMove);
       window.removeEventListener('pointerdown', handlePointerDown);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
     };
   }, []);
 
