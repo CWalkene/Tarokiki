@@ -523,15 +523,15 @@ function sampleMottoGlyph(char: string): GlyphSample {
   return { advance, points };
 }
 
-// 小字号渲染时在屏幕像素空间做轮廓优先抽稀，避免窄屏文字星点重叠糊成色块
+// 小字号渲染时仅过滤近乎重合的冗余点，既保笔画连贯清晰又避免过密叠白
 function filterGlyphPointsForSpan(
   points: { x: number; y: number }[],
   spanPx: number,
   isHeart: boolean,
 ): { x: number; y: number }[] {
-  if (points.length <= 24 || spanPx >= 56) return points;
+  if (points.length <= 24 || spanPx >= 52) return points;
   if (isHeart) {
-    const target = Math.max(54, Math.min(points.length, Math.round(spanPx * 1.55)));
+    const target = Math.max(76, Math.min(points.length, Math.round(spanPx * 1.9)));
     if (target >= points.length) return points;
     const step = points.length / target;
     const picked: { x: number; y: number }[] = [];
@@ -541,7 +541,7 @@ function filterGlyphPointsForSpan(
     return picked;
   }
 
-  const minDistNorm = Math.max(3.15, Math.min(3.6, 3.85 - spanPx * 0.01)) / spanPx;
+  const minDistNorm = Math.max(1.85, Math.min(2.25, 2.45 - spanPx * 0.008)) / spanPx;
   const minDistSq = minDistNorm * minDistNorm;
   const kept: { x: number; y: number }[] = [];
   for (let i = 0; i < points.length; i++) {
@@ -1029,7 +1029,7 @@ export const FireworksCanvas = React.forwardRef<FireworksCanvasHandle, Fireworks
       let height = initialVp.vh;
       let isPortrait = height > width * 1.1;
       let isMobilePortrait = width < 640 && height > width * 1.15;
-      let dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+      let dpr = Math.min(window.devicePixelRatio || 1, isMobilePortrait ? 2 : 1.5);
       let maxSparks = width < 768 ? 1300 : 2300;
       let messageSparkReserve = 0;
 
@@ -1046,7 +1046,7 @@ export const FireworksCanvas = React.forwardRef<FireworksCanvasHandle, Fireworks
         height = vp.vh;
         isPortrait = height > width * 1.1;
         isMobilePortrait = width < 640 && height > width * 1.15;
-        dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+        dpr = Math.min(window.devicePixelRatio || 1, isMobilePortrait ? 2 : 1.5);
         maxSparks = width < 768 ? 1300 : 2300;
         canvas.width = Math.floor(width * dpr);
         canvas.height = Math.floor(height * dpr);
@@ -1366,15 +1366,16 @@ export const FireworksCanvas = React.forwardRef<FireworksCanvasHandle, Fireworks
           const dragPerFrame = 0.87;
           const decayPerSec = -60 * Math.log(dragPerFrame);
           const isSmallSpan = spanPx < 56;
-          const mottoBaseRadius = Math.max(1.25, Math.min(2.35, spanPx * 0.034));
-          const latinBaseRadius = Math.max(1.55, Math.min(2.55, spanPx * 0.038));
-          const heartBaseRadius = Math.max(1.9, Math.min(2.9, spanPx * 0.044));
-          const patternHaloScale = isSmallSpan ? 2.05 : 2.6;
-          const patternHaloAlpha = isSmallSpan ? 0.25 : 0.34;
+          const mottoBaseRadius = Math.max(1.8, Math.min(2.4, spanPx * 0.048));
+          const latinBaseRadius = Math.max(2.05, Math.min(2.65, spanPx * 0.052));
+          const heartBaseRadius = Math.max(2.25, Math.min(3.0, spanPx * 0.054));
+          const patternHaloScale = isSmallSpan ? 2.75 : 2.6;
+          const patternHaloAlpha = isSmallSpan ? 0.42 : 0.34;
           const patternGravity = isSmallSpan ? 3.5 : 5;
+          const strobeChance = isHeart ? 0.42 : isSmallSpan ? 0.2 : 0.36;
           const jitter = isMotto
-            ? Math.min(0.42, spanPx * 0.0085)
-            : Math.min(0.65, spanPx * 0.012);
+            ? Math.min(0.42, spanPx * 0.007)
+            : Math.min(0.65, spanPx * 0.01);
 
           for (const pt of r.glyphPoints) {
             const targetDx = pt.x * spanPx + rand(-jitter, jitter);
@@ -1390,13 +1391,13 @@ export const FireworksCanvas = React.forwardRef<FireworksCanvasHandle, Fireworks
                 age: 0,
                 life: holdLife + rand(-0.22, 0.26),
                 glowRadius: isHeart
-                  ? rand(heartBaseRadius * 0.86, heartBaseRadius * 1.18)
+                  ? rand(heartBaseRadius * 0.88, heartBaseRadius * 1.16)
                   : isMotto
-                    ? rand(mottoBaseRadius * 0.88, mottoBaseRadius * 1.18)
-                    : rand(latinBaseRadius * 0.86, latinBaseRadius * 1.16),
+                    ? rand(mottoBaseRadius * 0.9, mottoBaseRadius * 1.14)
+                    : rand(latinBaseRadius * 0.88, latinBaseRadius * 1.14),
                 drag: dragPerFrame,
                 gravity: patternGravity,
-                strobe: Math.random() < (isHeart ? 0.45 : 0.36),
+                strobe: Math.random() < strobeChance,
                 strobePhase: rand(0, Math.PI * 2),
                 shedEmbers: Math.random() < (isMotto ? 0.08 : 0.12),
                 splitAt: 0,
@@ -2668,7 +2669,7 @@ export const FireworksCanvas = React.forwardRef<FireworksCanvasHandle, Fireworks
             const wave = Math.sin(s.age * 36 + s.strobePhase);
             if (!s.isPattern && wave < -0.15) continue;
             alpha *= s.isPattern
-              ? 0.68 + 0.36 * Math.max(0, wave)
+              ? 0.78 + 0.26 * Math.max(0, wave)
               : 0.55 + 0.65 * Math.max(0, wave);
           }
 
@@ -2720,7 +2721,8 @@ export const FireworksCanvas = React.forwardRef<FireworksCanvasHandle, Fireworks
 
           // 绘制针尖炽热火星精灵
           const ramp = ramps[s.rampIdx];
-          const rDraw = s.glowRadius * (stage === 0 ? 1.18 : 1 - progress * 0.3);
+          const rDraw =
+            s.glowRadius * (stage === 0 ? 1.18 : 1 - progress * (s.isPattern ? 0.14 : 0.3));
           if (s.isPattern) {
             const haloRadius = rDraw * (s.patternHaloScale ?? 2.6);
             ctx.globalAlpha = clampedAlpha * (s.patternHaloAlpha ?? 0.34);
