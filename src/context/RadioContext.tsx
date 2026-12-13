@@ -23,6 +23,7 @@ interface RadioActionsValue {
   togglePlay: () => void;
   playTrackById: (trackId: string) => void;
   fadeOutForDuration: (durationMs: number) => void;
+  restoreVolume: () => void;
   playTrackSequence: (trackId: string, nextTrackId: string) => void;
   ensureTrackPlaying: (trackId: string, options?: { onceKey?: string }) => void;
   nextTrack: () => void;
@@ -34,12 +35,15 @@ interface RadioActionsValue {
   cyclePlayMode: () => void;
 }
 
-interface RadioContextValue extends RadioActionsValue {
+interface RadioPlaybackValue {
   tracks: Track[];
   isLoadingList: boolean;
   currentTrack: Track | null;
   currentIndex: number;
   isPlaying: boolean;
+}
+
+interface RadioContextValue extends RadioActionsValue, RadioPlaybackValue {
   isBuffering: boolean;
   volume: number;
   isMuted: boolean;
@@ -55,6 +59,7 @@ interface RadioProgressValue {
 }
 
 const RadioContext = createContext<RadioContextValue | null>(null);
+const RadioPlaybackContext = createContext<RadioPlaybackValue | null>(null);
 const RadioActionsContext = createContext<RadioActionsValue | null>(null);
 const RadioProgressContext = createContext<RadioProgressValue>({ currentTime: 0, duration: 0 });
 
@@ -719,6 +724,8 @@ export const RadioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       const idx = tracksRef.current.findIndex((t) => t.id === trackId);
       if (idx < 0) return;
 
+      queuedNextTrackIdRef.current = null;
+
       if (idx === currentIndexRef.current && targetTrackIdRef.current === trackId) {
         togglePlay();
         return;
@@ -745,8 +752,29 @@ export const RadioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     [fadeVolume],
   );
 
+  const restoreVolume = useCallback(() => {
+    const audio = audioRef.current;
+    if (
+      !audio ||
+      audio.paused ||
+      !volumeWritableRef.current ||
+      !shouldBePlayingRef.current ||
+      userPausedRef.current
+    ) {
+      return;
+    }
+    void fadeVolume(audio.volume, getTargetVolume(), FADE_IN_MS);
+  }, [fadeVolume, getTargetVolume]);
+
   const playTrackSequence = useCallback(
     (trackId: string, nextTrackId: string) => {
+      if (failedIdsRef.current.has(trackId) || failedIdsRef.current.has(nextTrackId)) {
+        const nextSet = new Set(failedIdsRef.current);
+        nextSet.delete(trackId);
+        nextSet.delete(nextTrackId);
+        failedIdsRef.current = nextSet;
+        setFailedTrackIds(nextSet);
+      }
       if (tracksRef.current.length === 0) {
         queuedNextTrackIdRef.current = nextTrackId;
         pendingTrackIdRef.current = trackId;
@@ -823,6 +851,7 @@ export const RadioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         setFailedTrackIds(nextSet);
       }
 
+      queuedNextTrackIdRef.current = null;
       void loadAndPlayIndex(idx);
     },
     [attemptPlayWithFadeIn, clearSkipTimer, loadAndPlayIndex],
@@ -831,6 +860,8 @@ export const RadioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const nextTrack = useCallback(() => {
     const nextIdx = pickNextIndex(currentIndexRef.current, 1, true);
     if (nextIdx < 0) return;
+
+    queuedNextTrackIdRef.current = null;
 
     // 若用户已暂停，切歌仅切换曲目，保持暂停不强行发声
     if (userPausedRef.current || !shouldBePlayingRef.current) {
@@ -852,6 +883,8 @@ export const RadioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       setCurrentTime(0);
       return;
     }
+
+    queuedNextTrackIdRef.current = null;
 
     let prevIdx = -1;
     if (playModeRef.current === 'shuffle') {
@@ -1053,6 +1086,7 @@ export const RadioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       togglePlay,
       playTrackById,
       fadeOutForDuration,
+      restoreVolume,
       playTrackSequence,
       ensureTrackPlaying,
       nextTrack,
@@ -1068,6 +1102,7 @@ export const RadioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       togglePlay,
       playTrackById,
       fadeOutForDuration,
+      restoreVolume,
       playTrackSequence,
       ensureTrackPlaying,
       nextTrack,
@@ -1080,13 +1115,20 @@ export const RadioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     ],
   );
 
-  const value = useMemo<RadioContextValue>(
+  const playbackValue = useMemo<RadioPlaybackValue>(
     () => ({
       tracks,
       isLoadingList,
       currentTrack,
       currentIndex,
       isPlaying,
+    }),
+    [tracks, isLoadingList, currentTrack, currentIndex, isPlaying],
+  );
+
+  const value = useMemo<RadioContextValue>(
+    () => ({
+      ...playbackValue,
       isBuffering,
       volume,
       isMuted,
@@ -1097,11 +1139,7 @@ export const RadioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       ...actionsValue,
     }),
     [
-      tracks,
-      isLoadingList,
-      currentTrack,
-      currentIndex,
-      isPlaying,
+      playbackValue,
       isBuffering,
       volume,
       isMuted,
@@ -1120,11 +1158,13 @@ export const RadioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   return (
     <RadioActionsContext.Provider value={actionsValue}>
-      <RadioContext.Provider value={value}>
-        <RadioProgressContext.Provider value={progressValue}>
-          {children}
-        </RadioProgressContext.Provider>
-      </RadioContext.Provider>
+      <RadioPlaybackContext.Provider value={playbackValue}>
+        <RadioContext.Provider value={value}>
+          <RadioProgressContext.Provider value={progressValue}>
+            {children}
+          </RadioProgressContext.Provider>
+        </RadioContext.Provider>
+      </RadioPlaybackContext.Provider>
     </RadioActionsContext.Provider>
   );
 };
@@ -1133,6 +1173,14 @@ export function useRadio(): RadioContextValue {
   const ctx = useContext(RadioContext);
   if (!ctx) {
     throw new Error('useRadio must be used within RadioProvider');
+  }
+  return ctx;
+}
+
+export function useRadioPlayback(): RadioPlaybackValue {
+  const ctx = useContext(RadioPlaybackContext);
+  if (!ctx) {
+    throw new Error('useRadioPlayback must be used within RadioProvider');
   }
   return ctx;
 }

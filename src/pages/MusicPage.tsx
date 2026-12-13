@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { TrackCard } from '../components/TrackCard';
 import { StarSparkle } from '../components/EditorialOrnaments';
-import { useRadio } from '../context/RadioContext';
+import { useRadioActions, useRadioPlayback } from '../context/RadioContext';
 import type { TrackCategoryKey } from '../types/music';
 
 type FilterValue = 'all' | Exclude<TrackCategoryKey, 'pgr'>;
@@ -13,7 +13,8 @@ const FILTERS: { value: FilterValue; label: string }[] = [
 ];
 
 export const MusicPage: React.FC = () => {
-  const { tracks, isLoadingList, currentTrack, isPlaying, playTrackById } = useRadio();
+  const { tracks, isLoadingList, currentTrack, isPlaying } = useRadioPlayback();
+  const { playTrackById } = useRadioActions();
   const [activeCategory, setActiveCategory] = useState<FilterValue>('all');
 
   const categoryCounts = useMemo(() => {
