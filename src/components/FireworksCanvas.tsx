@@ -14,7 +14,9 @@ interface FireworksCanvasProps {
   paused?: boolean;
   soundEnabled?: boolean;
   clickToLaunch?: boolean;
-  onMessagesFinished?: () => void;
+  enableMessages?: boolean;
+  getElapsedSec?: () => number | null;
+  onMessagesFinished?: (alreadyFinished?: boolean) => void;
 }
 
 type ShellKind =
@@ -275,9 +277,54 @@ const MESSAGE_INTERVAL_SEC = 4;
 const MESSAGE_FLIGHT_SEC = 0.62;
 const MESSAGE_LINE_REVEAL_MS = 1800;
 const MESSAGE_HOLD_SEC = 4;
+const MIN_JOIN_MESSAGE_REMAINING_SEC = 1.8;
 const LATIN_FONT = '500 128px "Playfair Display"';
 const HANDWRITING_FONT = '400 112px "Firework Handwriting"';
 const usesLatinFont = (char: string) => /[\p{Script=Latin}\x21-\x7e]/u.test(char);
+
+interface ScheduledMessageSlot {
+  index: number;
+  message: FireworkMessage;
+  isLast: boolean;
+  startSec: number;
+  endSec: number;
+  slotRevealMs: number;
+  holdSec: number;
+}
+
+// 依据配置原文本行数计算与视口无关的固定时间表，确保全员跨设备文字烟花严格同步
+function computeMessageSchedule(messages: FireworkMessage[]): ScheduledMessageSlot[] {
+  const slots: ScheduledMessageSlot[] = [];
+  let cursorSec = MESSAGE_INTERVAL_SEC - MESSAGE_FLIGHT_SEC;
+
+  for (let i = 0; i < messages.length; i++) {
+    const message = messages[i];
+    const isLast = i === messages.length - 1;
+    const canonicalLines = Math.max(1, message.text.split('\n').length);
+    const heartDelayMs = message.heart ? 310 : 0;
+    const canonicalLineRevealMs =
+      canonicalLines <= 2
+        ? MESSAGE_LINE_REVEAL_MS
+        : Math.round(Math.min(MESSAGE_LINE_REVEAL_MS, 4600 / canonicalLines));
+    const slotRevealMs = canonicalLines * canonicalLineRevealMs + heartDelayMs;
+    const holdSec = isLast ? 14 : MESSAGE_HOLD_SEC;
+    const durationSec = slotRevealMs / 1000 + MESSAGE_FLIGHT_SEC + holdSec + 0.35;
+
+    slots.push({
+      index: i,
+      message,
+      isLast,
+      startSec: cursorSec,
+      endSec: cursorSec + durationSec,
+      slotRevealMs,
+      holdSec,
+    });
+
+    cursorSec += durationSec + MESSAGE_INTERVAL_SEC;
+  }
+
+  return slots;
+}
 
 async function loadMessages(signal: AbortSignal): Promise<FireworkMessage[]> {
   const response = await fetch(resolveAsset('firework-messages.json'), { signal, cache: 'no-cache' });
@@ -920,6 +967,8 @@ export const FireworksCanvas = React.forwardRef<FireworksCanvasHandle, Fireworks
       paused = false,
       soundEnabled = false,
       clickToLaunch = true,
+      enableMessages = true,
+      getElapsedSec,
       onMessagesFinished,
     },
     ref,
@@ -928,6 +977,8 @@ export const FireworksCanvas = React.forwardRef<FireworksCanvasHandle, Fireworks
     const activeRef = useRef(active);
     const pausedRef = useRef(paused);
     const clickToLaunchRef = useRef(clickToLaunch);
+    const enableMessagesRef = useRef(enableMessages);
+    const getElapsedSecRef = useRef(getElapsedSec);
     const onMessagesFinishedRef = useRef(onMessagesFinished);
     const soundEngineRef = useRef<FireworkSoundEngine | null>(null);
     const launchSalvoFnRef = useRef<(() => void) | null>(null);
@@ -939,6 +990,8 @@ export const FireworksCanvas = React.forwardRef<FireworksCanvasHandle, Fireworks
     activeRef.current = active;
     pausedRef.current = paused;
     clickToLaunchRef.current = clickToLaunch;
+    enableMessagesRef.current = enableMessages;
+    getElapsedSecRef.current = getElapsedSec;
     onMessagesFinishedRef.current = onMessagesFinished;
 
     useEffect(() => {
@@ -994,7 +1047,8 @@ export const FireworksCanvas = React.forwardRef<FireworksCanvasHandle, Fireworks
       };
 
       const configRequest = new AbortController();
-      let messages: FireworkMessage[] = [];
+      let scheduleSlots: ScheduledMessageSlot[] = [];
+      let messagesLoadFailed = false;
       let cancelGlyphPrewarm: (() => void) | null = null;
 
       const scheduleGlyphPrewarm = (loadedMessages: FireworkMessage[]) => {
@@ -1044,11 +1098,14 @@ export const FireworksCanvas = React.forwardRef<FireworksCanvasHandle, Fireworks
       void loadMessages(configRequest.signal)
         .then((config) => {
           if (configRequest.signal.aborted) return;
-          messages = config;
+          scheduleSlots = computeMessageSchedule(config);
           scheduleGlyphPrewarm(config);
         })
         .catch((error: unknown) => {
-          if (!configRequest.signal.aborted) console.warn('无法加载文字烟花配置', error);
+          if (!configRequest.signal.aborted) {
+            messagesLoadFailed = true;
+            console.warn('无法加载文字烟花配置', error);
+          }
         });
 
       const hollowHeartPoints = sampleHollowHeart(108);
@@ -1112,12 +1169,14 @@ export const FireworksCanvas = React.forwardRef<FireworksCanvasHandle, Fireworks
       let lastTime = performance.now();
       let simTime = 0;
       let nextAutoLaunchIn = 0.2;
-      let messageClock = 0;
-      let messageIndex = 0;
-      let nextMessageAt = MESSAGE_INTERVAL_SEC - MESSAGE_FLIGHT_SEC;
-      let messageEndAt = -Infinity;
-      let messagePlaying = false;
-      let currentMessageIsLast = false;
+      let fallbackMessageClock = 0;
+      let manualReplayStartSimSec: number | null = null;
+      let lastDispatchedSlotIndex = -1;
+      let activeSlotEndSec = -Infinity;
+      let activeSlotIsLast = false;
+      let syncedInitialSlot = false;
+      let openingShowLaunched = false;
+      let activeMessageRunId = 0;
       let messagesFinished = false;
       let wasActive = false;
       let windX = rand(-10, 12);
@@ -1719,7 +1778,9 @@ export const FireworksCanvas = React.forwardRef<FireworksCanvasHandle, Fireworks
         }
       };
 
-      const launchMessage = (message: FireworkMessage, isLastMessage: boolean): number => {
+      const launchMessage = (slot: ScheduledMessageSlot, elapsedOffsetSec = 0): void => {
+        const { message, slotRevealMs, holdSec } = slot;
+        const runId = ++activeMessageRunId;
         const compact = width < 640;
         const portraitCompact = isMobilePortrait;
         const chars = Array.from(message.text.replace(/[ \t]+/gu, ' '));
@@ -1784,12 +1845,16 @@ export const FireworksCanvas = React.forwardRef<FireworksCanvasHandle, Fireworks
         const firstRowY = textCenterY - ((rows.length - 1) * rowStep) / 2;
         const lastIndex = rows.reduce((count, line) => count + line.glyphs.length, 0) - 1;
         const heartDelayMs = message.heart ? 310 : 0;
-        const lineRevealMs =
-          rows.length <= 2
-            ? MESSAGE_LINE_REVEAL_MS
-            : Math.round(Math.min(MESSAGE_LINE_REVEAL_MS, 4600 / rows.length));
-        const revealMs = rows.length * lineRevealMs + heartDelayMs;
-        const holdSec = isLastMessage ? 14 : MESSAGE_HOLD_SEC;
+        const textRevealBudgetMs = Math.max(600, slotRevealMs - heartDelayMs);
+        const lineRevealMs = textRevealBudgetMs / Math.max(1, rows.length);
+        const revealMs = slotRevealMs;
+        const elapsedOffsetMs = Math.max(0, elapsedOffsetSec * 1000);
+        const totalSlotMs = revealMs + (MESSAGE_FLIGHT_SEC + holdSec + 0.35) * 1000;
+        const remainingSlotMs = Math.max(0, totalSlotMs - elapsedOffsetMs);
+        const authorHoldSec = Math.max(
+          0.5,
+          (revealMs + holdSec * 1000 - Math.max(elapsedOffsetMs, revealMs)) / 1000,
+        );
 
         const heartPoints = message.heart
           ? filterGlyphPointsForSpan(hollowHeartPoints, unitPx * heartSpanScale, true)
@@ -1807,13 +1872,13 @@ export const FireworksCanvas = React.forwardRef<FireworksCanvasHandle, Fireworks
             (sum, line) => sum + line.glyphs.reduce((acc, entry) => acc + entry.points.length, 0),
             0,
           ) + heartPoints.length * 2;
-        schedule(
-          () => {
-            messageSparkReserve = 0;
-          },
-          revealMs + (MESSAGE_FLIGHT_SEC + holdSec + 0.35) * 1000,
-        );
-        centerClearUntil = simTime + MESSAGE_FLIGHT_SEC + revealMs / 1000 + holdSec + 0.25;
+        schedule(() => {
+          if (runId !== activeMessageRunId) return;
+          messageSparkReserve = 0;
+        }, remainingSlotMs);
+        centerClearUntil =
+          simTime +
+          Math.max(0, MESSAGE_FLIGHT_SEC + revealMs / 1000 + holdSec + 0.25 - elapsedOffsetSec);
         messageTopY = firstRowY - unitPx * 0.65;
         messageBottomY =
           firstRowY + (rows.length - 1) * rowStep + unitPx * 0.65 + (message.author ? 28 : 0);
@@ -1823,6 +1888,7 @@ export const FireworksCanvas = React.forwardRef<FireworksCanvasHandle, Fireworks
         const lastRow = rows[rows.length - 1];
         const showAuthor = message.author
           ? () => {
+              if (runId !== activeMessageRunId || !activeRef.current) return;
               clearAuthorTimer();
               const id = ++authorSeq;
               const authorMaxFont = portraitCompact
@@ -1842,16 +1908,18 @@ export const FireworksCanvas = React.forwardRef<FireworksCanvasHandle, Fireworks
                 name: message.author,
                 x: authorX,
                 y: authorY,
-                holdSec,
+                holdSec: authorHoldSec,
                 fontSize: authorFontSize,
               });
               authorClearTimer = window.setTimeout(() => {
                 authorClearTimer = null;
                 setAuthor((current) => (current?.id === id ? null : current));
-              }, holdSec * 1000 + 200);
+              }, authorHoldSec * 1000 + 200);
             }
           : undefined;
 
+        const totalGlyphCount = lastIndex + 1;
+        let catchupCount = 0;
         let index = 0;
         preparedRows.forEach((line, lineIndex) => {
           const rowLeft = (width - line.units * unitPx) / 2;
@@ -1864,55 +1932,70 @@ export const FireworksCanvas = React.forwardRef<FireworksCanvasHandle, Fireworks
             const silentLaunch = glyph.latin ? index % 2 === 1 : index % 3 !== 0;
             const ramp = glyph.latin ? 8 : 9;
 
-            schedule(() => {
-              if (!activeRef.current) return;
-              spawnRocket({
-                startX: targetX,
-                targetX,
-                targetY: rowY,
-                kind: 'glyph',
-                outerRamp: ramp,
-                innerRamp: ramp,
-                flightDurationOverride: MESSAGE_FLIGHT_SEC,
-                glyphPoints: points,
-                glyphSpanPx: unitPx,
-                glyphHoldSec: (revealMs - offsetMs) / 1000 + holdSec,
-                silentLaunch,
-                silentBurst: !glyph.latin && !isLast && silentLaunch,
-                isMotto: !glyph.latin,
-                onBurst: isLast && !message.heart ? showAuthor : undefined,
-              });
-            }, offsetMs);
+            const rawDelayMs = offsetMs - elapsedOffsetMs;
+            const launchDelayMs =
+              rawDelayMs >= 0
+                ? rawDelayMs
+                : Math.min(180, (catchupCount++ * 180) / Math.max(1, totalGlyphCount));
+            const glyphHoldSec =
+              rawDelayMs >= 0
+                ? (revealMs - offsetMs) / 1000 + holdSec
+                : (revealMs + holdSec * 1000 - elapsedOffsetMs - launchDelayMs) / 1000;
+
+            if (glyphHoldSec >= 0.45) {
+              schedule(() => {
+                if (!activeRef.current || runId !== activeMessageRunId) return;
+                spawnRocket({
+                  startX: targetX,
+                  targetX,
+                  targetY: rowY,
+                  kind: 'glyph',
+                  outerRamp: ramp,
+                  innerRamp: ramp,
+                  flightDurationOverride: MESSAGE_FLIGHT_SEC,
+                  glyphPoints: points,
+                  glyphSpanPx: unitPx,
+                  glyphHoldSec,
+                  silentLaunch,
+                  silentBurst: !glyph.latin && !isLast && silentLaunch,
+                  isMotto: !glyph.latin,
+                  onBurst: isLast && !message.heart ? showAuthor : undefined,
+                });
+              }, launchDelayMs);
+            }
             index++;
           });
         });
 
         if (message.heart) {
           const heartOffsetX = (widestRow / 2 + heartGap + heartWidth / 2) * unitPx;
-          schedule(() => {
-            if (!activeRef.current) return;
-            for (const side of [-1, 1]) {
-              const targetX = width / 2 + side * heartOffsetX;
-              spawnRocket({
-                startX: targetX,
-                targetX,
-                targetY: textCenterY - unitPx * 0.04,
-                kind: 'hollowHeart',
-                outerRamp: 7,
-                innerRamp: 7,
-                flightDurationOverride: MESSAGE_FLIGHT_SEC,
-                glyphPoints: heartPoints,
-                glyphSpanPx: unitPx * heartSpanScale,
-                glyphHoldSec: holdSec,
-                silentLaunch: side === 1,
-                silentBurst: side === 1,
-                onBurst: side === 1 ? showAuthor : undefined,
-              });
-            }
-          }, revealMs);
+          const heartDelayAdjustedMs = Math.max(0, revealMs - elapsedOffsetMs);
+          const heartHoldSec =
+            (revealMs + holdSec * 1000 - Math.max(elapsedOffsetMs, revealMs)) / 1000;
+          if (heartHoldSec >= 0.45) {
+            schedule(() => {
+              if (!activeRef.current || runId !== activeMessageRunId) return;
+              for (const side of [-1, 1]) {
+                const targetX = width / 2 + side * heartOffsetX;
+                spawnRocket({
+                  startX: targetX,
+                  targetX,
+                  targetY: textCenterY - unitPx * 0.04,
+                  kind: 'hollowHeart',
+                  outerRamp: 7,
+                  innerRamp: 7,
+                  flightDurationOverride: MESSAGE_FLIGHT_SEC,
+                  glyphPoints: heartPoints,
+                  glyphSpanPx: unitPx * heartSpanScale,
+                  glyphHoldSec: heartHoldSec,
+                  silentLaunch: side === 1,
+                  silentBurst: side === 1,
+                  onBurst: side === 1 ? showAuthor : undefined,
+                });
+              }
+            }, heartDelayAdjustedMs);
+          }
         }
-
-        return revealMs / 1000 + MESSAGE_FLIGHT_SEC + holdSec + 0.35;
       };
 
       const launchOpeningShow = () => {
@@ -2265,11 +2348,17 @@ export const FireworksCanvas = React.forwardRef<FireworksCanvasHandle, Fireworks
       };
 
       const replayMessages = () => {
-        messageIndex = 0;
-        messagePlaying = false;
+        activeMessageRunId++;
+        clearAuthorTimer();
+        setAuthor(null);
+        messageSparkReserve = 0;
+        const firstStartSec = scheduleSlots[0]?.startSec ?? MESSAGE_INTERVAL_SEC - MESSAGE_FLIGHT_SEC;
+        manualReplayStartSimSec = simTime - firstStartSec;
+        lastDispatchedSlotIndex = -1;
+        activeSlotEndSec = -Infinity;
+        activeSlotIsLast = false;
+        syncedInitialSlot = true;
         messagesFinished = false;
-        messageEndAt = -Infinity;
-        nextMessageAt = messageClock;
         wakeLoop();
       };
 
@@ -2311,9 +2400,30 @@ export const FireworksCanvas = React.forwardRef<FireworksCanvasHandle, Fireworks
       window.addEventListener('click', handleCommittedGestureUnlock, true);
       window.addEventListener('keydown', handleCommittedGestureUnlock, true);
 
+      const getTimelineSec = (): number => {
+        if (manualReplayStartSimSec !== null) {
+          return simTime - manualReplayStartSimSec;
+        }
+        const synced = getElapsedSecRef.current?.();
+        if (typeof synced === 'number' && Number.isFinite(synced)) {
+          return Math.max(0, synced);
+        }
+        return fallbackMessageClock;
+      };
+
       const handleVisibilityChange = () => {
         if (!document.hidden) {
           lastTime = performance.now();
+          if (activeRef.current && manualReplayStartSimSec === null) {
+            const timelineSec = getTimelineSec();
+            if (timelineSec >= activeSlotEndSec) {
+              activeMessageRunId++;
+              messageSparkReserve = 0;
+              centerClearUntil = 0;
+              clearAuthorTimer();
+              setAuthor(null);
+            }
+          }
           if (activeRef.current || rockets.length > 0 || sparks.length > 0 || glows.length > 0) {
             wakeLoop();
           }
@@ -2336,46 +2446,125 @@ export const FireworksCanvas = React.forwardRef<FireworksCanvasHandle, Fireworks
         if (isActiveNow && !wasActive) {
           wasActive = true;
           centerClearUntil = 0;
-          messageClock = 0;
-          messageIndex = 0;
-          nextMessageAt = MESSAGE_INTERVAL_SEC - MESSAGE_FLIGHT_SEC;
-          messageEndAt = -Infinity;
-          messagePlaying = false;
-          currentMessageIsLast = false;
-          messagesFinished = false;
+          fallbackMessageClock = 0;
+          manualReplayStartSimSec = null;
+          lastDispatchedSlotIndex = -1;
+          activeSlotEndSec = -Infinity;
+          activeSlotIsLast = false;
+          syncedInitialSlot = false;
+          openingShowLaunched = false;
+          activeMessageRunId++;
+          const shouldPlayMessages = enableMessagesRef.current;
+          messagesFinished = !shouldPlayMessages;
           if (!pausedRef.current) {
-            launchOpeningShow();
-            nextAutoLaunchIn = 3.6;
+            const initialTimelineSec = shouldPlayMessages ? getTimelineSec() : 0;
+            if (!shouldPlayMessages || initialTimelineSec <= 2.5) {
+              launchOpeningShow();
+              openingShowLaunched = true;
+              nextAutoLaunchIn = 3.6;
+            } else {
+              nextAutoLaunchIn = 0.45;
+            }
           }
         } else if (!isActiveNow && wasActive) {
           wasActive = false;
           centerClearUntil = 0;
+          manualReplayStartSimSec = null;
+          syncedInitialSlot = false;
+          openingShowLaunched = false;
+          activeMessageRunId++;
+          messageSparkReserve = 0;
           clearAllTimers();
           rockets.length = 0;
           recycleAllSparks();
           glows.length = 0;
+          clearAuthorTimer();
           setAuthor(null);
         }
 
         if (isActiveNow && !pausedRef.current && !document.hidden) {
-          messageClock += rawDt;
-          if (messagePlaying && messageClock >= messageEndAt) {
-            messagePlaying = false;
-            if (currentMessageIsLast) {
-              messagesFinished = true;
-              onMessagesFinishedRef.current?.();
+          fallbackMessageClock += rawDt;
+
+          const allowMessages = enableMessagesRef.current || manualReplayStartSimSec !== null;
+          if (allowMessages && messagesLoadFailed && !messagesFinished) {
+            messagesFinished = true;
+            onMessagesFinishedRef.current?.(true);
+            if (!openingShowLaunched) {
+              launchOpeningShow();
+              openingShowLaunched = true;
+              nextAutoLaunchIn = 3.6;
             }
-            nextMessageAt = currentMessageIsLast
-              ? Infinity
-              : messageEndAt + MESSAGE_INTERVAL_SEC;
-          }
-          if (!messagePlaying && messages.length > 0 && messageClock >= nextMessageAt) {
-            const launchIndex = messageIndex;
-            const message = messages[launchIndex];
-            messageIndex = (messageIndex + 1) % messages.length;
-            currentMessageIsLast = launchIndex === messages.length - 1;
-            messageEndAt = messageClock + launchMessage(message, currentMessageIsLast);
-            messagePlaying = true;
+          } else if (allowMessages && scheduleSlots.length > 0) {
+            const timelineSec = getTimelineSec();
+            const lastSlot = scheduleSlots[scheduleSlots.length - 1];
+
+            if (!syncedInitialSlot) {
+              syncedInitialSlot = true;
+              if (timelineSec >= lastSlot.endSec) {
+                lastDispatchedSlotIndex = scheduleSlots.length - 1;
+                activeSlotEndSec = lastSlot.endSec;
+                activeSlotIsLast = true;
+                messagesFinished = true;
+                onMessagesFinishedRef.current?.(true);
+                if (!openingShowLaunched) {
+                  launchOpeningShow();
+                  openingShowLaunched = true;
+                  nextAutoLaunchIn = 3.6;
+                }
+              } else {
+                const currentIdx = scheduleSlots.findIndex((slot) => slot.endSec > timelineSec);
+                if (currentIdx !== -1) {
+                  const slot = scheduleSlots[currentIdx];
+                  if (timelineSec < slot.startSec) {
+                    lastDispatchedSlotIndex = currentIdx - 1;
+                    if (currentIdx === 0 && !openingShowLaunched) {
+                      launchOpeningShow();
+                      openingShowLaunched = true;
+                      nextAutoLaunchIn = 3.6;
+                    }
+                  } else {
+                    lastDispatchedSlotIndex = currentIdx;
+                    activeSlotEndSec = slot.endSec;
+                    activeSlotIsLast = slot.isLast;
+                    const remainingSec = slot.endSec - timelineSec;
+                    if (remainingSec >= MIN_JOIN_MESSAGE_REMAINING_SEC) {
+                      launchMessage(slot, timelineSec - slot.startSec);
+                    }
+                  }
+                }
+              }
+            } else {
+              if (activeSlotIsLast && !messagesFinished && timelineSec >= activeSlotEndSec) {
+                messagesFinished = true;
+                onMessagesFinishedRef.current?.(false);
+              }
+
+              while (lastDispatchedSlotIndex + 1 < scheduleSlots.length) {
+                const nextSlot = scheduleSlots[lastDispatchedSlotIndex + 1];
+                if (timelineSec < nextSlot.startSec) break;
+
+                lastDispatchedSlotIndex = nextSlot.index;
+                activeSlotEndSec = nextSlot.endSec;
+                activeSlotIsLast = nextSlot.isLast;
+
+                if (timelineSec >= nextSlot.endSec) {
+                  if (nextSlot.isLast && !messagesFinished) {
+                    messagesFinished = true;
+                    onMessagesFinishedRef.current?.(true);
+                  }
+                  continue;
+                }
+
+                const elapsedInSlot = Math.max(0, timelineSec - nextSlot.startSec);
+                const remainingSec = nextSlot.endSec - timelineSec;
+                if (elapsedInSlot <= 0.5) {
+                  launchMessage(nextSlot, 0);
+                } else if (remainingSec >= MIN_JOIN_MESSAGE_REMAINING_SEC) {
+                  launchMessage(nextSlot, elapsedInSlot);
+                }
+                break;
+              }
+            }
           }
 
           const autoLaunchRate = (messagesFinished ? 0.66 : 1) * (isMobilePortrait ? 1.18 : 1);

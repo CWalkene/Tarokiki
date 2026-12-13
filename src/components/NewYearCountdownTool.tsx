@@ -15,9 +15,12 @@ import { resolveAsset } from '../utils/assets';
 import { useRadioActions, useRadioPlayback } from '../context/RadioContext';
 
 const TARGET_2027_MS = new Date(2027, 0, 1, 0, 0, 0, 0).getTime();
+const LATE_JOIN_WINDOW_MS = 5 * 60 * 1000;
 const PREVIEW_LEAD_MS = 15_000;
 const COUNTDOWN_START_TRACK_ID = 'a-small-miracle';
 const COUNTDOWN_NEXT_TRACK_ID = 'unwavering-startorch-cn';
+
+type FireworkShowMode = 'none' | 'live' | 'replay';
 
 interface InternetClockAnchor {
   serverTimeMs: number;
@@ -126,6 +129,8 @@ export const NewYearCountdownTool: React.FC = () => {
   const previewOffsetRef = useRef<number | null>(null);
   const finalTenTriggeredRef = useRef(false);
   const celebrationTriggeredRef = useRef(false);
+  const initialPhaseResolvedRef = useRef(false);
+  const enteredAfterNewYearRef = useRef(false);
   const chromeRevealTimerRef = useRef<number | null>(null);
   const [searchParams] = useSearchParams();
   const {
@@ -140,6 +145,7 @@ export const NewYearCountdownTool: React.FC = () => {
   const diffMsRef = useRef<number>(0);
   const [previewOffsetMs, setPreviewOffsetMs] = useState<number | null>(null);
   const [nowMs, setNowMs] = useState<number | null>(null);
+  const [fireworkShowMode, setFireworkShowMode] = useState<FireworkShowMode>('none');
   const [fireworksPaused, setFireworksPaused] = useState(false);
   const [soundEnabled, setSoundEnabled] = useState(true);
   const [chromeRevealed, setChromeRevealed] = useState(false);
@@ -248,6 +254,8 @@ export const NewYearCountdownTool: React.FC = () => {
   const diffMs = clockReady ? TARGET_2027_MS - nowMs : 0;
   diffMsRef.current = diffMs;
   const isNewYear = clockReady && diffMs <= 0;
+  const isFireworkShow = isNewYear && fireworkShowMode !== 'none';
+  const isLiveShow = isNewYear && fireworkShowMode === 'live';
   const isPreviewMode = previewOffsetMs !== null;
 
   // 倒计时阶段：仅保留 时 : 分 : 秒
@@ -259,21 +267,21 @@ export const NewYearCountdownTool: React.FC = () => {
   const remSeconds = remainingTotalSec % 60;
 
   useEffect(() => {
-    const interactionDisabled = !clockReady || isFinalTenSeconds || isNewYear;
+    const interactionDisabled = !clockReady || isFinalTenSeconds || isFireworkShow;
     document.documentElement.classList.toggle(
       'ny-sky-interaction-disabled',
       interactionDisabled,
     );
     document.documentElement.classList.toggle(
       'ny-countdown-chrome-hidden',
-      isFinalTenSeconds || (isNewYear && !chromeRevealed),
+      isFinalTenSeconds || (isLiveShow && !chromeRevealed),
     );
 
     return () => {
       document.documentElement.classList.remove('ny-sky-interaction-disabled');
       document.documentElement.classList.remove('ny-countdown-chrome-hidden');
     };
-  }, [chromeRevealed, clockReady, isFinalTenSeconds, isNewYear]);
+  }, [chromeRevealed, clockReady, isFinalTenSeconds, isFireworkShow, isLiveShow]);
 
   useEffect(
     () => () => {
@@ -330,11 +338,26 @@ export const NewYearCountdownTool: React.FC = () => {
   }, [fadeOutForDuration, isFinalTenSeconds]);
 
   useEffect(() => {
-    if (!isNewYear || celebrationTriggeredRef.current) return;
+    if (!clockReady) return;
+    if (!initialPhaseResolvedRef.current) {
+      initialPhaseResolvedRef.current = true;
+      if (diffMsRef.current <= 0) {
+        const elapsedMs = -diffMsRef.current;
+        if (elapsedMs >= LATE_JOIN_WINDOW_MS) {
+          // 跨年超过 5 分钟后再进入或切回倒计时页时，保持静默正计时，不自动触发烟花秀
+          enteredAfterNewYearRef.current = true;
+          return;
+        }
+        // 跨年后 5 分钟内进入视为错过跨年瞬间，直接同步加入现场烟花秀
+        enteredAfterNewYearRef.current = false;
+      }
+    }
+    if (!isNewYear || enteredAfterNewYearRef.current || celebrationTriggeredRef.current) return;
     celebrationTriggeredRef.current = true;
+    setFireworkShowMode('live');
     playTrackSequence(COUNTDOWN_START_TRACK_ID, COUNTDOWN_NEXT_TRACK_ID);
     releaseFadeOutResources();
-  }, [isNewYear, playTrackSequence, releaseFadeOutResources]);
+  }, [clockReady, isNewYear, playTrackSequence, releaseFadeOutResources]);
 
   // 正计时阶段：2027年已过去 时 : 分 : 秒
   const elapsedTotalSec = isNewYear ? Math.floor(-diffMs / 1000) : 0;
@@ -371,6 +394,9 @@ export const NewYearCountdownTool: React.FC = () => {
     }
     finalTenTriggeredRef.current = false;
     celebrationTriggeredRef.current = false;
+    initialPhaseResolvedRef.current = true;
+    enteredAfterNewYearRef.current = false;
+    setFireworkShowMode('none');
     setChromeRevealed(false);
     const realInternetNow = anchor.serverTimeMs + (performance.now() - anchor.performanceMs);
     const offset = TARGET_2027_MS - PREVIEW_LEAD_MS - realInternetNow;
@@ -388,6 +414,8 @@ export const NewYearCountdownTool: React.FC = () => {
     const shouldRestoreVol = finalTenTriggeredRef.current && !celebrationTriggeredRef.current;
     finalTenTriggeredRef.current = false;
     celebrationTriggeredRef.current = false;
+    initialPhaseResolvedRef.current = true;
+    setFireworkShowMode('none');
     setChromeRevealed(false);
     previewOffsetRef.current = null;
     setPreviewOffsetMs(null);
@@ -397,13 +425,41 @@ export const NewYearCountdownTool: React.FC = () => {
     }
     const anchor = internetClockRef.current;
     if (anchor) {
-      setNowMs(anchor.serverTimeMs + (performance.now() - anchor.performanceMs));
+      const realNow = anchor.serverTimeMs + (performance.now() - anchor.performanceMs);
+      const realDiffMs = TARGET_2027_MS - realNow;
+      enteredAfterNewYearRef.current = realDiffMs <= 0 && -realDiffMs >= LATE_JOIN_WINDOW_MS;
+      setNowMs(realNow);
     }
   }, [restoreVolume]);
 
-  const handleMessagesFinished = useCallback(() => {
+  const getElapsedSec = useCallback((): number | null => {
+    const anchor = internetClockRef.current;
+    if (!anchor) return null;
+    const internetNow =
+      anchor.serverTimeMs +
+      (performance.now() - anchor.performanceMs) +
+      (previewOffsetRef.current ?? 0);
+    return (internetNow - TARGET_2027_MS) / 1000;
+  }, []);
+
+  const handleStartReplayShow = useCallback(() => {
+    fireworksRef.current?.unlockAudio(false);
+    setFireworksPaused(false);
+    setFireworkShowMode('replay');
+  }, []);
+
+  const handleExitReplayShow = useCallback(() => {
+    setFireworkShowMode('none');
+  }, []);
+
+  const handleMessagesFinished = useCallback((alreadyFinished = false) => {
     if (chromeRevealTimerRef.current !== null) {
       window.clearTimeout(chromeRevealTimerRef.current);
+      chromeRevealTimerRef.current = null;
+    }
+    if (alreadyFinished) {
+      setChromeRevealed(true);
+      return;
     }
     chromeRevealTimerRef.current = window.setTimeout(() => {
       chromeRevealTimerRef.current = null;
@@ -434,10 +490,12 @@ export const NewYearCountdownTool: React.FC = () => {
     <>
       <FireworksCanvas
         ref={fireworksRef}
-        active={isNewYear}
+        active={isFireworkShow}
         paused={fireworksPaused}
         soundEnabled={soundEnabled}
-        clickToLaunch={isNewYear}
+        clickToLaunch={isFireworkShow}
+        enableMessages={isLiveShow}
+        getElapsedSec={getElapsedSec}
         onMessagesFinished={handleMessagesFinished}
       />
 
@@ -446,7 +504,7 @@ export const NewYearCountdownTool: React.FC = () => {
         className="relative z-10 flex flex-1 flex-col items-center justify-center py-6 text-center"
       >
         <div
-          data-celebrating={isNewYear ? 'true' : 'false'}
+          data-celebrating={isFireworkShow ? 'true' : 'false'}
           className="ny-stage-shell flex w-full flex-col items-center"
         >
           {/* 主标题（保持大字号渲染，跨年时纯 GPU 缩小，避免逐帧重排与发糊） */}
@@ -502,19 +560,44 @@ export const NewYearCountdownTool: React.FC = () => {
               </p>
             )}
 
-            {isNewYear && (
-              <p className="font-body mt-4 text-xs tracking-wide text-[#f5eaf2]/70 sm:mt-5">
-                点击夜空任意处即可点亮专属烟花
-              </p>
+            {isFireworkShow && (
+              <div className="mt-4 flex flex-col items-center gap-3 sm:mt-5">
+                <p className="font-body text-xs tracking-wide text-[#f5eaf2]/70">
+                  点击夜空任意处即可点亮专属烟花
+                </p>
+                {fireworkShowMode === 'replay' && (
+                  <button
+                    type="button"
+                    onClick={handleExitReplayShow}
+                    className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-white/18 bg-white/[0.08] px-4 py-1.5 text-xs font-medium text-[var(--color-ink-soft)] backdrop-blur-md transition-all hover:border-white/30 hover:text-[var(--color-ink)] active:scale-95"
+                  >
+                    <RotateCcw className="h-3.5 w-3.5" />
+                    <span>返回正计时</span>
+                  </button>
+                )}
+              </div>
+            )}
+
+            {isNewYear && !isFireworkShow && (
+              <div className="mt-8 flex items-center justify-center sm:mt-10">
+                <button
+                  type="button"
+                  onClick={handleStartReplayShow}
+                  className="inline-flex cursor-pointer items-center gap-2 rounded-full border border-[#f5d39b]/45 bg-gradient-to-r from-[var(--color-rose)]/22 to-[var(--color-violet)]/22 px-5 py-2.5 text-sm font-medium text-[#fff4fa] shadow-[0_0_24px_-8px_rgba(239,177,201,0.5)] backdrop-blur-md transition-all hover:scale-[1.03] hover:border-[#f5d39b]/75 active:scale-95"
+                >
+                  <Sparkles className="h-4 w-4 text-[var(--color-gold)]" />
+                  <span>重温烟花秀</span>
+                </button>
+              </div>
             )}
 
             {debugMode && (
               <div
                 className={`flex flex-wrap items-center justify-center gap-2 ${
-                  isNewYear ? 'mt-4 sm:mt-5' : 'mt-8 gap-2.5 sm:mt-10'
+                  isFireworkShow ? 'mt-4 sm:mt-5' : 'mt-8 gap-2.5 sm:mt-10'
                 }`}
               >
-          {isNewYear ? (
+          {isFireworkShow ? (
             <>
               <button
                 type="button"
