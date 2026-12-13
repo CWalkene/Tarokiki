@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { X } from 'lucide-react';
 import { useLocation } from 'react-router-dom';
-import { useRadio } from '../context/RadioContext';
+import { useRadioActions } from '../context/RadioContext';
 import { resolveAsset } from '../utils/assets';
 import { phoebeVoice } from '../utils/phoebeVoice';
 import { collectTextPlatforms, type TextPlatform } from '../utils/textPlatforms';
@@ -128,8 +128,7 @@ function isInFixedOrStickyContext(el: HTMLElement): boolean {
 
 export const PhoebePet: React.FC<PhoebePetProps> = ({ ready = true }) => {
   const { pathname } = useLocation();
-  const { isMuted, volume, setDucking } = useRadio();
-  const isEffectivelyMuted = isMuted || volume <= 0.001;
+  const { setDucking } = useRadioActions();
   const [phase, setPhase] = useState<PetPhase>('hidden');
   const [isDragging, setIsDragging] = useState(false);
   const [isDismissing, setIsDismissing] = useState(false);
@@ -139,29 +138,19 @@ export const PhoebePet: React.FC<PhoebePetProps> = ({ ready = true }) => {
   const [menuVisible, setMenuVisible] = useState(false);
   const [menuPlacement, setMenuPlacement] = useState<MenuPlacement>('above');
 
-  const isMutedRef = useRef<boolean>(isEffectivelyMuted);
-  isMutedRef.current = isEffectivelyMuted;
-
   const speakIntro = useCallback(() => {
-    phoebeVoice.playIntro({ muted: isMutedRef.current, onSpeakingChange: setDucking });
+    phoebeVoice.playIntro({ onSpeakingChange: setDucking });
   }, [setDucking]);
 
   const speakRandom = useCallback(
     (cooldownMs?: number) => {
       phoebeVoice.playRandom({
-        muted: isMutedRef.current,
         cooldownMs,
         onSpeakingChange: setDucking,
       });
     },
     [setDucking],
   );
-
-  useEffect(() => {
-    if (isEffectivelyMuted) {
-      phoebeVoice.stop();
-    }
-  }, [isEffectivelyMuted]);
 
   useEffect(() => {
     if (!ready) return;
@@ -1239,7 +1228,10 @@ export const PhoebePet: React.FC<PhoebePetProps> = ({ ready = true }) => {
         observer = null;
         schedulePeekInit();
       });
-      observer.observe(document.body, { childList: true, subtree: true });
+      observer.observe(document.getElementById('main-content') ?? document.body, {
+        childList: true,
+        subtree: true,
+      });
     }
 
     return () => {
@@ -1322,17 +1314,16 @@ export const PhoebePet: React.FC<PhoebePetProps> = ({ ready = true }) => {
     const handleScroll = () => {
       if (peekRef.current.phase !== 'active') return;
       lastScrollAtRef.current = performance.now();
-      if (physRef.current.dragging) {
-        if (scrollRafRef.current !== null) return;
-        scrollRafRef.current = window.requestAnimationFrame(() => {
-          scrollRafRef.current = null;
-          if (peekRef.current.phase === 'active' && physRef.current.dragging) {
-            refreshPlatforms(false);
-          }
-        });
-        return;
-      }
-      syncStandingOnScroll();
+      if (scrollRafRef.current !== null) return;
+      scrollRafRef.current = window.requestAnimationFrame(() => {
+        scrollRafRef.current = null;
+        if (peekRef.current.phase !== 'active') return;
+        if (physRef.current.dragging) {
+          refreshPlatforms(false);
+        } else {
+          syncStandingOnScroll();
+        }
+      });
     };
 
     const resyncPeekLayout = () => {

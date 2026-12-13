@@ -29,7 +29,6 @@ const PRELOAD_CONCURRENCY = 4;
 const WEB_AUDIO_GAIN = 1;
 
 export interface PlayVoiceOptions {
-  muted?: boolean;
   cooldownMs?: number;
   onSpeakingChange?: (speaking: boolean) => void;
 }
@@ -129,7 +128,7 @@ class PhoebeVoicePlayer {
   }
 
   private canPlayNow(options?: PlayVoiceOptions): boolean {
-    if (typeof window === 'undefined' || options?.muted || this.isSpeaking) return false;
+    if (typeof window === 'undefined' || this.isSpeaking) return false;
     const now = performance.now();
     const cooldownMs = options?.cooldownMs ?? 240;
     return now - this.lastPlayedAt >= cooldownMs;

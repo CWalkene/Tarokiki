@@ -9,8 +9,24 @@ export interface TextPlatform {
   topOffset: number;
 }
 
-const PLATFORM_SELECTOR =
-  'h1, h2, h3, h4, h5, h6, p, dt, dd, blockquote, label, time, a, button, span, [data-pet-perch]';
+const PLATFORM_TAGS = new Set([
+  'H1',
+  'H2',
+  'H3',
+  'H4',
+  'H5',
+  'H6',
+  'P',
+  'DT',
+  'DD',
+  'BLOCKQUOTE',
+  'LABEL',
+  'TIME',
+  'A',
+  'BUTTON',
+  'SPAN',
+]);
+const SKIPPED_SUBTREE_TAGS = new Set(['SCRIPT', 'STYLE', 'NOSCRIPT', 'TEMPLATE']);
 const PARENT_TEXT_BLOCK_SELECTOR = 'h1, h2, h3, h4, h5, h6, p, dt, dd, blockquote, label, time';
 const MIN_PLATFORM_WIDTH = 24;
 
@@ -110,20 +126,34 @@ function collectTextLineRects(el: HTMLElement): DOMRect[] {
  */
 export function collectTextPlatforms(vw: number, vh: number): TextPlatform[] {
   const scopeRoot = document.getElementById('root') ?? document.body;
-  const nodes = scopeRoot.querySelectorAll<HTMLElement>(PLATFORM_SELECTOR);
   const platforms: TextPlatform[] = [];
+  const compactInteractiveCache = new WeakMap<HTMLElement, boolean>();
 
-  for (let i = 0; i < nodes.length; i += 1) {
-    const el = nodes[i];
+  // 使用 TreeWalker 整棵子树裁剪掉桌宠、电台、隐藏区域与 SVG，避免对内部大量子孙逐个 closest
+  const walker = document.createTreeWalker(scopeRoot, NodeFilter.SHOW_ELEMENT, {
+    acceptNode(node) {
+      if (!(node instanceof HTMLElement)) {
+        return NodeFilter.FILTER_REJECT;
+      }
+      if (
+        SKIPPED_SUBTREE_TAGS.has(node.tagName) ||
+        node.getAttribute('data-phoebe-pet') === 'true' ||
+        node.getAttribute('data-radio-dock') === 'true' ||
+        node.getAttribute('aria-hidden') === 'true'
+      ) {
+        return NodeFilter.FILTER_REJECT;
+      }
+      if (PLATFORM_TAGS.has(node.tagName) || node.hasAttribute('data-pet-perch')) {
+        return NodeFilter.FILTER_ACCEPT;
+      }
+      return NodeFilter.FILTER_SKIP;
+    },
+  });
 
-    // 排除桌宠自身、底部悬浮电台及隐藏辅助节点
-    if (
-      el.closest('[data-phoebe-pet="true"]') ||
-      el.closest('[data-radio-dock="true"]') ||
-      el.closest('[aria-hidden="true"]')
-    ) {
-      continue;
-    }
+  let currentNode = walker.nextNode();
+  while (currentNode) {
+    const el = currentNode as HTMLElement;
+    currentNode = walker.nextNode();
 
     const rect = el.getBoundingClientRect();
     if (
@@ -184,8 +214,15 @@ export function collectTextPlatforms(vw: number, vh: number): TextPlatform[] {
 
     // 嵌套在已采集的紧凑按钮内的子元素不重复生成平台
     const parentInteractive = el.parentElement?.closest<HTMLElement>('a, button');
-    if (parentInteractive && parentInteractive.getBoundingClientRect().height <= 78) {
-      continue;
+    if (parentInteractive) {
+      let isCompactParent = compactInteractiveCache.get(parentInteractive);
+      if (isCompactParent === undefined) {
+        isCompactParent = parentInteractive.getBoundingClientRect().height <= 78;
+        compactInteractiveCache.set(parentInteractive, isCompactParent);
+      }
+      if (isCompactParent) {
+        continue;
+      }
     }
 
     if ((isInteractive || tag === 'SPAN') && rect.height <= 68 && hasVisualBox(el, style)) {
