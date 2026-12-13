@@ -319,6 +319,7 @@ export const NewYearCountdownTool: React.FC = () => {
   const startPreviewCountdown = useCallback(() => {
     const anchor = internetClockRef.current;
     if (!anchor) return;
+    fireworksRef.current?.unlockAudio(false);
     if (chromeRevealTimerRef.current !== null) {
       window.clearTimeout(chromeRevealTimerRef.current);
       chromeRevealTimerRef.current = null;
@@ -367,17 +368,19 @@ export const NewYearCountdownTool: React.FC = () => {
 
   const handleLaunchSalvo = useCallback(() => {
     setFireworksPaused(false);
+    fireworksRef.current?.unlockAudio(false);
     fireworksRef.current?.launchSalvo();
   }, []);
 
   const handlePlayFireworkMessages = useCallback(() => {
     setFireworksPaused(false);
+    fireworksRef.current?.unlockAudio(false);
     fireworksRef.current?.playMessages();
   }, []);
 
   const handleToggleSound = useCallback(() => {
     if (!soundEnabled) {
-      fireworksRef.current?.unlockAudio();
+      fireworksRef.current?.unlockAudio(true);
     }
     setSoundEnabled((enabled) => !enabled);
   }, [soundEnabled]);

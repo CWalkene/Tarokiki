@@ -6,7 +6,7 @@ export interface FireworksCanvasHandle {
   launchSalvo: () => void;
   playMessages: () => void;
   launchAt: (clientX: number, clientY: number) => void;
-  unlockAudio: () => void;
+  unlockAudio: (force?: boolean) => void;
 }
 
 interface FireworksCanvasProps {
@@ -926,7 +926,8 @@ export const FireworksCanvas = React.forwardRef<FireworksCanvasHandle, Fireworks
         launchSalvo: () => launchSalvoFnRef.current?.(),
         playMessages: () => playMessagesFnRef.current?.(),
         launchAt: (x: number, y: number) => launchAtFnRef.current?.(x, y),
-        unlockAudio: () => soundEngineRef.current?.unlockFromUserGesture(true),
+        unlockAudio: (force = true) =>
+          soundEngineRef.current?.unlockFromUserGesture({ force, recreateIfSuspended: true }),
       }),
       [],
     );
@@ -2256,7 +2257,18 @@ export const FireworksCanvas = React.forwardRef<FireworksCanvasHandle, Fireworks
         if (target?.closest(INTERACTIVE_SELECTOR)) return;
         launchAtPoint(event.clientX, event.clientY);
       };
+      // iOS Safari 中 pointerdown 不一定被视为有效音频激活手势，需同时在 touchend / pointerup / click 中解锁
+      const handleSoftGestureUnlock = () => {
+        soundEngineRef.current?.unlockFromUserGesture();
+      };
+      const handleCommittedGestureUnlock = () => {
+        soundEngineRef.current?.unlockFromUserGesture({ recreateIfSuspended: true });
+      };
       window.addEventListener('pointerdown', handlePointerDown, true);
+      window.addEventListener('touchend', handleSoftGestureUnlock, true);
+      window.addEventListener('pointerup', handleSoftGestureUnlock, true);
+      window.addEventListener('click', handleCommittedGestureUnlock, true);
+      window.addEventListener('keydown', handleCommittedGestureUnlock, true);
 
       const handleVisibilityChange = () => {
         if (!document.hidden) {
@@ -2785,6 +2797,10 @@ export const FireworksCanvas = React.forwardRef<FireworksCanvasHandle, Fireworks
         window.removeEventListener('orientationchange', resize);
         window.visualViewport?.removeEventListener('resize', resize);
         window.removeEventListener('pointerdown', handlePointerDown, true);
+        window.removeEventListener('touchend', handleSoftGestureUnlock, true);
+        window.removeEventListener('pointerup', handleSoftGestureUnlock, true);
+        window.removeEventListener('click', handleCommittedGestureUnlock, true);
+        window.removeEventListener('keydown', handleCommittedGestureUnlock, true);
         document.removeEventListener('visibilitychange', handleVisibilityChange);
         launchSalvoFnRef.current = null;
         playMessagesFnRef.current = null;
