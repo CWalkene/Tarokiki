@@ -1088,14 +1088,14 @@ const SHELL_PAIRS: readonly [number, number][] = [
 
 const pickKind = (): ShellKind => {
   const r = Math.random();
-  if (r < 0.21) return 'kamuro';
-  if (r < 0.42) return 'chrysanthemumPistil';
-  if (r < 0.55) return 'silverStrobe';
-  if (r < 0.65) return 'goldenPalm';
-  if (r < 0.73) return 'senrinCluster';
-  if (r < 0.80) return 'peonyClassic';
-  if (r < 0.90) return 'solidHeart';
-  return 'solidStar';
+  if (r < 0.2) return 'solidHeart';
+  if (r < 0.4) return 'solidStar';
+  if (r < 0.56) return 'kamuro';
+  if (r < 0.72) return 'chrysanthemumPistil';
+  if (r < 0.81) return 'silverStrobe';
+  if (r < 0.89) return 'goldenPalm';
+  if (r < 0.95) return 'senrinCluster';
+  return 'peonyClassic';
 };
 
 export const FireworksCanvas = React.forwardRef<FireworksCanvasHandle, FireworksCanvasProps>(
@@ -2937,22 +2937,26 @@ export const FireworksCanvas = React.forwardRef<FireworksCanvasHandle, Fireworks
               }
             } else {
               const roll = Math.random();
-              if (simTime - lastPhoebeAt >= 5 || roll < 0.4) {
+              if (simTime - lastPhoebeAt >= 5 || roll < 0.3) {
                 spawnPhoebeRocket();
                 nextAutoLaunchIn = rand(1.3, 1.9) * autoLaunchRate;
-              } else if (roll < 0.62) {
+              } else if (roll < 0.56) {
                 const offset = isMobilePortrait ? rand(0.2, 0.3) : rand(0.16, 0.34);
                 const ty = isMobilePortrait
                   ? rand(height * 0.14, height * 0.38)
                   : rand(height * 0.14, height * 0.34);
-                const kind = pick([
-                  'kamuro',
-                  'chrysanthemumPistil',
-                  'silverStrobe',
-                  'goldenPalm',
-                  'solidHeart',
-                  'solidStar',
-                ] as const);
+                const pairRoll = Math.random();
+                const kind: ShellKind =
+                  pairRoll < 0.2
+                    ? 'solidHeart'
+                    : pairRoll < 0.4
+                      ? 'solidStar'
+                      : pick([
+                          'kamuro',
+                          'chrysanthemumPistil',
+                          'silverStrobe',
+                          'goldenPalm',
+                        ] as const);
                 const [outerRamp, innerRamp] = pick(SHELL_PAIRS);
                 const sc = isMobilePortrait ? rand(1.06, 1.28) : rand(1.18, 1.42);
                 spawnRocket({
@@ -2973,7 +2977,7 @@ export const FireworksCanvas = React.forwardRef<FireworksCanvasHandle, Fireworks
                   silentLaunch: true,
                 });
                 nextAutoLaunchIn = rand(1.15, 1.75) * autoLaunchRate;
-              } else if (roll < 0.74) {
+              } else if (roll < 0.7) {
                 const burstCount = isMobilePortrait ? 2 : 3;
                 for (let i = 0; i < burstCount; i++) {
                   schedule(() => {
