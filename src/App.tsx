@@ -6,8 +6,13 @@ import { OpeningGate } from './components/OpeningGate';
 import { RadioDock } from './components/RadioDock';
 import { RadioProvider, useRadioActions } from './context/RadioContext';
 import { type GatePhase, HomePage } from './pages/HomePage';
-import { LivePage } from './pages/LivePage';
-import { AboutPage, MusicPage, NewYearCountdownPage, ToolsPage } from './utils/routePreload';
+import {
+  AboutPage,
+  LivePage,
+  MusicPage,
+  NewYearCountdownPage,
+  ToolsPage,
+} from './utils/routePreload';
 import { forceScrollToTop } from './utils/scroll';
 
 const loadPhoebePet = () =>

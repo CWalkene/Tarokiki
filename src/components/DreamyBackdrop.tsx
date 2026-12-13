@@ -1,12 +1,13 @@
-import React, { useEffect, useLayoutEffect, useState } from 'react';
+import React, { Suspense, useEffect, useLayoutEffect, useState } from 'react';
 import { useLocation } from 'react-router-dom';
 import { resolveAsset } from '../utils/assets';
 import {
+  CONCERT_BACKDROP_ASSET,
   isConcertBackdropReady,
   preloadConcertBackdrop,
   subscribeConcertBackdropReady,
 } from '../utils/concertBackdrop';
-import { NewYearStarfield } from './NewYearStarfield';
+import { NewYearStarfield } from '../utils/routePreload';
 
 export const DreamyBackdrop: React.FC = () => {
   const { pathname } = useLocation();
@@ -58,20 +59,22 @@ export const DreamyBackdrop: React.FC = () => {
         }}
       />
 
-      {/* 新年倒计时专属：极夜黑丝绒高对比度暗色调背景 */}
-      <div
-        aria-hidden="true"
-        className={`pointer-events-none fixed inset-0 z-0 overflow-hidden bg-[#030208] [contain:strict] ${
-          isDarkToolPage ? 'visible' : 'invisible'
-        }`}
-        style={{
-          backgroundImage: 'linear-gradient(180deg, #020106 0%, #030208 55%, #020106 100%)',
-        }}
-      >
-        <NewYearStarfield />
-      </div>
+      {/* 新年倒计时专属：仅进入倒计时页时挂载星空画布，避免全站空跑帧循环 */}
+      {isDarkToolPage && (
+        <div
+          aria-hidden="true"
+          className="pointer-events-none fixed inset-0 z-0 overflow-hidden bg-[#030208] [contain:strict]"
+          style={{
+            backgroundImage: 'linear-gradient(180deg, #020106 0%, #030208 55%, #020106 100%)',
+          }}
+        >
+          <Suspense fallback={null}>
+            <NewYearStarfield />
+          </Suspense>
+        </div>
+      )}
 
-      {/* 演出页专属：仅在进入演出页或空闲预热就绪后挂载大图，避免抢占首屏带宽与常驻纹理显存 */}
+      {/* 演出页专属：仅在进入演出页或悬停预热就绪后挂载大图，避免抢占首屏带宽与常驻纹理显存 */}
       {concertMounted && (
         <div
           aria-hidden="true"
@@ -82,7 +85,7 @@ export const DreamyBackdrop: React.FC = () => {
           }`}
         >
           <img
-            src={resolveAsset('images/concerts/originals/shanghai.png')}
+            src={resolveAsset(CONCERT_BACKDROP_ASSET)}
             alt=""
             decoding="async"
             fetchPriority={isLivePage ? 'high' : 'low'}

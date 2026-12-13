@@ -1,5 +1,7 @@
 import { resolveAsset } from './assets';
 
+export const CONCERT_BACKDROP_ASSET = 'images/concerts/shanghai-backdrop.webp';
+
 type Listener = () => void;
 
 let preloadStarted = false;
@@ -35,7 +37,7 @@ export function preloadConcertBackdrop(): void {
   img.decoding = 'async';
   img.onload = notifyReady;
   img.onerror = notifyReady;
-  img.src = resolveAsset('images/concerts/originals/shanghai.png');
+  img.src = resolveAsset(CONCERT_BACKDROP_ASSET);
   if (typeof img.decode === 'function') {
     img.decode().then(notifyReady).catch(() => {});
   }

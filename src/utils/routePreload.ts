@@ -48,8 +48,14 @@ function createPreloadablePage(loader: PageLoader): PreloadablePage {
 const musicPageEntry = createPreloadablePage(() =>
   import('../pages/MusicPage').then((m) => ({ default: m.MusicPage })),
 );
+const livePageEntry = createPreloadablePage(() =>
+  import('../pages/LivePage').then((m) => ({ default: m.LivePage })),
+);
 const toolsPageEntry = createPreloadablePage(() =>
   import('../pages/ToolsPage').then((m) => ({ default: m.ToolsPage })),
+);
+const newYearStarfieldEntry = createPreloadablePage(() =>
+  import('../components/NewYearStarfield').then((m) => ({ default: m.NewYearStarfield })),
 );
 const newYearCountdownPageEntry = createPreloadablePage(() =>
   import('../pages/NewYearCountdownPage').then((m) => ({ default: m.NewYearCountdownPage })),
@@ -59,12 +65,15 @@ const aboutPageEntry = createPreloadablePage(() =>
 );
 
 export const MusicPage = musicPageEntry.Component;
+export const LivePage = livePageEntry.Component;
 export const ToolsPage = toolsPageEntry.Component;
 export const NewYearCountdownPage = newYearCountdownPageEntry.Component;
+export const NewYearStarfield = newYearStarfieldEntry.Component;
 export const AboutPage = aboutPageEntry.Component;
 
 const ROUTE_ENTRIES: Record<string, PreloadablePage> = {
   '/music': musicPageEntry,
+  '/live': livePageEntry,
   '/tools': toolsPageEntry,
   '/tools/new-year-2027': newYearCountdownPageEntry,
   '/about': aboutPageEntry,
@@ -72,17 +81,25 @@ const ROUTE_ENTRIES: Record<string, PreloadablePage> = {
 
 export function isRouteReady(path: string): boolean {
   const entry = ROUTE_ENTRIES[path];
+  if (path === '/tools/new-year-2027') {
+    return Boolean(entry?.isReady() && newYearStarfieldEntry.isReady());
+  }
   return entry ? entry.isReady() : true;
 }
 
 export function preloadRoute(path: string): Promise<void> {
   const entry = ROUTE_ENTRIES[path];
   if (!entry) return Promise.resolve();
+  if (path === '/tools/new-year-2027') {
+    return Promise.all([entry.preload(), newYearStarfieldEntry.preload()])
+      .then(() => undefined)
+      .catch(() => {});
+  }
   return entry.preload().catch(() => {});
 }
 
 export function preloadNonLiveRoutes(): void {
-  Object.values(ROUTE_ENTRIES).forEach((entry) => {
-    void entry.preload().catch(() => {});
+  ['/music', '/tools', '/about'].forEach((path) => {
+    void preloadRoute(path);
   });
 }
