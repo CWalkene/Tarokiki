@@ -1434,9 +1434,9 @@ export const FireworksCanvas = React.forwardRef<FireworksCanvasHandle, Fireworks
 
           if (!r.silentBurst) {
             if (isHeart) {
-              soundEngineRef.current?.playBurst(pan, 1.25, true);
+              soundEngineRef.current?.playBurst(pan, 1.25);
             } else {
-              soundEngineRef.current?.playBurst(pan, 0.86, false);
+              soundEngineRef.current?.playBurst(pan, 0.86);
             }
           }
 
@@ -1517,14 +1517,7 @@ export const FireworksCanvas = React.forwardRef<FireworksCanvasHandle, Fireworks
         const sparkSizeScale = isMobilePortrait ? 0.82 : 1;
         const shellLoad = load * (isMobilePortrait ? 0.82 : 1);
 
-        soundEngineRef.current?.playBurst(
-          pan,
-          scale,
-          kind === 'kamuro' ||
-            kind === 'silverStrobe' ||
-            kind === 'senrinCluster' ||
-            kind === 'goldenPalm',
-        );
+        soundEngineRef.current?.playBurst(pan, scale);
 
         // 三层震撼夜空光晕：刺眼白炽核闪 + 中层火球辉光 + 广域照亮天际（每帧清屏独立绘制，不留印）
         glows.push({

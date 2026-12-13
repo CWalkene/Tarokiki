@@ -2,13 +2,11 @@ import burstSmall1 from '../assets/fireworks/burst-sm-1.mp3';
 import burstSmall2 from '../assets/fireworks/burst-sm-2.mp3';
 import burst1 from '../assets/fireworks/burst1.mp3';
 import burst2 from '../assets/fireworks/burst2.mp3';
-import crackleSmall from '../assets/fireworks/crackle-sm-1.mp3';
-import crackle from '../assets/fireworks/crackle1.mp3';
 import lift1 from '../assets/fireworks/lift1.mp3';
 import lift2 from '../assets/fireworks/lift2.mp3';
 import lift3 from '../assets/fireworks/lift3.mp3';
 
-type SoundGroup = 'lift' | 'burst' | 'burstSmall' | 'crackle' | 'crackleSmall';
+type SoundGroup = 'lift' | 'burst' | 'burstSmall';
 type PlayBufferOptions = {
   volume: number;
   playbackRate: number;
@@ -35,8 +33,6 @@ const SOUND_FILES: Record<SoundGroup, readonly string[]> = {
   lift: [lift1, lift2, lift3],
   burst: [burst1, burst2],
   burstSmall: [burstSmall1, burstSmall2],
-  crackle: [crackle],
-  crackleSmall: [crackleSmall],
 };
 
 const PENDING_SOUND_TTL_MS = 450;
@@ -265,7 +261,7 @@ function consumePrewarmedContext(): {
   return { ctx, originalSessionType };
 }
 
-// 基于真实实录采样的 Web Audio 烟花音效引擎（含发射炮声、巨型爆裂与噼啪火花雨）
+// 基于真实实录采样的 Web Audio 烟花音效引擎（含发射炮声与高空爆裂）
 export class FireworkSoundEngine {
   private ctx: AudioContext | null = null;
   private compressor: DynamicsCompressorNode | null = null;
@@ -276,8 +272,6 @@ export class FireworkSoundEngine {
   private enabled = false;
   private lastLiftAt = 0;
   private lastSubBurstAt = 0;
-  private lastCrackleAt = 0;
-  private crackleTimers = new Set<number>();
   private activeSources = new Set<AudioBufferSourceNode>();
   private pendingSounds: { group: SoundGroup; options: PlayBufferOptions; queuedAt: number }[] = [];
   private hasUserUnlocked = false;
@@ -373,7 +367,6 @@ export class FireworkSoundEngine {
         this.ensureBuffersDecoded(this.ctx);
       }
     } else {
-      this.clearCrackleTimers();
       this.clearFreezeCheckTimer();
       this.pendingSounds = [];
       this.restoreAudioSession();
@@ -559,11 +552,6 @@ export class FireworkSoundEngine {
       });
   }
 
-  private clearCrackleTimers(): void {
-    this.crackleTimers.forEach((id) => window.clearTimeout(id));
-    this.crackleTimers.clear();
-  }
-
   private ensureBuffersDecoded(ctx: AudioContext): void {
     const groups = Object.keys(SOUND_FILES) as SoundGroup[];
     for (const group of groups) {
@@ -707,8 +695,8 @@ export class FireworkSoundEngine {
     }
   }
 
-  // 高空巨型礼花弹实录爆响 + 延迟噼啪火花雨
-  public playBurst(panX = 0, scale = 1, withCrackle = false): void {
+  // 高空巨型礼花弹实录爆响
+  public playBurst(panX = 0, scale = 1): void {
     if (!this.enabled) return;
     const clampedScale = Math.max(0.65, Math.min(1.65, scale));
     const isLarge = clampedScale >= 0.95;
@@ -723,23 +711,6 @@ export class FireworkSoundEngine {
       playbackRate: rate,
       panX,
     });
-
-    if (withCrackle) {
-      const now = performance.now();
-      if (now - this.lastCrackleAt >= 320) {
-        this.lastCrackleAt = now;
-        const delayMs = Math.round(rand(220, 360));
-        const timerId = window.setTimeout(() => {
-          this.crackleTimers.delete(timerId);
-          this.playBuffer(isLarge ? 'crackle' : 'crackleSmall', {
-            volume: isLarge ? 0.58 : 0.45,
-            playbackRate: rand(0.94, 1.08),
-            panX: panX + rand(-0.2, 0.2),
-          });
-        }, delayMs);
-        this.crackleTimers.add(timerId);
-      }
-    }
   }
 
   // 千轮菊等二次裂变子母弹的清脆连环小爆响
@@ -757,7 +728,6 @@ export class FireworkSoundEngine {
 
   public dispose(): void {
     document.removeEventListener('visibilitychange', this.handleVisibilityChange);
-    this.clearCrackleTimers();
     this.detachContext(true);
     this.restoreAudioSession();
     this.pendingSounds = [];
