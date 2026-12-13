@@ -63,11 +63,6 @@ export interface ConcertRecord {
   }[];
 }
 
-export interface GalleryItem {
-  id: string;
-  image: string;
-}
-
 export interface ConcertPhotoItem {
   id: string;
   title: string;

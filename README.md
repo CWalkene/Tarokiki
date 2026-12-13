@@ -43,9 +43,8 @@ Tarokiki/
 │   ├── 404.html                   # SPA 子路由刷新防 404 重定向脚本
 │   └── CNAME                      # 自定义域名配置 (tarokiki.cn)
 ├── scripts/                       # 内容维护辅助脚本
-│   ├── sync-musics.py             # 音频转码为轻量 .mp3 并同步更新 public/playlist.json
-│   ├── fetch-covers.py            # 拉取并转码官方专辑封面至 public/images/covers/
-│   └── generate-assets.py         # 本地生成占位音频与配图素材
+│   ├── sync-musics.py             # 同步音频并更新 public/playlist.json
+│   └── fetch-covers.py            # 拉取并转码官方专辑封面至 public/images/covers/
 └── src/
     ├── components/                # 通用组件（导航布局、开屏门页、电台、桌宠、曲目卡片等）
     ├── context/                   # RadioContext 全局电台状态管理

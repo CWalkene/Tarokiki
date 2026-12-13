@@ -1,7 +1,6 @@
 import type {
   ConcertPhotoItem,
   ConcertRecord,
-  GalleryItem,
   MilestoneItem,
   ProfileFact,
 } from '../types/music';
@@ -294,15 +293,6 @@ export const CONCERT_PHOTO_WALL: ConcertPhotoItem[] = [
     height: 1200,
     row: 3,
   },
-];
-
-export const GALLERY_ITEMS: GalleryItem[] = [
-  { id: 'frame-01', image: 'images/gallery/frame-01.webp' },
-  { id: 'frame-02', image: 'images/gallery/frame-02.webp' },
-  { id: 'frame-03', image: 'images/gallery/frame-03.webp' },
-  { id: 'frame-04', image: 'images/gallery/frame-04.webp' },
-  { id: 'frame-05', image: 'images/gallery/frame-05.webp' },
-  { id: 'frame-06', image: 'images/gallery/frame-06.webp' },
 ];
 
 export const OFFICIAL_PLATFORMS = [
