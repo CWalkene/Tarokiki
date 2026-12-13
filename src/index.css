@@ -11,7 +11,7 @@
 @theme {
   --font-display: "Playfair Display", "Noto Serif SC", "Cormorant Garamond", "Iowan Old Style", "Palatino Linotype", Georgia, "Songti SC", serif;
   --font-script: "Caveat", "Playfair Display", Georgia, serif;
-  --font-body: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Segoe UI", system-ui, sans-serif;
+  --font-body: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "HarmonyOS Sans SC", "HarmonyOS Sans", "Microsoft YaHei", "Segoe UI", "Noto Sans SC", system-ui, sans-serif;
 }
 
 :root {
@@ -38,10 +38,14 @@ html {
   font-family: var(--font-body);
   background-color: var(--color-cream);
   color: var(--color-ink);
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+  -webkit-tap-highlight-color: transparent;
   transition: background-color 0.55s ease, color 0.35s ease;
 }
 
 body {
+  min-height: 100vh;
   min-height: 100dvh;
   overflow-x: clip;
   background-color: transparent;
@@ -49,6 +53,12 @@ body {
   letter-spacing: 0.005em;
   -webkit-font-smoothing: antialiased;
   transition: color 0.35s ease;
+}
+
+@supports not (overflow-x: clip) {
+  body {
+    overflow-x: hidden;
+  }
 }
 
 /* 演出页专属：鸣潮演唱会深蓝星海主题变量 */
@@ -98,7 +108,7 @@ html.theme-tools body {
 }
 
 html.theme-tools {
-  touch-action: none;
+  touch-action: manipulation;
 }
 
 h1,
@@ -223,6 +233,7 @@ h6 {
 .text-dream {
   display: inline-block;
   color: transparent;
+  -webkit-text-fill-color: transparent;
   background-image: linear-gradient(120deg, #b89ac4 0%, #e8a4bd 45%, #e8c898 75%, #b4d4e0 100%);
   -webkit-background-clip: text;
   background-clip: text;
@@ -1264,6 +1275,12 @@ html.ny-countdown-chrome-hidden [data-phoebe-pet="true"] {
 @media (min-width: 768px) {
   .ny-stage-shell[data-celebrating="true"] {
     transform: translate3d(0, clamp(96px, 25dvh, 250px), 0);
+  }
+}
+
+@media (max-height: 520px) {
+  .ny-stage-shell[data-celebrating="true"] {
+    transform: translate3d(0, clamp(28px, 12dvh, 72px), 0);
   }
 }
 

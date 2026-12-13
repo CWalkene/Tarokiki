@@ -281,6 +281,7 @@ export const RadioDock: React.FC = () => {
     isBuffering,
     volume,
     isMuted,
+    isVolumeControllable,
     playMode,
     failedTrackIds,
     statusNotice,
@@ -655,13 +656,15 @@ export const RadioDock: React.FC = () => {
                     <Volume2 className="h-3.5 w-3.5" />
                   )}
                 </button>
-                <RadioVolumeSlider volume={volume} isMuted={isMuted} onChange={setVolume} />
+                {isVolumeControllable && (
+                  <RadioVolumeSlider volume={volume} isMuted={isMuted} onChange={setVolume} />
+                )}
               </div>
             </div>
           </div>
 
           {/* 曲目列表 */}
-          <div className="flex-1 overflow-y-auto overscroll-contain px-2.5 py-2">
+          <div className="flex-1 touch-pan-y overflow-y-auto overscroll-contain px-2.5 py-2">
             <div className="mb-1 flex items-center justify-between px-2.5 text-[11px] text-[var(--color-ink-mute)]">
               <span>曲目列表（共 {tracks.length} 首）</span>
               <span>点击即播</span>
@@ -780,7 +783,7 @@ export const RadioDock: React.FC = () => {
                   )}
                   <div
                     ref={titleBoxRef}
-                    className={`relative w-[116px] overflow-hidden whitespace-nowrap sm:w-[172px] ${
+                    className={`relative w-[116px] max-w-[calc(100vw-11.5rem)] overflow-hidden whitespace-nowrap sm:w-[172px] sm:max-w-none ${
                       isOverflowing ? 'radio-marquee-mask' : ''
                     }`}
                   >

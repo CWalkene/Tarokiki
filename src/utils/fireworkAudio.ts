@@ -33,6 +33,16 @@ const SOUND_FILES: Record<SoundGroup, readonly string[]> = {
 const rand = (min: number, max: number) => min + Math.random() * (max - min);
 const pick = <T,>(arr: readonly T[]): T => arr[Math.floor(Math.random() * arr.length)];
 
+// 兼容旧版 Safari / WebKit 仅支持回调形式 decodeAudioData 的实现
+function decodeAudioBuffer(ctx: AudioContext, data: ArrayBuffer): Promise<AudioBuffer> {
+  return new Promise((resolve, reject) => {
+    const maybePromise = ctx.decodeAudioData(data, resolve, reject);
+    if (maybePromise && typeof maybePromise.then === 'function') {
+      maybePromise.then(resolve, reject);
+    }
+  });
+}
+
 // 基于真实实录采样的 Web Audio 烟花音效引擎（含发射炮声、巨型爆裂与噼啪火花雨）
 export class FireworkSoundEngine {
   private ctx: AudioContext | null = null;
@@ -233,7 +243,7 @@ export class FireworkSoundEngine {
               const res = await fetch(dataUrl);
               if (!res.ok) return;
               const arrBuf = await res.arrayBuffer();
-              const audioBuf = await ctx.decodeAudioData(arrBuf.slice(0));
+              const audioBuf = await decodeAudioBuffer(ctx, arrBuf.slice(0));
               decoded.push(audioBuf);
             } catch {
               // 忽略单条音频加载失败，不影响其余采样播放

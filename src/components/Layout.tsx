@@ -5,6 +5,7 @@ import { useRadioActions } from '../context/RadioContext';
 import { ARTIST_LINKS } from '../data/siteData';
 import { preloadConcertBackdrop } from '../utils/concertBackdrop';
 import { isRouteReady, preloadNonLiveRoutes, preloadRoute } from '../utils/routePreload';
+import { forceScrollToTop } from '../utils/scroll';
 import { StarSparkle } from './EditorialOrnaments';
 
 const NAV_ITEMS = [
@@ -137,9 +138,11 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
   useEffect(() => {
     if (!document.fonts?.ready) return;
     let cancelled = false;
-    document.fonts.ready.then(() => {
-      if (!cancelled) syncActivePills(false);
-    });
+    document.fonts.ready
+      .then(() => {
+        if (!cancelled) syncActivePills(false);
+      })
+      .catch(() => {});
     return () => {
       cancelled = true;
     };
@@ -285,47 +288,70 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
     const runTransition = () => {
       if (portalSeqRef.current !== seq) return;
 
-      if (typeof doc.startViewTransition === 'function') {
+      if (typeof doc.startViewTransition === 'function' && !document.hidden) {
         portalNavigatingRef.current = true;
         document.documentElement.classList.add('concert-portal-transition');
 
-        const transition = doc.startViewTransition(() => {
-          document.documentElement.classList.toggle('theme-concert', isToConcert);
-          document.documentElement.classList.toggle('theme-tools', !isToConcert && isToTools);
-          window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
-          flushSync(() => {
-            setHoverPill((prev) =>
-              prev.visible ? { ...prev, visible: false, glide: false } : prev,
-            );
-            navigate(
-              targetTo,
-              isToConcert
-                ? {
-                    state: {
-                      fromPortal: true,
-                      ...(isCountdownPage ? { fromCountdown: true } : {}),
-                    },
-                  }
-                : undefined,
-            );
+        let transition: ViewTransitionLike;
+        try {
+          transition = doc.startViewTransition(() => {
+            document.documentElement.classList.toggle('theme-concert', isToConcert);
+            document.documentElement.classList.toggle('theme-tools', !isToConcert && isToTools);
+            forceScrollToTop();
+            flushSync(() => {
+              setHoverPill((prev) =>
+                prev.visible ? { ...prev, visible: false, glide: false } : prev,
+              );
+              navigate(
+                targetTo,
+                isToConcert
+                  ? {
+                      state: {
+                        fromPortal: true,
+                        ...(isCountdownPage ? { fromCountdown: true } : {}),
+                      },
+                    }
+                  : undefined,
+              );
+            });
           });
-        });
+        } catch {
+          portalNavigatingRef.current = false;
+          document.documentElement.classList.remove('concert-portal-transition');
+          forceScrollToTop();
+          navigate(
+            targetTo,
+            isToConcert
+              ? {
+                  state: {
+                    fromPortal: true,
+                    ...(isCountdownPage ? { fromCountdown: true } : {}),
+                  },
+                }
+              : undefined,
+          );
+          return;
+        }
 
         transition.ready
           .then(() => {
-            document.documentElement.animate(
-              {
-                clipPath: [
-                  `circle(${startRadius}px at ${x}px ${y}px)`,
-                  `circle(${endRadius}px at ${x}px ${y}px)`,
-                ],
-              },
-              {
-                duration: 780,
-                easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
-                pseudoElement: '::view-transition-new(root)',
-              },
-            );
+            try {
+              document.documentElement.animate(
+                {
+                  clipPath: [
+                    `circle(${startRadius}px at ${x}px ${y}px)`,
+                    `circle(${endRadius}px at ${x}px ${y}px)`,
+                  ],
+                },
+                {
+                  duration: 780,
+                  easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
+                  pseudoElement: '::view-transition-new(root)',
+                },
+              );
+            } catch {
+              // 忽略不支持伪元素动画的浏览器
+            }
           })
           .catch(() => {
             if (portalSeqRef.current === seq) {
@@ -334,12 +360,14 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
             }
           });
 
-        transition.finished.finally(() => {
-          if (portalSeqRef.current === seq) {
-            portalNavigatingRef.current = false;
-            document.documentElement.classList.remove('concert-portal-transition');
-          }
-        });
+        transition.finished
+          .catch(() => {})
+          .finally(() => {
+            if (portalSeqRef.current === seq) {
+              portalNavigatingRef.current = false;
+              document.documentElement.classList.remove('concert-portal-transition');
+            }
+          });
         return;
       }
 
@@ -355,7 +383,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
       });
       portalNavTimerRef.current = window.setTimeout(() => {
         portalNavTimerRef.current = null;
-        window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
+        forceScrollToTop();
         navigate(
           targetTo,
           isToConcert
@@ -513,7 +541,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
       {/* 移动端轻盈刊头（随页面自然滚出，零吸顶高度冗余） */}
       <div
         data-countdown-hideable="true"
-        className="px-4 pt-[calc(0.75rem+env(safe-area-inset-top,0px))] pb-1.5 md:hidden"
+        className="pt-[calc(0.75rem+env(safe-area-inset-top,0px))] pr-[max(1rem,env(safe-area-inset-right,0px))] pb-1.5 pl-[max(1rem,env(safe-area-inset-left,0px))] md:hidden"
       >
         <div className="mx-auto flex max-w-[460px] items-center justify-between px-2">
           <Link
@@ -534,7 +562,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
       {/* 移动端常驻吸顶直达胶囊：5 页零折叠直达，C 位突出暗夜星海「✦ 演出」入口 */}
       <div
         data-countdown-hideable="true"
-        className="sticky top-[env(safe-area-inset-top,0px)] z-40 px-3 pt-1.5 pb-1 md:hidden"
+        className="sticky top-[env(safe-area-inset-top,0px)] z-40 pt-1.5 pr-[max(0.75rem,env(safe-area-inset-right,0px))] pb-1 pl-[max(0.75rem,env(safe-area-inset-left,0px))] md:hidden"
       >
         <nav
           data-primary-nav="true"
@@ -595,7 +623,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
         data-countdown-hideable="true"
         className="sticky top-0 z-40 hidden w-full pt-[env(safe-area-inset-top,0px)] md:block"
       >
-        <div className="relative mx-auto max-w-[1200px] px-8 pt-4">
+        <div className="relative mx-auto max-w-[1200px] pt-4 pr-[max(2rem,env(safe-area-inset-right,0px))] pl-[max(2rem,env(safe-area-inset-left,0px))]">
           <div className="glass-card flex h-[68px] items-center justify-between gap-6 rounded-full px-8">
             <Link
               to="/"
@@ -694,7 +722,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
         tabIndex={-1}
         className={`flex-1 outline-none ${isFullScreenToolPage ? 'flex flex-col' : ''}`}
       >
-        <main className={`px-4 md:px-8 ${isFullScreenToolPage ? 'flex flex-1 flex-col' : ''}`}>
+        <main className={`pr-[max(1rem,env(safe-area-inset-right,0px))] pl-[max(1rem,env(safe-area-inset-left,0px))] md:pr-[max(2rem,env(safe-area-inset-right,0px))] md:pl-[max(2rem,env(safe-area-inset-left,0px))] ${isFullScreenToolPage ? 'flex flex-1 flex-col' : ''}`}>
           <div
             className={`mx-auto w-full max-w-[1200px] ${
               isFullScreenToolPage ? 'flex flex-1 flex-col' : ''
@@ -707,7 +735,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
 
       {/* 刊物风暖玻璃页脚（全屏沉浸工具页隐藏，避免遮挡画面） */}
       {!isFullScreenToolPage && (
-        <footer className="mt-24 px-4 pb-[calc(5.5rem+env(safe-area-inset-bottom,0px))] md:px-8 md:pb-12">
+        <footer className="mt-24 pr-[max(1rem,env(safe-area-inset-right,0px))] pb-[calc(5.5rem+env(safe-area-inset-bottom,0px))] pl-[max(1rem,env(safe-area-inset-left,0px))] md:pr-[max(2rem,env(safe-area-inset-right,0px))] md:pb-[max(3rem,env(safe-area-inset-bottom,0px))] md:pl-[max(2rem,env(safe-area-inset-left,0px))]">
         <div className="mx-auto max-w-[1200px]">
           <div className="glass-card-warm rounded-[2.5rem] p-7 sm:p-8 md:p-14">
             <div className="flex flex-col gap-10 md:flex-row md:items-center md:justify-between md:gap-12">

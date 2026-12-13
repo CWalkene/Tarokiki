@@ -33,6 +33,15 @@ export interface PlayVoiceOptions {
   onSpeakingChange?: (speaking: boolean) => void;
 }
 
+function decodeAudioBuffer(ctx: AudioContext, data: ArrayBuffer): Promise<AudioBuffer> {
+  return new Promise((resolve, reject) => {
+    const maybePromise = ctx.decodeAudioData(data, resolve, reject);
+    if (maybePromise && typeof maybePromise.then === 'function') {
+      maybePromise.then(resolve, reject);
+    }
+  });
+}
+
 function shuffleIndices(length: number, avoidFirst: number): number[] {
   const arr = Array.from({ length }, (_, i) => i);
   for (let i = arr.length - 1; i > 0; i -= 1) {
@@ -86,10 +95,18 @@ class PhoebeVoicePlayer {
   private ensureAudioContext(): AudioContext | null {
     if (typeof window === 'undefined') return null;
     if (this.ctx) {
-      if (this.ctx.state === 'suspended') {
-        void this.ctx.resume().catch(() => {});
+      const state = String(this.ctx.state);
+      if (state === 'closed') {
+        this.ctx = null;
+        this.gainNode = null;
+        this.bufferCache.clear();
+        this.loadingPromises.clear();
+      } else {
+        if (state === 'suspended' || state === 'interrupted') {
+          void this.ctx.resume().catch(() => {});
+        }
+        return this.ctx;
       }
-      return this.ctx;
     }
 
     const AudioCtx =
@@ -181,7 +198,7 @@ class PhoebeVoicePlayer {
     if (pending) return pending;
 
     const promise = this.fetchBytes(url)
-      .then((buf) => (buf ? ctx.decodeAudioData(buf.slice(0)) : null))
+      .then((buf) => (buf ? decodeAudioBuffer(ctx, buf.slice(0)) : null))
       .then((decoded) => {
         if (decoded) {
           this.bufferCache.set(url, decoded);
@@ -311,8 +328,9 @@ class PhoebeVoicePlayer {
         return;
       }
       const audioCtx = this.ctx;
-      // AudioContext 休眠后必须确认恢复为 running 再启动节点，防止挂起态下 onended 永不触发导致背景音一直被压低
-      if (audioCtx.state === 'suspended') {
+      // AudioContext 休眠或被 iOS 后台中断后必须确认恢复为 running 再启动节点，防止挂起态下 onended 永不触发导致背景音一直被压低
+      const ctxState = String(audioCtx.state);
+      if (ctxState === 'suspended' || ctxState === 'interrupted') {
         try {
           await audioCtx.resume();
         } catch {

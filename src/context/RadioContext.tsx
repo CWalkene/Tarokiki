@@ -47,6 +47,7 @@ interface RadioContextValue extends RadioActionsValue, RadioPlaybackValue {
   isBuffering: boolean;
   volume: number;
   isMuted: boolean;
+  isVolumeControllable: boolean;
   playMode: PlayMode;
   failedTrackIds: Set<string>;
   statusNotice: string | null;
@@ -73,6 +74,7 @@ export const RadioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const [duration, setDuration] = useState(0);
   const [volume, setVolumeState] = useState(DEFAULT_VOLUME);
   const [isMuted, setIsMuted] = useState(false);
+  const [isVolumeControllable, setIsVolumeControllable] = useState(true);
   const [playMode, setPlayMode] = useState<PlayMode>('shuffle');
   const [failedTrackIds, setFailedTrackIds] = useState<Set<string>>(() => new Set());
   const [statusNotice, setStatusNotice] = useState<string | null>(null);
@@ -110,6 +112,7 @@ export const RadioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const switchTokenRef = useRef<number>(0);
   // iOS Safari 等环境禁止脚本修改 audio.volume，运行时检测以避免空等淡出动画导致暂停延迟
   const volumeWritableRef = useRef<boolean>(true);
+  const isSwitchingRef = useRef<boolean>(false);
 
   tracksRef.current = tracks;
   currentIndexRef.current = currentIndex;
@@ -350,23 +353,30 @@ export const RadioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       // 立即更新选中曲目与缓冲态，保证切歌界面零延迟响应且连续点击基于最新索引
       const track = syncSelectedTrackState(index);
       if (!track) return;
+      isSwitchingRef.current = true;
       setIsBuffering(true);
       isBufferingRef.current = true;
 
-      if (!options?.skipFadeOut && volumeWritableRef.current && !audio.paused && audio.volume > 0.01) {
-        await fadeVolume(audio.volume, 0, SWITCH_FADE_OUT_MS);
-        if (switchTokenRef.current !== token || userPausedRef.current) return;
-        audio.pause();
-      } else if (!audio.paused) {
-        audio.pause();
-      }
+      try {
+        if (!options?.skipFadeOut && volumeWritableRef.current && !audio.paused && audio.volume > 0.01) {
+          await fadeVolume(audio.volume, 0, SWITCH_FADE_OUT_MS);
+          if (switchTokenRef.current !== token || userPausedRef.current) return;
+          audio.pause();
+        } else if (!audio.paused) {
+          audio.pause();
+        }
 
-      if (options?.restart && audio.getAttribute('data-track-id') === track.id) {
-        audio.currentTime = 0;
-        setCurrentTime(0);
+        if (options?.restart && audio.getAttribute('data-track-id') === track.id) {
+          audio.currentTime = 0;
+          setCurrentTime(0);
+        }
+        loadAudioSource(track);
+        await attemptPlayWithFadeIn(token);
+      } finally {
+        if (switchTokenRef.current === token) {
+          isSwitchingRef.current = false;
+        }
       }
-      loadAudioSource(track);
-      await attemptPlayWithFadeIn(token);
     },
     [
       attemptPlayWithFadeIn,
@@ -425,6 +435,7 @@ export const RadioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     audio.preload = 'metadata';
     audio.volume = 0.5;
     volumeWritableRef.current = Math.abs(audio.volume - 0.5) < 0.01;
+    setIsVolumeControllable(volumeWritableRef.current);
     if (volumeWritableRef.current) {
       audio.volume = 0;
     }
@@ -505,12 +516,47 @@ export const RadioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       handleTrackFailure(track);
     };
 
+    // 同步系统级外部暂停/恢复（如手机来电、耳机拔出、锁屏控制中心或音频焦点被抢占）
+    const onNativePause = () => {
+      if (
+        audio.ended ||
+        isSwitchingRef.current ||
+        isBufferingRef.current ||
+        userPausedRef.current ||
+        !shouldBePlayingRef.current
+      ) {
+        return;
+      }
+      cancelFade();
+      shouldBePlayingRef.current = false;
+      userPausedRef.current = true;
+      setIsPlaying(false);
+      setIsBuffering(false);
+      isBufferingRef.current = false;
+    };
+
+    const onNativePlay = () => {
+      if (isSwitchingRef.current) return;
+      if (userPausedRef.current || !shouldBePlayingRef.current) {
+        shouldBePlayingRef.current = true;
+        userPausedRef.current = false;
+        if (volumeWritableRef.current) {
+          audio.volume = getTargetVolume();
+        }
+      }
+      setIsPlaying(true);
+      setIsBuffering(false);
+      isBufferingRef.current = false;
+    };
+
     audio.addEventListener('timeupdate', onTimeUpdate);
     audio.addEventListener('loadedmetadata', onLoadedMetadata);
     audio.addEventListener('waiting', onWaiting);
     audio.addEventListener('canplay', onCanPlay);
     audio.addEventListener('ended', onEnded);
     audio.addEventListener('error', onError);
+    audio.addEventListener('pause', onNativePause);
+    audio.addEventListener('play', onNativePlay);
 
     return () => {
       cancelFade();
@@ -525,9 +571,11 @@ export const RadioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       audio.removeEventListener('canplay', onCanPlay);
       audio.removeEventListener('ended', onEnded);
       audio.removeEventListener('error', onError);
+      audio.removeEventListener('pause', onNativePause);
+      audio.removeEventListener('play', onNativePlay);
       audio.src = '';
     };
-  }, [attemptPlayWithFadeIn, cancelFade, clearSkipTimer, handleTrackFailure, loadAndPlayIndex, pickNextIndex]);
+  }, [attemptPlayWithFadeIn, cancelFade, clearSkipTimer, getTargetVolume, handleTrackFailure, loadAndPlayIndex, pickNextIndex]);
 
   // 加载 public/playlist.json 并随机预选首曲静默待命（绝不擅自出声）
   useEffect(() => {
@@ -951,9 +999,7 @@ export const RadioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       }
       const audio = audioRef.current;
       if (audio) {
-        if (clamped > 0 && audio.muted) {
-          audio.muted = false;
-        }
+        audio.muted = clamped <= 0.001;
         if (
           volumeWritableRef.current &&
           !audio.paused &&
@@ -1132,6 +1178,7 @@ export const RadioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       isBuffering,
       volume,
       isMuted,
+      isVolumeControllable,
       playMode,
       failedTrackIds,
       statusNotice,
@@ -1143,6 +1190,7 @@ export const RadioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       isBuffering,
       volume,
       isMuted,
+      isVolumeControllable,
       playMode,
       failedTrackIds,
       statusNotice,

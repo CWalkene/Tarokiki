@@ -268,6 +268,7 @@ interface FireworkAuthor {
   x: number;
   y: number;
   holdSec: number;
+  fontSize: number;
 }
 
 const MESSAGE_INTERVAL_SEC = 4;
@@ -590,7 +591,7 @@ interface BurstGlow {
 }
 
 const INTERACTIVE_SELECTOR =
-  'button, a, input, select, textarea, label, [role="button"], [role="tab"], header, nav, [data-no-firework="true"]';
+  'button, a, input, select, textarea, label, [role="button"], [role="tab"], [role="dialog"], [role="menu"], header, nav, [data-radio-dock="true"], [data-phoebe-pet="true"], [data-no-firework="true"]';
 
 const rand = (min: number, max: number) => min + Math.random() * (max - min);
 const pick = <T,>(items: readonly T[]): T => items[Math.floor(Math.random() * items.length)];
@@ -697,7 +698,7 @@ export const FireworksCanvas = React.forwardRef<FireworksCanvasHandle, Fireworks
     useEffect(() => {
       const canvas = canvasRef.current;
       if (!canvas) return;
-      const ctx = canvas.getContext('2d', { alpha: true, desynchronized: true });
+      const ctx = canvas.getContext('2d', { alpha: true });
       if (!ctx) return;
 
       const ramps = bakeRamps();
@@ -779,15 +780,25 @@ export const FireworksCanvas = React.forwardRef<FireworksCanvasHandle, Fireworks
       const headBatches: number[][] = Array.from({ length: bucketCount }, () => []);
       const tailBatches: number[][] = Array.from({ length: bucketCount }, () => []);
 
-      let width = window.innerWidth;
-      let height = window.innerHeight;
+      const readViewport = () => {
+        const vv = window.visualViewport;
+        if (vv && vv.scale <= 1.05) {
+          return { vw: Math.round(vv.width), vh: Math.round(vv.height) };
+        }
+        return { vw: window.innerWidth, vh: window.innerHeight };
+      };
+
+      const initialVp = readViewport();
+      let width = initialVp.vw;
+      let height = initialVp.vh;
       let dpr = Math.min(window.devicePixelRatio || 1, 1.5);
       let maxSparks = width < 768 ? 1300 : 2300;
       let messageSparkReserve = 0;
 
       const resize = () => {
-        width = window.innerWidth;
-        height = window.innerHeight;
+        const vp = readViewport();
+        width = vp.vw;
+        height = vp.vh;
         dpr = Math.min(window.devicePixelRatio || 1, 1.5);
         maxSparks = width < 768 ? 1300 : 2300;
         canvas.width = Math.floor(width * dpr);
@@ -798,6 +809,8 @@ export const FireworksCanvas = React.forwardRef<FireworksCanvasHandle, Fireworks
       };
       resize();
       window.addEventListener('resize', resize, { passive: true });
+      window.addEventListener('orientationchange', resize, { passive: true });
+      window.visualViewport?.addEventListener('resize', resize);
 
       const rockets: Rocket[] = [];
       const sparks: Spark[] = [];
@@ -1463,6 +1476,7 @@ export const FireworksCanvas = React.forwardRef<FireworksCanvasHandle, Fireworks
                 x: (width + lastRow.units * unitPx) / 2,
                 y: firstRowY + (rows.length - 1) * rowStep + unitPx * 0.55 + 4,
                 holdSec,
+                fontSize: Math.min(32, (width * 0.9) / Array.from(`——${message.author}`).length),
               });
               authorClearTimer = window.setTimeout(() => {
                 authorClearTimer = null;
@@ -2231,6 +2245,8 @@ export const FireworksCanvas = React.forwardRef<FireworksCanvasHandle, Fireworks
         if (rafId !== null) window.cancelAnimationFrame(rafId);
         clearAllTimers();
         window.removeEventListener('resize', resize);
+        window.removeEventListener('orientationchange', resize);
+        window.visualViewport?.removeEventListener('resize', resize);
         window.removeEventListener('pointerdown', handlePointerDown, true);
         document.removeEventListener('visibilitychange', handleVisibilityChange);
         launchSalvoFnRef.current = null;
@@ -2254,7 +2270,7 @@ export const FireworksCanvas = React.forwardRef<FireworksCanvasHandle, Fireworks
             style={{
               left: `min(${author.x}px, 97vw)`,
               top: author.y,
-              fontSize: `${Math.min(32, (window.innerWidth * 0.9) / Array.from(`——${author.name}`).length)}px`,
+              fontSize: `${author.fontSize}px`,
               animationDuration: `${author.holdSec}s`,
             }}
             onAnimationEnd={() => setAuthor((current) => (current?.id === author.id ? null : current))}

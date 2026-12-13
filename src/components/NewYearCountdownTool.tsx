@@ -165,21 +165,31 @@ export const NewYearCountdownTool: React.FC = () => {
     };
 
     const fetchServerTime = async () => {
-      const clockUrl = resolveAsset('404.html');
-      const headRes = await fetch(clockUrl, { method: 'HEAD', cache: 'no-store' });
-      const headDate = headRes.headers.get('Date');
-      const headMs = headDate ? Date.parse(headDate) : Number.NaN;
-      if (headRes.ok && Number.isFinite(headMs)) {
-        return headMs;
-      }
+      const candidates = [resolveAsset('favicon.png'), resolveAsset('404.html')];
+      for (const clockUrl of candidates) {
+        try {
+          const headRes = await fetch(clockUrl, { method: 'HEAD', cache: 'no-store' });
+          const headDate = headRes.headers.get('Date');
+          const headMs = headDate ? Date.parse(headDate) : Number.NaN;
+          if (Number.isFinite(headMs)) {
+            return headMs;
+          }
+        } catch {
+          // 继续尝试 GET 或下一个候选资源
+        }
 
-      const getRes = await fetch(clockUrl, { cache: 'no-store' });
-      const getDate = getRes.headers.get('Date');
-      const getMs = getDate ? Date.parse(getDate) : Number.NaN;
-      if (!getRes.ok || !Number.isFinite(getMs)) {
-        throw new Error('网络时间响应无效');
+        try {
+          const getRes = await fetch(clockUrl, { cache: 'no-store' });
+          const getDate = getRes.headers.get('Date');
+          const getMs = getDate ? Date.parse(getDate) : Number.NaN;
+          if (Number.isFinite(getMs)) {
+            return getMs;
+          }
+        } catch {
+          // 继续尝试下一个候选资源
+        }
       }
-      return getMs;
+      throw new Error('网络时间响应无效');
     };
 
     const syncInternetClock = async () => {

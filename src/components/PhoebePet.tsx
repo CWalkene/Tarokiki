@@ -427,8 +427,12 @@ export const PhoebePet: React.FC<PhoebePetProps> = ({ ready = true }) => {
     // 移动端系统 contextmenu 若早于长按定时器触发，提前结束本次指针追踪避免松手误触弹跳
     const p = physRef.current;
     if (p.pointerDown) {
-      if (bodyRef.current && p.pointerId !== -1 && bodyRef.current.hasPointerCapture(p.pointerId)) {
-        bodyRef.current.releasePointerCapture(p.pointerId);
+      if (bodyRef.current && p.pointerId !== -1 && bodyRef.current.hasPointerCapture?.(p.pointerId)) {
+        try {
+          bodyRef.current.releasePointerCapture(p.pointerId);
+        } catch {
+          // 忽略已释放的指针捕获
+        }
       }
       p.pointerDown = false;
       p.dragging = false;
@@ -1023,8 +1027,12 @@ export const PhoebePet: React.FC<PhoebePetProps> = ({ ready = true }) => {
     stopLoop();
 
     const p = physRef.current;
-    if (p.pointerDown && bodyRef.current && p.pointerId !== -1 && bodyRef.current.hasPointerCapture(p.pointerId)) {
-      bodyRef.current.releasePointerCapture(p.pointerId);
+    if (p.pointerDown && bodyRef.current && p.pointerId !== -1 && bodyRef.current.hasPointerCapture?.(p.pointerId)) {
+      try {
+        bodyRef.current.releasePointerCapture(p.pointerId);
+      } catch {
+        // 忽略已释放的指针捕获
+      }
     }
     p.pointerDown = false;
     p.dragging = false;
@@ -1405,14 +1413,16 @@ export const PhoebePet: React.FC<PhoebePetProps> = ({ ready = true }) => {
     }
 
     let fontsCancelled = false;
-    document.fonts?.ready.then(() => {
-      if (fontsCancelled) return;
-      if (peekRef.current.phase === 'peeking') {
-        resyncPeekLayout();
-      } else if (peekRef.current.phase === 'active' && standingRef.current) {
-        syncStandingOnScroll();
-      }
-    });
+    document.fonts?.ready
+      .then(() => {
+        if (fontsCancelled) return;
+        if (peekRef.current.phase === 'peeking') {
+          resyncPeekLayout();
+        } else if (peekRef.current.phase === 'active' && standingRef.current) {
+          syncStandingOnScroll();
+        }
+      })
+      .catch(() => {});
 
     window.addEventListener('scroll', handleScroll, { passive: true });
     window.addEventListener('resize', syncViewport);
@@ -1556,8 +1566,12 @@ export const PhoebePet: React.FC<PhoebePetProps> = ({ ready = true }) => {
           ) {
             return;
           }
-          if (bodyRef.current?.hasPointerCapture(pointerId)) {
-            bodyRef.current.releasePointerCapture(pointerId);
+          if (bodyRef.current?.hasPointerCapture?.(pointerId)) {
+            try {
+              bodyRef.current.releasePointerCapture(pointerId);
+            } catch {
+              // 忽略已释放的指针捕获
+            }
           }
           p.pointerDown = false;
           p.pointerId = -1;
@@ -1575,7 +1589,11 @@ export const PhoebePet: React.FC<PhoebePetProps> = ({ ready = true }) => {
       }
     }
 
-    e.currentTarget.setPointerCapture(e.pointerId);
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      // 忽略部分移动端手势冲突或不支持指针捕获的设备
+    }
   };
 
   const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -1645,8 +1663,12 @@ export const PhoebePet: React.FC<PhoebePetProps> = ({ ready = true }) => {
     const p = physRef.current;
     if (!p.pointerDown || e.pointerId !== p.pointerId) return;
 
-    if (e.currentTarget.hasPointerCapture(e.pointerId)) {
-      e.currentTarget.releasePointerCapture(e.pointerId);
+    if (e.currentTarget.hasPointerCapture?.(e.pointerId)) {
+      try {
+        e.currentTarget.releasePointerCapture(e.pointerId);
+      } catch {
+        // 忽略已释放的指针捕获
+      }
     }
 
     const wasDragging = p.dragging;

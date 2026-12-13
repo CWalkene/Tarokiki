@@ -116,8 +116,14 @@ export const NewYearStarfield: React.FC = () => {
     let lastFrameAt = 0;
 
     const resize = () => {
-      width = window.innerWidth;
-      height = window.innerHeight;
+      const vv = window.visualViewport;
+      if (vv && vv.scale <= 1.05) {
+        width = Math.round(vv.width);
+        height = Math.round(vv.height);
+      } else {
+        width = window.innerWidth;
+        height = window.innerHeight;
+      }
       dpr = Math.min(window.devicePixelRatio || 1, 1.25);
       canvas.width = Math.round(width * dpr);
       canvas.height = Math.round(height * dpr);
@@ -299,6 +305,8 @@ export const NewYearStarfield: React.FC = () => {
       rafId = window.requestAnimationFrame(animate);
     }
     window.addEventListener('resize', resize, { passive: true });
+    window.addEventListener('orientationchange', resize, { passive: true });
+    window.visualViewport?.addEventListener('resize', resize);
     window.addEventListener('pointermove', handlePointerMove, { passive: true });
     window.addEventListener('pointerdown', handlePointerDown, { passive: true });
     document.addEventListener('visibilitychange', handleVisibilityChange);
@@ -306,6 +314,8 @@ export const NewYearStarfield: React.FC = () => {
     return () => {
       if (rafId) window.cancelAnimationFrame(rafId);
       window.removeEventListener('resize', resize);
+      window.removeEventListener('orientationchange', resize);
+      window.visualViewport?.removeEventListener('resize', resize);
       window.removeEventListener('pointermove', handlePointerMove);
       window.removeEventListener('pointerdown', handlePointerDown);
       document.removeEventListener('visibilitychange', handleVisibilityChange);

@@ -143,6 +143,7 @@ export const TarokikiWordmark: React.FC<TarokikiWordmarkProps> = ({
         className={animated ? 'gate-letter inline-block' : 'inline-block'}
         style={{
           color: 'transparent',
+          WebkitTextFillColor: 'transparent',
           backgroundImage:
             'linear-gradient(120deg, #b89ac4 0%, #e8a4bd 42%, #e8c898 72%, #b4d4e0 100%)',
           backgroundSize: `${BRAND_LETTERS.length * 100}% 100%`,

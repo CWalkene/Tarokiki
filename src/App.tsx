@@ -36,6 +36,7 @@ const AppShell: React.FC = () => {
         window.history.scrollRestoration = 'manual';
       }
       forceScrollToTop();
+      document.documentElement.style.overflow = 'hidden';
       document.body.style.overflow = 'hidden';
 
       const keepAtTop = () => {
@@ -51,10 +52,12 @@ const AppShell: React.FC = () => {
         window.removeEventListener('scroll', keepAtTop);
         window.removeEventListener('load', keepAtTop);
         window.removeEventListener('pageshow', keepAtTop);
+        document.documentElement.style.overflow = '';
         document.body.style.overflow = '';
       };
     }
 
+    document.documentElement.style.overflow = '';
     document.body.style.overflow = '';
     if (!enteredFromGateRef.current) return;
     enteredFromGateRef.current = false;

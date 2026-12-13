@@ -126,7 +126,9 @@ export const LivePage: React.FC = () => {
     if (!isLightboxOpen) return;
     triggerElementRef.current =
       document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const prevRootOverflow = document.documentElement.style.overflow;
     const prevOverflow = document.body.style.overflow;
+    document.documentElement.style.overflow = 'hidden';
     document.body.style.overflow = 'hidden';
 
     const focusRaf = window.requestAnimationFrame(() => {
@@ -162,6 +164,7 @@ export const LivePage: React.FC = () => {
     window.addEventListener('keydown', handleKeyDown);
     return () => {
       window.cancelAnimationFrame(focusRaf);
+      document.documentElement.style.overflow = prevRootOverflow;
       document.body.style.overflow = prevOverflow;
       window.removeEventListener('keydown', handleKeyDown);
       triggerElementRef.current?.focus();
@@ -408,10 +411,10 @@ export const LivePage: React.FC = () => {
                   onClick={() => setLightbox({ group: 'gallery', index })}
                   aria-label={`查看原图：${photo.title}`}
                   style={{ flex: `${photo.width / photo.height} 1 0%` }}
-                  className={`${MOBILE_PHOTO_CLASS[photo.id] ?? 'col-span-1'} group relative block min-w-0 w-full cursor-zoom-in overflow-hidden rounded-2xl border border-[#9fd4ff]/22 bg-[#040c1f] text-left shadow-[0_18px_42px_-18px_rgba(0,0,0,0.92)] transition-all duration-500 hover:border-[#b8e2ff]/55 hover:shadow-[0_24px_54px_-16px_rgba(0,6,24,0.95),0_0_32px_-12px_rgba(88,172,255,0.45)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#9bd3ff] sm:rounded-[1.35rem]`}
+                  className={`${MOBILE_PHOTO_CLASS[photo.id] ?? 'col-span-1'} group relative block min-w-0 w-full cursor-zoom-in overflow-hidden rounded-2xl border border-[#9fd4ff]/22 bg-[#040c1f] text-left shadow-[0_18px_42px_-18px_rgba(0,0,0,0.92)] transition-all duration-500 hover:border-[#b8e2ff]/55 hover:shadow-[0_24px_54px_-16px_rgba(0,6,24,0.95),0_0_32px_-12px_rgba(88,172,255,0.45)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#9bd3ff] sm:rounded-[1.35rem] md:w-auto`}
                 >
                   <div
-                    className="relative h-full w-full"
+                    className="relative w-full"
                     style={{ aspectRatio: `${photo.width} / ${photo.height}` }}
                   >
                     <img
@@ -519,7 +522,7 @@ export const LivePage: React.FC = () => {
           onClick={() => setLightbox(null)}
           onTouchStart={handleTouchStart}
           onTouchEnd={handleTouchEnd}
-          className="fixed inset-0 z-[60] flex flex-col items-center justify-center bg-[#03091a]/88 p-4 pt-[calc(1rem+env(safe-area-inset-top,0px))] pb-[calc(1rem+env(safe-area-inset-bottom,0px))] backdrop-blur-md sm:p-8"
+          className="fixed inset-0 z-[60] flex touch-none overscroll-none flex-col items-center justify-center bg-[#03091a]/88 p-4 pt-[calc(1rem+env(safe-area-inset-top,0px))] pb-[calc(1rem+env(safe-area-inset-bottom,0px))] backdrop-blur-md sm:p-8"
         >
           <button
             ref={closeButtonRef}
