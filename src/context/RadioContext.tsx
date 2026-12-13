@@ -132,6 +132,19 @@ interface RadioProgressValue {
   duration: number;
 }
 
+function shuffleTrackIds(ids: string[], avoidFirstId?: string): string[] {
+  const arr = [...ids];
+  for (let i = arr.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [arr[i], arr[j]] = [arr[j], arr[i]];
+  }
+  if (arr.length > 1 && avoidFirstId && arr[0] === avoidFirstId) {
+    const swapIdx = 1 + Math.floor(Math.random() * (arr.length - 1));
+    [arr[0], arr[swapIdx]] = [arr[swapIdx], arr[0]];
+  }
+  return arr;
+}
+
 const RadioContext = createContext<RadioContextValue | null>(null);
 const RadioPlaybackContext = createContext<RadioPlaybackValue | null>(null);
 const RadioActionsContext = createContext<RadioActionsValue | null>(null);
@@ -181,6 +194,7 @@ export const RadioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const pendingSeekRef = useRef<number | null>(null);
   const targetTrackIdRef = useRef<string | null>(null);
   const historyRef = useRef<number[]>([]);
+  const shuffleBagRef = useRef<string[]>([]);
   const isDrawerOpenRef = useRef<boolean>(false);
   const durationRef = useRef<number>(0);
   const failedIdsRef = useRef<Set<string>>(new Set());
@@ -691,6 +705,21 @@ export const RadioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     const pool = healthyIndices.length > 0 ? healthyIndices : list.map((_, idx) => idx);
 
     if (playModeRef.current === 'shuffle') {
+      const fromTrackId = fromIdx >= 0 && fromIdx < list.length ? list[fromIdx].id : undefined;
+      const poolIds = pool.map((idx) => list[idx].id);
+      const poolIdSet = new Set(poolIds);
+
+      let bag = shuffleBagRef.current.filter((id) => poolIdSet.has(id) && id !== fromTrackId);
+      if (bag.length === 0) {
+        bag = shuffleTrackIds(poolIds, fromTrackId);
+      }
+
+      const nextId = bag.shift();
+      shuffleBagRef.current = bag;
+      if (nextId) {
+        const nextIdx = list.findIndex((t) => t.id === nextId);
+        if (nextIdx >= 0) return nextIdx;
+      }
       const candidates = pool.filter((idx) => idx !== fromIdx);
       if (candidates.length === 0) return pool[0];
       return candidates[Math.floor(Math.random() * candidates.length)];
@@ -712,6 +741,9 @@ export const RadioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     setCurrentIndex(index);
     currentIndexRef.current = index;
     targetTrackIdRef.current = track.id;
+    if (shuffleBagRef.current.length > 0) {
+      shuffleBagRef.current = shuffleBagRef.current.filter((id) => id !== track.id);
+    }
     pendingSeekRef.current = null;
     setCurrentTime(0);
     setDuration(track.duration || 0);
@@ -2137,6 +2169,9 @@ export const RadioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     };
     setPlayMode((prev) => {
       const next = order[(order.indexOf(prev) + 1) % order.length];
+      if (next === 'shuffle') {
+        shuffleBagRef.current = [];
+      }
       flashNotice(`播放模式：${labels[next]}`, 1800);
       return next;
     });
