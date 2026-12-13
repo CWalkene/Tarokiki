@@ -14,7 +14,7 @@ import {
   X,
 } from 'lucide-react';
 import { StarSparkle } from '../components/EditorialOrnaments';
-import { useRadio } from '../context/RadioContext';
+import { useRadioActions, useRadioPlayback } from '../context/RadioContext';
 import { CONCERT_PHOTO_WALL, CONCERTS } from '../data/siteData';
 import { resolveAsset } from '../utils/assets';
 
@@ -77,7 +77,8 @@ const PHOTO_WALL_ROWS = ([1, 2, 3] as const).map((rowNum) =>
 );
 
 export const LivePage: React.FC = () => {
-  const { currentTrack, isPlaying, playTrackById, ensureTrackPlaying } = useRadio();
+  const { currentTrack, isPlaying } = useRadioPlayback();
+  const { playTrackById, ensureTrackPlaying } = useRadioActions();
   const location = useLocation();
   const fromPortal = Boolean((location.state as { fromPortal?: boolean } | null)?.fromPortal);
   const fromCountdown = Boolean((location.state as { fromCountdown?: boolean } | null)?.fromCountdown);
@@ -85,6 +86,9 @@ export const LivePage: React.FC = () => {
   const baseDelay = fromPortal ? 440 : 0;
 
   const [lightbox, setLightbox] = useState<LightboxState>(null);
+  const lightboxRef = useRef<HTMLDivElement | null>(null);
+  const closeButtonRef = useRef<HTMLButtonElement | null>(null);
+  const triggerElementRef = useRef<HTMLElement | null>(null);
   const touchStartRef = useRef<{ x: number; y: number } | null>(null);
   const activeSlides =
     lightbox === null
@@ -120,8 +124,14 @@ export const LivePage: React.FC = () => {
 
   useEffect(() => {
     if (!isLightboxOpen) return;
+    triggerElementRef.current =
+      document.activeElement instanceof HTMLElement ? document.activeElement : null;
     const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
+
+    const focusRaf = window.requestAnimationFrame(() => {
+      closeButtonRef.current?.focus();
+    });
 
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
@@ -130,13 +140,32 @@ export const LivePage: React.FC = () => {
         showPrev();
       } else if (event.key === 'ArrowRight') {
         showNext();
+      } else if (event.key === 'Tab' && lightboxRef.current) {
+        const focusables = Array.from(
+          lightboxRef.current.querySelectorAll<HTMLElement>(
+            'button:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])',
+          ),
+        );
+        if (focusables.length === 0) return;
+        const first = focusables[0];
+        const last = focusables[focusables.length - 1];
+        if (event.shiftKey && document.activeElement === first) {
+          event.preventDefault();
+          last.focus();
+        } else if (!event.shiftKey && document.activeElement === last) {
+          event.preventDefault();
+          first.focus();
+        }
       }
     };
 
     window.addEventListener('keydown', handleKeyDown);
     return () => {
+      window.cancelAnimationFrame(focusRaf);
       document.body.style.overflow = prevOverflow;
       window.removeEventListener('keydown', handleKeyDown);
+      triggerElementRef.current?.focus();
+      triggerElementRef.current = null;
     };
   }, [isLightboxOpen, showNext, showPrev]);
 
@@ -483,6 +512,7 @@ export const LivePage: React.FC = () => {
       {/* 巡演剧照与照片墙原图灯箱 */}
       {activeSlide && lightbox !== null && (
         <div
+          ref={lightboxRef}
           role="dialog"
           aria-modal="true"
           aria-label={`${activeSlide.alt} 原图`}
@@ -492,6 +522,7 @@ export const LivePage: React.FC = () => {
           className="fixed inset-0 z-[60] flex flex-col items-center justify-center bg-[#03091a]/88 p-4 pt-[calc(1rem+env(safe-area-inset-top,0px))] pb-[calc(1rem+env(safe-area-inset-bottom,0px))] backdrop-blur-md sm:p-8"
         >
           <button
+            ref={closeButtonRef}
             type="button"
             onClick={() => setLightbox(null)}
             aria-label="关闭原图"

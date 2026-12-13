@@ -59,9 +59,9 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
   const portalTimerRef = useRef<number | null>(null);
 
   const isLivePage = pathname === '/live' || pathname.startsWith('/live/');
-  const isFullScreenToolPage =
+  const isCountdownPage =
     pathname === '/tools/new-year-2027' || pathname.startsWith('/tools/new-year-2027/');
-  const isCountdownPage = pathname === '/tools/new-year-2027' || pathname.startsWith('/tools/new-year-2027/');
+  const isFullScreenToolPage = isCountdownPage;
 
   const activeIndex = NAV_ITEMS.findIndex((item) =>
     item.to === '/' ? pathname === '/' : pathname === item.to || pathname.startsWith(`${item.to}/`),
@@ -145,20 +145,6 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
     };
   }, [syncActivePills]);
 
-  // 页面空闲时提前预加载演唱会背景图，保证首屏不抢带宽且点击演出胶囊扩散零等待
-  useEffect(() => {
-    const win = window as Window & {
-      requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
-      cancelIdleCallback?: (id: number) => void;
-    };
-    if (typeof win.requestIdleCallback === 'function') {
-      const idleId = win.requestIdleCallback(preloadConcertBackdrop, { timeout: 2200 });
-      return () => win.cancelIdleCallback?.(idleId);
-    }
-    const timer = window.setTimeout(preloadConcertBackdrop, 1400);
-    return () => window.clearTimeout(timer);
-  }, []);
-
   // 在演出页空闲时预热其余栏目分包，保证点击其他页面胶囊扩散时同步渲染无空白帧
   useEffect(() => {
     if (!isLivePage) return;
@@ -238,6 +224,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
     const item = NAV_ITEMS[index];
     if (item?.to === '/live') {
       preloadConcertBackdrop();
+      void preloadRoute('/live');
       if (!isLivePage) {
         // 演出入口在浅色页面拥有独立暗夜胶囊外观，不叠加浅粉悬停底色
         setHoverPill((prev) => (prev.visible ? { ...prev, visible: false, glide: false } : prev));
@@ -387,7 +374,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
       }, 800);
     };
 
-    if (!isToConcert && !isRouteReady(targetTo)) {
+    if (!isRouteReady(targetTo)) {
       void preloadRoute(targetTo).then(runTransition);
       return;
     }
@@ -475,8 +462,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
       e.metaKey ||
       e.ctrlKey ||
       e.shiftKey ||
-      e.altKey ||
-      window.matchMedia('(prefers-reduced-motion: reduce)').matches
+      e.altKey
     ) {
       return;
     }
@@ -486,14 +472,29 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
     const targetTo = link?.dataset.portalTo;
     if (!link || !targetTo) return;
 
+    const isTargetLive = targetTo === '/live' || targetTo.startsWith('/live/');
+    if (isTargetLive && !isCountdownPage) {
+      ensureTrackPlaying('brand-new-sky', { onceKey: 'live-page-theme' });
+    }
+
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      return;
+    }
+
     e.preventDefault();
     if (e.detail > 0) link.blur();
 
+    if (isTargetLive) {
+      preloadConcertBackdrop();
+    }
+
     const direction: PortalDirection = isLivePage
       ? 'from-concert'
-      : isFullScreenToolPage
-        ? 'from-tools'
-        : 'to-tools';
+      : isTargetLive
+        ? 'to-concert'
+        : isFullScreenToolPage
+          ? 'from-tools'
+          : 'to-tools';
     triggerPortalNavigation(targetTo, link, direction);
   };
 

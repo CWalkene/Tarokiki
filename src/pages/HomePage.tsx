@@ -9,7 +9,7 @@ import {
   TarokikiWordmark,
 } from '../components/EditorialOrnaments';
 import { PlatformBadges } from '../components/PlatformBadges';
-import { useRadio } from '../context/RadioContext';
+import { useRadioActions, useRadioPlayback } from '../context/RadioContext';
 import { resolveAsset } from '../utils/assets';
 
 export type GatePhase = 'idle' | 'morphing' | 'entered';
@@ -19,7 +19,8 @@ interface HomePageProps {
 }
 
 export const HomePage: React.FC<HomePageProps> = ({ gatePhase = 'entered' }) => {
-  const { tracks, currentTrack, isPlaying, playTrackById } = useRadio();
+  const { tracks, currentTrack, isPlaying } = useRadioPlayback();
+  const { playTrackById } = useRadioActions();
   const featured = tracks.find((t) => t.featured) ?? tracks[0];
   const isFeaturedPlaying = Boolean(featured && currentTrack?.id === featured.id && isPlaying);
   const hideSharedDuringMorph = gatePhase !== 'entered';
@@ -100,11 +101,18 @@ export const HomePage: React.FC<HomePageProps> = ({ gatePhase = 'entered' }) => 
             }`}
           >
             <Link
-              to="/music"
-              className="group inline-flex items-center gap-2 rounded-full bg-gradient-to-r from-[var(--color-rose)] via-[var(--color-violet)] to-[var(--color-sky)] bg-[length:200%_100%] bg-left px-7 py-3.5 text-sm font-semibold text-white shadow-[0_8px_24px_-10px_rgba(232,164,189,0.75)] transition-all hover:bg-right hover:shadow-[0_12px_36px_-10px_rgba(184,154,196,0.58)]"
+              to="/live"
+              data-portal-to="/live"
+              className="nav-link-live-special group inline-flex items-center gap-2 rounded-full px-7 py-3.5 text-sm font-semibold"
             >
-              <span>探索声乐档案</span>
-              <ArrowUpRight className="h-4 w-4 transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
+              <span className="relative z-10 inline-flex items-center gap-2">
+                <StarSparkle
+                  size={13}
+                  className="twinkle text-[#8fd0ff] drop-shadow-[0_0_6px_rgba(126,196,255,0.85)]"
+                />
+                <span>演出</span>
+                <ArrowUpRight className="h-4 w-4 transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
+              </span>
             </Link>
 
             <Link
