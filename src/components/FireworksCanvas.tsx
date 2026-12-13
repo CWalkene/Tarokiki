@@ -456,6 +456,9 @@ function sampleHollowHeart(targetCount = 108): { x: number; y: number }[] {
   return points;
 }
 
+const CLOSING_PUNCT_RE = /^[，。！？、；：～,.!?;:]$/u;
+const CLAUSE_BREAK_PUNCT_RE = /^[，。！？、；：,!?;:]$/u;
+
 function sampleMottoGlyph(char: string): GlyphSample {
   const size = 160;
   const fontSize = 112;
@@ -469,8 +472,8 @@ function sampleMottoGlyph(char: string): GlyphSample {
   g.fillStyle = '#ffffff';
   g.fillText(char, size / 2, size / 2);
 
-  const isPunct = char === '，';
-  const advance = isPunct ? 0.56 : 1.0;
+  const isPunct = CLOSING_PUNCT_RE.test(char);
+  const advance = char === '，' || char === '、' || char === '。' ? 0.56 : isPunct ? 0.64 : 1.0;
   const img = g.getImageData(0, 0, size, size).data;
 
   const isFilled = (x: number, y: number) =>
@@ -497,7 +500,7 @@ function sampleMottoGlyph(char: string): GlyphSample {
 
   const minDistEdgeSq = 4.8 * 4.8;
   const minDistInnerSq = 6.8 * 6.8;
-  const maxPts = isPunct ? 20 : 128;
+  const maxPts = isPunct ? 30 : 128;
   const { selected, tryAdd } = createSpatialPointSelector(size, 7, maxPts);
 
   const edgeBudget = isPunct ? maxPts : Math.ceil(maxPts * 0.58);
@@ -518,6 +521,236 @@ function sampleMottoGlyph(char: string): GlyphSample {
   }));
 
   return { advance, points };
+}
+
+// 小字号渲染时在屏幕像素空间做轮廓优先抽稀，避免窄屏文字星点重叠糊成色块
+function filterGlyphPointsForSpan(
+  points: { x: number; y: number }[],
+  spanPx: number,
+  isHeart: boolean,
+): { x: number; y: number }[] {
+  if (points.length <= 24 || spanPx >= 56) return points;
+  if (isHeart) {
+    const target = Math.max(54, Math.min(points.length, Math.round(spanPx * 1.55)));
+    if (target >= points.length) return points;
+    const step = points.length / target;
+    const picked: { x: number; y: number }[] = [];
+    for (let i = 0; i < target; i++) {
+      picked.push(points[Math.floor(i * step)]);
+    }
+    return picked;
+  }
+
+  const minDistNorm = Math.max(3.15, Math.min(3.6, 3.85 - spanPx * 0.01)) / spanPx;
+  const minDistSq = minDistNorm * minDistNorm;
+  const kept: { x: number; y: number }[] = [];
+  for (let i = 0; i < points.length; i++) {
+    const pt = points[i];
+    let tooClose = false;
+    for (let j = 0; j < kept.length; j++) {
+      const dx = pt.x - kept[j].x;
+      const dy = pt.y - kept[j].y;
+      if (dx * dx + dy * dy < minDistSq) {
+        tooClose = true;
+        break;
+      }
+    }
+    if (!tooClose) kept.push(pt);
+  }
+  return kept;
+}
+
+interface MessageGlyphItem {
+  char: string;
+  advance: number;
+  points: { x: number; y: number }[];
+  latin: boolean;
+  space: boolean;
+  lineBreak: boolean;
+}
+
+interface MessageRow {
+  units: number;
+  glyphs: { glyph: MessageGlyphItem; center: number }[];
+}
+
+function buildRowFromGlyphs(items: MessageGlyphItem[]): MessageRow {
+  const row: MessageRow = { units: 0, glyphs: [] };
+  let space = 0;
+  for (const glyph of items) {
+    if (glyph.space) {
+      if (row.glyphs.length > 0) space = glyph.advance;
+      continue;
+    }
+    const gap = row.glyphs.length ? space + (glyph.latin ? 0.12 : 0.04) : 0;
+    row.glyphs.push({ glyph, center: row.units + gap + glyph.advance / 2 });
+    row.units += gap + glyph.advance;
+    space = 0;
+  }
+  return row;
+}
+
+// 竖屏窄屏下按英文词组、标点禁则与语义停顿做均衡折行，避免单行过挤、单词劈裂或行首标点
+function layoutMessageRows(
+  glyphs: MessageGlyphItem[],
+  maxRowUnits: number,
+  balancedWrap: boolean,
+): MessageRow[] {
+  const paragraphs: MessageGlyphItem[][] = [[]];
+  for (const glyph of glyphs) {
+    if (glyph.lineBreak) {
+      paragraphs.push([]);
+    } else {
+      paragraphs[paragraphs.length - 1].push(glyph);
+    }
+  }
+
+  const rows: MessageRow[] = [];
+  for (const para of paragraphs) {
+    const singleRow = buildRowFromGlyphs(para);
+    if (!balancedWrap || singleRow.glyphs.length === 0 || singleRow.units <= maxRowUnits) {
+      if (balancedWrap) {
+        rows.push(singleRow);
+        continue;
+      }
+      let row: MessageRow = { units: 0, glyphs: [] };
+      rows.push(row);
+      let space = 0;
+      for (const glyph of para) {
+        if (glyph.space) {
+          space = glyph.advance;
+          continue;
+        }
+        let gap = row.glyphs.length ? space + (glyph.latin ? 0.12 : 0.04) : 0;
+        if (row.glyphs.length && row.units + gap + glyph.advance > maxRowUnits) {
+          row = { units: 0, glyphs: [] };
+          rows.push(row);
+          gap = 0;
+        }
+        row.glyphs.push({ glyph, center: row.units + gap + glyph.advance / 2 });
+        row.units += gap + glyph.advance;
+        space = 0;
+      }
+      continue;
+    }
+
+    interface WrapToken {
+      items: MessageGlyphItem[];
+      leadSpace: number;
+      preferBreakAfter: boolean;
+    }
+
+    const tokens: WrapToken[] = [];
+    let pendingSpace = 0;
+    let cursor = 0;
+    while (cursor < para.length) {
+      const current = para[cursor];
+      if (current.space) {
+        pendingSpace = current.advance;
+        cursor++;
+        continue;
+      }
+
+      if (CLOSING_PUNCT_RE.test(current.char) && tokens.length > 0 && pendingSpace === 0) {
+        const prev = tokens[tokens.length - 1];
+        prev.items.push(current);
+        if (CLAUSE_BREAK_PUNCT_RE.test(current.char)) {
+          prev.preferBreakAfter = true;
+        }
+        cursor++;
+        continue;
+      }
+
+      const items: MessageGlyphItem[] = [current];
+      cursor++;
+      if (current.latin && !CLOSING_PUNCT_RE.test(current.char)) {
+        while (
+          cursor < para.length &&
+          !para[cursor].space &&
+          para[cursor].latin &&
+          !CLOSING_PUNCT_RE.test(para[cursor].char)
+        ) {
+          items.push(para[cursor]);
+          cursor++;
+        }
+      }
+      while (cursor < para.length && !para[cursor].space && CLOSING_PUNCT_RE.test(para[cursor].char)) {
+        items.push(para[cursor]);
+        cursor++;
+      }
+
+      const lastChar = items[items.length - 1].char;
+      tokens.push({
+        items,
+        leadSpace: pendingSpace,
+        preferBreakAfter: CLAUSE_BREAK_PUNCT_RE.test(lastChar),
+      });
+      pendingSpace = 0;
+    }
+
+    const measureTokens = (from: number, to: number): number => {
+      let units = 0;
+      for (let t = from; t < to; t++) {
+        const tok = tokens[t];
+        for (let k = 0; k < tok.items.length; k++) {
+          const g = tok.items[k];
+          const extraSpace = t > from && k === 0 ? tok.leadSpace : 0;
+          const gap = t === from && k === 0 ? 0 : extraSpace + (g.latin ? 0.12 : 0.04);
+          units += gap + g.advance;
+        }
+      }
+      return units;
+    };
+
+    const n = tokens.length;
+    const minLines = Math.max(2, Math.ceil(singleRow.units / maxRowUnits));
+    const idealUnits = singleRow.units / minLines;
+    const dp = new Float64Array(n + 1).fill(Infinity);
+    const nextBreak = new Int32Array(n + 1).fill(n);
+    dp[n] = 0;
+
+    for (let i = n - 1; i >= 0; i--) {
+      for (let j = i + 1; j <= n; j++) {
+        const lineUnits = measureTokens(i, j);
+        if (j > i + 1 && lineUnits > maxRowUnits) break;
+        const isLastLine = j === n;
+        const diff = lineUnits - idealUnits;
+        let cost = 18 + diff * diff * 1.15;
+        if (lineUnits < 2.2) cost += 14;
+        if (!isLastLine && tokens[j - 1].preferBreakAfter) {
+          cost -= 7.5;
+        }
+        const total = cost + dp[j];
+        if (total < dp[i]) {
+          dp[i] = total;
+          nextBreak[i] = j;
+        }
+      }
+    }
+
+    let start = 0;
+    while (start < n) {
+      const end = Math.max(start + 1, nextBreak[start]);
+      const lineItems: MessageGlyphItem[] = [];
+      for (let t = start; t < end; t++) {
+        if (t > start && tokens[t].leadSpace > 0) {
+          lineItems.push({
+            char: ' ',
+            advance: tokens[t].leadSpace,
+            points: [],
+            latin: false,
+            space: true,
+            lineBreak: false,
+          });
+        }
+        lineItems.push(...tokens[t].items);
+      }
+      rows.push(buildRowFromGlyphs(lineItems));
+      start = end;
+    }
+  }
+
+  return rows.length > 0 ? rows : [{ units: 0, glyphs: [] }];
 }
 
 // 固定长度环形历史轨迹：每帧 clearRect 下仍能绘出平滑长拖尾，且零印子、零对象分配
@@ -569,7 +802,10 @@ interface Spark {
   shedEmbers: boolean;
   splitAt: number;
   subRamp: number;
+  subScale?: number;
   isPattern?: boolean;
+  patternHaloScale?: number;
+  patternHaloAlpha?: number;
   // 轻量环形轨迹缓冲（仅普通烟花与文字起爆初期使用）
   tx: Float32Array;
   ty: Float32Array;
@@ -791,14 +1027,25 @@ export const FireworksCanvas = React.forwardRef<FireworksCanvasHandle, Fireworks
       const initialVp = readViewport();
       let width = initialVp.vw;
       let height = initialVp.vh;
+      let isPortrait = height > width * 1.1;
+      let isMobilePortrait = width < 640 && height > width * 1.15;
       let dpr = Math.min(window.devicePixelRatio || 1, 1.5);
       let maxSparks = width < 768 ? 1300 : 2300;
       let messageSparkReserve = 0;
+
+      const getFireworkScaleFactor = () => {
+        if (isMobilePortrait) {
+          return Math.max(0.46, Math.min(0.64, width / 680));
+        }
+        return width < 640 ? 0.72 : 1;
+      };
 
       const resize = () => {
         const vp = readViewport();
         width = vp.vw;
         height = vp.vh;
+        isPortrait = height > width * 1.1;
+        isMobilePortrait = width < 640 && height > width * 1.15;
         dpr = Math.min(window.devicePixelRatio || 1, 1.5);
         maxSparks = width < 768 ? 1300 : 2300;
         canvas.width = Math.floor(width * dpr);
@@ -833,6 +1080,8 @@ export const FireworksCanvas = React.forwardRef<FireworksCanvasHandle, Fireworks
       let wasActive = false;
       let windX = rand(-10, 12);
       let centerClearUntil = 0;
+      let messageTopY = 0;
+      let messageBottomY = 0;
 
       let authorSeq = 0;
       let authorClearTimer: number | null = null;
@@ -912,7 +1161,10 @@ export const FireworksCanvas = React.forwardRef<FireworksCanvasHandle, Fireworks
           reused.shedEmbers = params.shedEmbers;
           reused.splitAt = params.splitAt;
           reused.subRamp = params.subRamp;
+          reused.subScale = params.subScale;
           reused.isPattern = params.isPattern;
+          reused.patternHaloScale = params.patternHaloScale;
+          reused.patternHaloAlpha = params.patternHaloAlpha;
           reused.tx[0] = params.x;
           reused.ty[0] = params.y;
           reused.tLen = 1;
@@ -937,13 +1189,33 @@ export const FireworksCanvas = React.forwardRef<FireworksCanvasHandle, Fireworks
         });
       };
 
+      const pickPortraitAccentPos = () => {
+        const topHeadroom = messageTopY - height * 0.08;
+        const bottomSpace = height * 0.53 - messageBottomY;
+        const useBottom = bottomSpace > 56 && (topHeadroom < 44 || Math.random() < 0.42);
+        const x =
+          Math.random() < 0.5
+            ? rand(width * 0.16, width * 0.3)
+            : rand(width * 0.7, width * 0.84);
+        const y = useBottom
+          ? rand(Math.min(height * 0.5, messageBottomY + 28), height * 0.52)
+          : rand(height * 0.075, Math.max(height * 0.11, Math.min(height * 0.17, messageTopY - 22)));
+        return { x, y };
+      };
+
       const resolveOrdinaryTargetX = (preferredX?: number): number => {
         if (simTime < centerClearUntil) {
+          if (isMobilePortrait) {
+            return Math.random() < 0.5
+              ? rand(width * 0.16, width * 0.28)
+              : rand(width * 0.72, width * 0.84);
+          }
           return Math.random() < 0.5
             ? rand(width * 0.06, width * 0.14)
             : rand(width * 0.86, width * 0.94);
         }
-        return preferredX ?? rand(width * 0.12, width * 0.88);
+        if (preferredX !== undefined) return preferredX;
+        return isMobilePortrait ? rand(width * 0.18, width * 0.82) : rand(width * 0.12, width * 0.88);
       };
 
       const spawnRocket = (options?: {
@@ -963,21 +1235,25 @@ export const FireworksCanvas = React.forwardRef<FireworksCanvasHandle, Fireworks
         isMotto?: boolean;
         onBurst?: () => void;
       }) => {
-        const isCompact = width < 640;
         const kind = options?.kind ?? pickKind();
         const isPatternKind = kind === 'glyph' || kind === 'hollowHeart';
 
         const targetX = isPatternKind
           ? (options?.targetX ?? width * 0.5)
           : resolveOrdinaryTargetX(options?.targetX);
-        const targetY = options?.targetY ?? rand(height * 0.12, height * 0.44);
+        const targetY =
+          options?.targetY ??
+          (isMobilePortrait ? rand(height * 0.11, height * 0.46) : rand(height * 0.12, height * 0.44));
         const startX =
           options?.startX ??
           (isPatternKind
             ? targetX
             : Math.max(
-                width * 0.08,
-                Math.min(width * 0.92, targetX + rand(-width * 0.1, width * 0.1)),
+                width * (isMobilePortrait ? 0.14 : 0.08),
+                Math.min(
+                  width * (isMobilePortrait ? 0.86 : 0.92),
+                  targetX + rand(-width * (isMobilePortrait ? 0.07 : 0.1), width * (isMobilePortrait ? 0.07 : 0.1)),
+                ),
               ));
         const startY = height + 8;
 
@@ -990,7 +1266,7 @@ export const FireworksCanvas = React.forwardRef<FireworksCanvasHandle, Fireworks
 
         const outerRamp = options?.outerRamp ?? defaultOuter;
         const innerRamp = options?.innerRamp ?? defaultInner;
-        const scale = (options?.scale ?? rand(1.05, 1.42)) * (isCompact ? 0.72 : 1);
+        const scale = (options?.scale ?? rand(1.05, 1.42)) * getFireworkScaleFactor();
 
         const riseHeight = Math.max(120, startY - targetY);
         let gravity = 460;
@@ -1089,10 +1365,18 @@ export const FireworksCanvas = React.forwardRef<FireworksCanvasHandle, Fireworks
 
           const dragPerFrame = 0.87;
           const decayPerSec = -60 * Math.log(dragPerFrame);
-          const mottoBaseRadius = Math.max(1.25, Math.min(2.35, spanPx * 0.031));
+          const isSmallSpan = spanPx < 56;
+          const mottoBaseRadius = Math.max(1.25, Math.min(2.35, spanPx * 0.034));
+          const latinBaseRadius = Math.max(1.55, Math.min(2.55, spanPx * 0.038));
+          const heartBaseRadius = Math.max(1.9, Math.min(2.9, spanPx * 0.044));
+          const patternHaloScale = isSmallSpan ? 2.05 : 2.6;
+          const patternHaloAlpha = isSmallSpan ? 0.25 : 0.34;
+          const patternGravity = isSmallSpan ? 3.5 : 5;
+          const jitter = isMotto
+            ? Math.min(0.42, spanPx * 0.0085)
+            : Math.min(0.65, spanPx * 0.012);
 
           for (const pt of r.glyphPoints) {
-            const jitter = isMotto ? 0.42 : 0.65;
             const targetDx = pt.x * spanPx + rand(-jitter, jitter);
             const targetDy = pt.y * spanPx + rand(-jitter, jitter);
             makeSpark(
@@ -1106,18 +1390,20 @@ export const FireworksCanvas = React.forwardRef<FireworksCanvasHandle, Fireworks
                 age: 0,
                 life: holdLife + rand(-0.22, 0.26),
                 glowRadius: isHeart
-                  ? rand(2.4, 3.4)
+                  ? rand(heartBaseRadius * 0.86, heartBaseRadius * 1.18)
                   : isMotto
-                    ? rand(mottoBaseRadius * 0.88, mottoBaseRadius * 1.22)
-                    : rand(2.0, 2.9),
+                    ? rand(mottoBaseRadius * 0.88, mottoBaseRadius * 1.18)
+                    : rand(latinBaseRadius * 0.86, latinBaseRadius * 1.16),
                 drag: dragPerFrame,
-                gravity: 6,
+                gravity: patternGravity,
                 strobe: Math.random() < (isHeart ? 0.45 : 0.36),
                 strobePhase: rand(0, Math.PI * 2),
                 shedEmbers: Math.random() < (isMotto ? 0.08 : 0.12),
                 splitAt: 0,
                 subRamp: 0,
                 isPattern: true,
+                patternHaloScale,
+                patternHaloAlpha,
                 trailInterval: 0.018,
               },
               true,
@@ -1125,6 +1411,9 @@ export const FireworksCanvas = React.forwardRef<FireworksCanvasHandle, Fireworks
           }
           return;
         }
+
+        const sparkSizeScale = isMobilePortrait ? 0.82 : 1;
+        const shellLoad = load * (isMobilePortrait ? 0.82 : 1);
 
         soundEngineRef.current?.playBurst(
           pan,
@@ -1141,7 +1430,7 @@ export const FireworksCanvas = React.forwardRef<FireworksCanvasHandle, Fireworks
           y,
           radius: rand(80, 110) * scale,
           rampIdx: outerRamp,
-          alpha: 1,
+          alpha: isMobilePortrait ? 0.88 : 1,
           age: 0,
           life: 0.2,
           isCore: true,
@@ -1151,7 +1440,7 @@ export const FireworksCanvas = React.forwardRef<FireworksCanvasHandle, Fireworks
           y,
           radius: rand(130, 170) * scale,
           rampIdx: outerRamp,
-          alpha: 0.9,
+          alpha: isMobilePortrait ? 0.72 : 0.9,
           age: 0,
           life: 0.45,
           isCore: false,
@@ -1161,14 +1450,14 @@ export const FireworksCanvas = React.forwardRef<FireworksCanvasHandle, Fireworks
           y,
           radius: rand(240, 315) * scale,
           rampIdx: outerRamp,
-          alpha: 0.58,
+          alpha: isMobilePortrait ? 0.4 : 0.58,
           age: 0,
           life: 0.88,
           isCore: false,
         });
 
         if (kind === 'kamuro') {
-          const count = Math.round(rand(135, 175) * load);
+          const count = Math.round(rand(135, 175) * shellLoad);
           for (let i = 0; i < count; i++) {
             const [dx, dy, dz] = fibonacciSphereDir(i, count, 0.09);
             const speed = rand(520, 690) * scale;
@@ -1182,7 +1471,7 @@ export const FireworksCanvas = React.forwardRef<FireworksCanvasHandle, Fireworks
               rampIdx: 0,
               age: 0,
               life: rand(2.1, 3.1),
-              glowRadius: rand(3.2, 4.9) * depthBoost,
+              glowRadius: rand(3.2, 4.9) * depthBoost * sparkSizeScale,
               drag: 0.916,
               gravity: 112,
               strobe: Math.random() < 0.35,
@@ -1193,7 +1482,7 @@ export const FireworksCanvas = React.forwardRef<FireworksCanvasHandle, Fireworks
               trailInterval: 0.032,
             });
           }
-          const pistilCount = Math.round(38 * load);
+          const pistilCount = Math.round(38 * shellLoad);
           for (let i = 0; i < pistilCount; i++) {
             const [dx, dy, dz] = randomSphereDir();
             const speed = rand(180, 290) * scale;
@@ -1206,7 +1495,7 @@ export const FireworksCanvas = React.forwardRef<FireworksCanvasHandle, Fireworks
               rampIdx: innerRamp,
               age: 0,
               life: rand(0.85, 1.35),
-              glowRadius: rand(3.4, 4.8),
+              glowRadius: rand(3.4, 4.8) * sparkSizeScale,
               drag: 0.91,
               gravity: 78,
               strobe: true,
@@ -1221,7 +1510,7 @@ export const FireworksCanvas = React.forwardRef<FireworksCanvasHandle, Fireworks
         }
 
         if (kind === 'silverStrobe') {
-          const count = Math.round(rand(120, 155) * load);
+          const count = Math.round(rand(120, 155) * shellLoad);
           for (let i = 0; i < count; i++) {
             const [dx, dy, dz] = fibonacciSphereDir(i, count, 0.1);
             const speed = rand(460, 640) * scale;
@@ -1235,7 +1524,7 @@ export const FireworksCanvas = React.forwardRef<FireworksCanvasHandle, Fireworks
               rampIdx: 1,
               age: 0,
               life: rand(1.6, 2.5),
-              glowRadius: rand(3.5, 5.4) * depthBoost,
+              glowRadius: rand(3.5, 5.4) * depthBoost * sparkSizeScale,
               drag: 0.918,
               gravity: 96,
               strobe: true,
@@ -1263,7 +1552,7 @@ export const FireworksCanvas = React.forwardRef<FireworksCanvasHandle, Fireworks
               rampIdx: 0,
               age: 0,
               life: rand(1.45, 2.0),
-              glowRadius: 6.2,
+              glowRadius: 6.2 * sparkSizeScale,
               drag: 0.922,
               gravity: 132,
               strobe: false,
@@ -1284,7 +1573,7 @@ export const FireworksCanvas = React.forwardRef<FireworksCanvasHandle, Fireworks
                 rampIdx: k === 0 ? 6 : 0,
                 age: 0,
                 life: rand(1.15, 1.8),
-                glowRadius: rand(3.0, 4.6),
+                glowRadius: rand(3.0, 4.6) * sparkSizeScale,
                 drag: 0.918,
                 gravity: 126,
                 strobe: k >= 3,
@@ -1300,7 +1589,7 @@ export const FireworksCanvas = React.forwardRef<FireworksCanvasHandle, Fireworks
         }
 
         if (kind === 'senrinCluster') {
-          const clusters = Math.round(rand(12, 16) * Math.max(0.65, load));
+          const clusters = Math.round(rand(12, 16) * Math.max(0.6, shellLoad));
           for (let i = 0; i < clusters; i++) {
             const [dx, dy, dz] = fibonacciSphereDir(i, clusters, 0.16);
             const speed = rand(340, 510) * scale;
@@ -1313,7 +1602,7 @@ export const FireworksCanvas = React.forwardRef<FireworksCanvasHandle, Fireworks
               rampIdx: 0,
               age: 0,
               life: 0.9,
-              glowRadius: 3.8,
+              glowRadius: 3.8 * sparkSizeScale,
               drag: 0.935,
               gravity: 96,
               strobe: false,
@@ -1321,6 +1610,7 @@ export const FireworksCanvas = React.forwardRef<FireworksCanvasHandle, Fireworks
               shedEmbers: false,
               splitAt: rand(0.32, 0.46),
               subRamp: i % 2 === 0 ? outerRamp : innerRamp,
+              subScale: Math.min(1, Math.max(0.55, scale * 0.85)),
               trailInterval: 0.022,
             });
           }
@@ -1328,7 +1618,7 @@ export const FireworksCanvas = React.forwardRef<FireworksCanvasHandle, Fireworks
         }
 
         const isPistil = kind === 'chrysanthemumPistil';
-        const outerCount = Math.round(rand(115, 155) * load);
+        const outerCount = Math.round(rand(115, 155) * shellLoad);
         const outerSpeedBase = rand(490, 640) * scale;
 
         for (let i = 0; i < outerCount; i++) {
@@ -1344,7 +1634,7 @@ export const FireworksCanvas = React.forwardRef<FireworksCanvasHandle, Fireworks
             rampIdx: outerRamp,
             age: 0,
             life: rand(1.35, 2.05),
-            glowRadius: rand(3.5, 5.4) * depthBoost,
+            glowRadius: rand(3.5, 5.4) * depthBoost * sparkSizeScale,
             drag: isPistil ? 0.916 : 0.91,
             gravity: 92,
             strobe: !isPistil && Math.random() < 0.25,
@@ -1357,7 +1647,7 @@ export const FireworksCanvas = React.forwardRef<FireworksCanvasHandle, Fireworks
         }
 
         if (isPistil) {
-          const innerCount = Math.round(rand(52, 72) * load);
+          const innerCount = Math.round(rand(52, 72) * shellLoad);
           const innerSpeedBase = outerSpeedBase * 0.48;
           for (let i = 0; i < innerCount; i++) {
             const [dx, dy, dz] = fibonacciSphereDir(i, innerCount, 0.1);
@@ -1372,7 +1662,7 @@ export const FireworksCanvas = React.forwardRef<FireworksCanvasHandle, Fireworks
               rampIdx: innerRamp,
               age: 0,
               life: rand(1.0, 1.55),
-              glowRadius: rand(3.2, 4.9) * depthBoost,
+              glowRadius: rand(3.2, 4.9) * depthBoost * sparkSizeScale,
               drag: 0.912,
               gravity: 84,
               strobe: Math.random() < 0.3,
@@ -1388,15 +1678,17 @@ export const FireworksCanvas = React.forwardRef<FireworksCanvasHandle, Fireworks
 
       const launchMessage = (message: FireworkMessage, isLastMessage: boolean): number => {
         const compact = width < 640;
+        const portraitCompact = isMobilePortrait;
         const chars = Array.from(message.text.replace(/[ \t]+/gu, ' '));
         const hasHandwriting = chars.some((char) => char !== ' ' && !usesLatinFont(char));
-        const glyphs = chars.map((char) => {
+        const glyphs: MessageGlyphItem[] = chars.map((char) => {
           if (char === '\n') {
-            return { advance: 0, points: [], latin: false, space: false, lineBreak: true };
+            return { char, advance: 0, points: [], latin: false, space: false, lineBreak: true };
           }
           const latin = usesLatinFont(char);
           const glyph = getGlyph(char, latin);
           return {
+            char,
             ...glyph,
             latin,
             space: char === ' ',
@@ -1404,57 +1696,74 @@ export const FireworksCanvas = React.forwardRef<FireworksCanvasHandle, Fireworks
           };
         });
 
-        const maxRowWidth = compact
-          ? width * (hasHandwriting ? 0.94 : 0.88)
-          : Math.min(width * (hasHandwriting ? 0.9 : 0.8), hasHandwriting ? 1120 : 900);
-        const heartWidth = 1.02;
-        const heartGap = 0.34;
-        const sideUnits = message.heart ? heartWidth + heartGap : 0;
-        const maxRowUnits = maxRowWidth / (compact ? 19 : 34) - 2 * sideUnits;
-        const rows: { units: number; glyphs: { glyph: (typeof glyphs)[number]; center: number }[] }[] = [];
-        let row: (typeof rows)[number] = { units: 0, glyphs: [] };
-        rows.push(row);
+        const maxRowWidth = portraitCompact
+          ? width * (hasHandwriting ? 0.9 : 0.88)
+          : compact
+            ? width * (hasHandwriting ? 0.94 : 0.88)
+            : Math.min(width * (hasHandwriting ? 0.9 : 0.8), hasHandwriting ? 1120 : 900);
+        const heartWidth = portraitCompact ? 0.94 : 1.02;
+        const heartGap = portraitCompact ? 0.24 : 0.34;
+        const heartSpanScale = portraitCompact ? 1.04 : 1.12;
+        const sideUnits = message.heart
+          ? heartGap + heartWidth / 2 + 0.52 * heartSpanScale
+          : 0;
+        const maxRowUnits = portraitCompact
+          ? Math.max(7.2, Math.min(hasHandwriting ? 10.2 : 11.5, maxRowWidth / 33)) - 2 * sideUnits
+          : maxRowWidth / (compact ? 19 : 34) - 2 * sideUnits;
 
-        let space = 0;
-        for (const glyph of glyphs) {
-          if (glyph.lineBreak) {
-            row = { units: 0, glyphs: [] };
-            rows.push(row);
-            space = 0;
-            continue;
-          }
-          if (glyph.space) {
-            space = glyph.advance;
-            continue;
-          }
-          let gap = row.glyphs.length ? space + (glyph.latin ? 0.12 : 0.04) : 0;
-          if (row.glyphs.length && row.units + gap + glyph.advance > maxRowUnits) {
-            row = { units: 0, glyphs: [] };
-            rows.push(row);
-            gap = 0;
-          }
-          row.glyphs.push({ glyph, center: row.units + gap + glyph.advance / 2 });
-          row.units += gap + glyph.advance;
-          space = 0;
-        }
+        const rows = layoutMessageRows(glyphs, maxRowUnits, portraitCompact || isPortrait);
 
-        const maxUnitPx = hasHandwriting ? (compact ? 34 : 78) : (compact ? 66 : 118);
-        const widestRow = Math.max(...rows.map(({ units }) => units));
+        const maxUnitPx = portraitCompact
+          ? hasHandwriting
+            ? 52
+            : 72
+          : hasHandwriting
+            ? compact
+              ? 38
+              : 78
+            : compact
+              ? 66
+              : 118;
+        const widestRow = Math.max(1, ...rows.map(({ units }) => units));
+        const rowStepRatio = portraitCompact ? 1.24 : 1.18;
+        const maxBlockHeight = height * (portraitCompact ? 0.35 : 0.24);
+        const verticalUnitCap =
+          maxBlockHeight / (rows.length === 1 ? 1 : (rows.length - 1) * rowStepRatio + 1);
         const unitPx = Math.min(
           maxRowWidth / (widestRow + 2 * sideUnits),
-          (height * 0.24) / rows.length,
+          verticalUnitCap,
           maxUnitPx,
         );
-        const rowStep = unitPx * 1.18;
-        const textCenterY = height * (compact ? 0.28 : 0.31);
-        const firstRowY = textCenterY - (rows.length - 1) * rowStep / 2;
+        const rowStep = unitPx * rowStepRatio;
+        const textCenterY = portraitCompact
+          ? height * (rows.length >= 4 ? 0.28 : message.author ? 0.295 : 0.31)
+          : height * (compact ? 0.28 : 0.31);
+        const firstRowY = textCenterY - ((rows.length - 1) * rowStep) / 2;
         const lastIndex = rows.reduce((count, line) => count + line.glyphs.length, 0) - 1;
         const heartDelayMs = message.heart ? 310 : 0;
-        const revealMs = rows.length * MESSAGE_LINE_REVEAL_MS + heartDelayMs;
+        const lineRevealMs =
+          rows.length <= 2
+            ? MESSAGE_LINE_REVEAL_MS
+            : Math.round(Math.min(MESSAGE_LINE_REVEAL_MS, 4600 / rows.length));
+        const revealMs = rows.length * lineRevealMs + heartDelayMs;
         const holdSec = isLastMessage ? 14 : MESSAGE_HOLD_SEC;
+
+        const heartPoints = message.heart
+          ? filterGlyphPointsForSpan(hollowHeartPoints, unitPx * heartSpanScale, true)
+          : [];
+        const preparedRows = rows.map((line) => ({
+          ...line,
+          glyphs: line.glyphs.map((entry) => ({
+            ...entry,
+            points: filterGlyphPointsForSpan(entry.glyph.points, unitPx, false),
+          })),
+        }));
+
         messageSparkReserve =
-          glyphs.reduce((count, glyph) => count + glyph.points.length, 0) +
-          (message.heart ? hollowHeartPoints.length * 2 : 0);
+          preparedRows.reduce(
+            (sum, line) => sum + line.glyphs.reduce((acc, entry) => acc + entry.points.length, 0),
+            0,
+          ) + heartPoints.length * 2;
         schedule(
           () => {
             messageSparkReserve = 0;
@@ -1462,6 +1771,9 @@ export const FireworksCanvas = React.forwardRef<FireworksCanvasHandle, Fireworks
           revealMs + (MESSAGE_FLIGHT_SEC + holdSec + 0.35) * 1000,
         );
         centerClearUntil = simTime + MESSAGE_FLIGHT_SEC + revealMs / 1000 + holdSec + 0.25;
+        messageTopY = firstRowY - unitPx * 0.65;
+        messageBottomY =
+          firstRowY + (rows.length - 1) * rowStep + unitPx * 0.65 + (message.author ? 28 : 0);
         clearAuthorTimer();
         setAuthor(null);
 
@@ -1470,13 +1782,25 @@ export const FireworksCanvas = React.forwardRef<FireworksCanvasHandle, Fireworks
           ? () => {
               clearAuthorTimer();
               const id = ++authorSeq;
+              const authorMaxFont = portraitCompact
+                ? Math.min(22, Math.max(15, unitPx * 0.56))
+                : 32;
+              const authorLen = Array.from(`——${message.author}`).length;
+              const authorFontSize = Math.min(authorMaxFont, (width * 0.88) / authorLen);
+              const rawAuthorX = (width + lastRow.units * unitPx) / 2;
+              const authorX = portraitCompact
+                ? Math.min(width * 0.94, Math.max(width * 0.58, rawAuthorX))
+                : rawAuthorX;
+              const rawAuthorY = firstRowY + (rows.length - 1) * rowStep + unitPx * 0.58 + 5;
+              const authorY = portraitCompact ? Math.min(rawAuthorY, height * 0.51) : rawAuthorY;
+
               setAuthor({
                 id,
                 name: message.author,
-                x: (width + lastRow.units * unitPx) / 2,
-                y: firstRowY + (rows.length - 1) * rowStep + unitPx * 0.55 + 4,
+                x: authorX,
+                y: authorY,
                 holdSec,
-                fontSize: Math.min(32, (width * 0.9) / Array.from(`——${message.author}`).length),
+                fontSize: authorFontSize,
               });
               authorClearTimer = window.setTimeout(() => {
                 authorClearTimer = null;
@@ -1486,14 +1810,13 @@ export const FireworksCanvas = React.forwardRef<FireworksCanvasHandle, Fireworks
           : undefined;
 
         let index = 0;
-        rows.forEach((line, lineIndex) => {
+        preparedRows.forEach((line, lineIndex) => {
           const rowLeft = (width - line.units * unitPx) / 2;
           const rowY = firstRowY + lineIndex * rowStep;
-          const lineStepMs =
-            line.glyphs.length > 1 ? MESSAGE_LINE_REVEAL_MS / (line.glyphs.length - 1) : 0;
-          line.glyphs.forEach(({ glyph, center }, glyphIndex) => {
+          const lineStepMs = line.glyphs.length > 1 ? lineRevealMs / (line.glyphs.length - 1) : 0;
+          line.glyphs.forEach(({ glyph, center, points }, glyphIndex) => {
             const targetX = rowLeft + center * unitPx;
-            const offsetMs = lineIndex * MESSAGE_LINE_REVEAL_MS + glyphIndex * lineStepMs;
+            const offsetMs = lineIndex * lineRevealMs + glyphIndex * lineStepMs;
             const isLast = index === lastIndex;
             const silentLaunch = glyph.latin ? index % 2 === 1 : index % 3 !== 0;
             const ramp = glyph.latin ? 8 : 9;
@@ -1508,7 +1831,7 @@ export const FireworksCanvas = React.forwardRef<FireworksCanvasHandle, Fireworks
                 outerRamp: ramp,
                 innerRamp: ramp,
                 flightDurationOverride: MESSAGE_FLIGHT_SEC,
-                glyphPoints: glyph.points,
+                glyphPoints: points,
                 glyphSpanPx: unitPx,
                 glyphHoldSec: (revealMs - offsetMs) / 1000 + holdSec,
                 silentLaunch,
@@ -1535,8 +1858,8 @@ export const FireworksCanvas = React.forwardRef<FireworksCanvasHandle, Fireworks
                 outerRamp: 7,
                 innerRamp: 7,
                 flightDurationOverride: MESSAGE_FLIGHT_SEC,
-                glyphPoints: hollowHeartPoints,
-                glyphSpanPx: unitPx * 1.12,
+                glyphPoints: heartPoints,
+                glyphSpanPx: unitPx * heartSpanScale,
                 glyphHoldSec: holdSec,
                 silentLaunch: side === 1,
                 silentBurst: side === 1,
@@ -1552,6 +1875,146 @@ export const FireworksCanvas = React.forwardRef<FireworksCanvasHandle, Fireworks
       const launchOpeningShow = () => {
         const w = width;
         const h = height;
+
+        if (isMobilePortrait) {
+          spawnRocket({
+            startX: w * 0.28,
+            targetX: w * 0.24,
+            targetY: h * 0.3,
+            kind: 'chrysanthemumPistil',
+            outerRamp: 2,
+            innerRamp: 0,
+            scale: 1.22,
+          });
+          spawnRocket({
+            startX: w * 0.5,
+            targetX: w * 0.5,
+            targetY: h * 0.16,
+            kind: 'kamuro',
+            outerRamp: 0,
+            innerRamp: 2,
+            scale: 1.4,
+          });
+          spawnRocket({
+            startX: w * 0.72,
+            targetX: w * 0.76,
+            targetY: h * 0.3,
+            kind: 'chrysanthemumPistil',
+            outerRamp: 1,
+            innerRamp: 3,
+            scale: 1.22,
+            silentLaunch: true,
+          });
+
+          schedule(() => {
+            if (!activeRef.current) return;
+            spawnRocket({
+              startX: w * 0.3,
+              targetX: w * 0.28,
+              targetY: h * 0.22,
+              kind: 'goldenPalm',
+              outerRamp: 0,
+              innerRamp: 6,
+              scale: 1.18,
+            });
+            spawnRocket({
+              startX: w * 0.7,
+              targetX: w * 0.72,
+              targetY: h * 0.22,
+              kind: 'goldenPalm',
+              outerRamp: 0,
+              innerRamp: 6,
+              scale: 1.18,
+              silentLaunch: true,
+            });
+            spawnRocket({
+              startX: w * 0.5,
+              targetX: w * 0.5,
+              targetY: h * 0.38,
+              kind: 'chrysanthemumPistil',
+              outerRamp: 5,
+              innerRamp: 0,
+              scale: 1.2,
+            });
+          }, 680);
+
+          const portraitFan: readonly {
+            px: number;
+            py: number;
+            kind: ShellKind;
+            ramps: [number, number];
+            scale: number;
+            delay: number;
+          }[] = [
+            { px: 0.22, py: 0.29, kind: 'chrysanthemumPistil', ramps: [2, 0], scale: 1.1, delay: 1480 },
+            { px: 0.5, py: 0.14, kind: 'silverStrobe', ramps: [1, 5], scale: 1.26, delay: 1640 },
+            { px: 0.78, py: 0.29, kind: 'chrysanthemumPistil', ramps: [5, 0], scale: 1.1, delay: 1800 },
+            { px: 0.33, py: 0.42, kind: 'chrysanthemumPistil', ramps: [0, 1], scale: 1.04, delay: 2040 },
+            { px: 0.67, py: 0.42, kind: 'chrysanthemumPistil', ramps: [3, 1], scale: 1.04, delay: 2180 },
+          ];
+          portraitFan.forEach((item) => {
+            schedule(() => {
+              if (!activeRef.current) return;
+              spawnRocket({
+                startX: w * (0.5 + (item.px - 0.5) * 0.55),
+                targetX: w * item.px,
+                targetY: h * item.py,
+                kind: item.kind,
+                outerRamp: item.ramps[0],
+                innerRamp: item.ramps[1],
+                scale: item.scale,
+              });
+            }, item.delay);
+          });
+
+          schedule(() => {
+            if (!activeRef.current) return;
+            spawnRocket({
+              startX: w * 0.24,
+              targetX: w * 0.22,
+              targetY: h * 0.24,
+              kind: 'senrinCluster',
+              outerRamp: 1,
+              innerRamp: 5,
+              scale: 1.08,
+            });
+            spawnRocket({
+              startX: w * 0.76,
+              targetX: w * 0.78,
+              targetY: h * 0.24,
+              kind: 'senrinCluster',
+              outerRamp: 0,
+              innerRamp: 2,
+              scale: 1.08,
+              silentLaunch: true,
+            });
+          }, 2720);
+
+          schedule(() => {
+            if (!activeRef.current) return;
+            spawnRocket({
+              startX: w * 0.2,
+              targetX: w * 0.18,
+              targetY: h * 0.39,
+              kind: 'silverStrobe',
+              outerRamp: 1,
+              innerRamp: 3,
+              scale: 0.96,
+              silentLaunch: true,
+            });
+            spawnRocket({
+              startX: w * 0.8,
+              targetX: w * 0.82,
+              targetY: h * 0.39,
+              kind: 'silverStrobe',
+              outerRamp: 1,
+              innerRamp: 3,
+              scale: 0.96,
+              silentLaunch: true,
+            });
+          }, 3450);
+          return;
+        }
 
         spawnRocket({
           startX: w * 0.22,
@@ -1694,6 +2157,50 @@ export const FireworksCanvas = React.forwardRef<FireworksCanvasHandle, Fireworks
       const launchGrandSalvo = () => {
         const w = width;
         const h = height;
+        if (isMobilePortrait) {
+          if (simTime < centerClearUntil) {
+            for (let idx = 0; idx < 3; idx++) {
+              schedule(() => {
+                if (!activeRef.current) return;
+                const pos = pickPortraitAccentPos();
+                spawnRocket({
+                  startX: pos.x,
+                  targetX: pos.x,
+                  targetY: pos.y,
+                  kind: idx === 1 ? 'silverStrobe' : 'peonyClassic',
+                  scale: 0.82,
+                });
+              }, idx * 170);
+            }
+            wakeLoop();
+            return;
+          }
+          const portraitArch: readonly [number, number][] = [
+            [0.2, 0.37],
+            [0.36, 0.24],
+            [0.5, 0.14],
+            [0.64, 0.24],
+            [0.8, 0.37],
+          ];
+          portraitArch.forEach(([px, py], idx) => {
+            schedule(() => {
+              if (!activeRef.current) return;
+              spawnRocket({
+                startX: w * (0.5 + (px - 0.5) * 0.65),
+                targetX: w * px,
+                targetY: h * py,
+                kind:
+                  idx === 2
+                    ? 'kamuro'
+                    : pick(['chrysanthemumPistil', 'silverStrobe', 'goldenPalm'] as const),
+                scale: idx === 2 ? 1.42 : 1.14,
+              });
+            }, idx * 150);
+          });
+          wakeLoop();
+          return;
+        }
+
         const fanXs =
           simTime < centerClearUntil ? [0.1, 0.14, 0.86, 0.9] : [0.16, 0.36, 0.5, 0.64, 0.84];
         fanXs.forEach((px, idx) => {
@@ -1724,11 +2231,14 @@ export const FireworksCanvas = React.forwardRef<FireworksCanvasHandle, Fireworks
       };
 
       const launchAtPoint = (clientX: number, clientY: number) => {
-        const clampedY = Math.max(height * 0.09, Math.min(height * 0.62, clientY));
+        const clampedX = isMobilePortrait
+          ? Math.max(width * 0.1, Math.min(width * 0.9, clientX))
+          : clientX;
+        const clampedY = Math.max(height * 0.08, Math.min(height * 0.62, clientY));
         spawnRocket({
-          targetX: clientX,
+          targetX: clampedX,
           targetY: clampedY,
-          scale: rand(1.18, 1.48),
+          scale: isMobilePortrait ? rand(1.06, 1.32) : rand(1.18, 1.48),
         });
         wakeLoop();
       };
@@ -1814,28 +2324,43 @@ export const FireworksCanvas = React.forwardRef<FireworksCanvasHandle, Fireworks
             messagePlaying = true;
           }
 
-          const autoLaunchRate = messagesFinished ? 0.66 : 1;
+          const autoLaunchRate = (messagesFinished ? 0.66 : 1) * (isMobilePortrait ? 1.18 : 1);
           nextAutoLaunchIn -= dt;
           if (nextAutoLaunchIn <= 0) {
             if (simTime < centerClearUntil) {
-              const sideX =
-                Math.random() < 0.5
-                  ? rand(width * 0.06, width * 0.11)
-                  : rand(width * 0.89, width * 0.94);
-              spawnRocket({
-                startX: sideX,
-                targetX: sideX,
-                targetY: rand(height * 0.18, height * 0.38),
-                kind: 'peonyClassic',
-                scale: 0.92,
-                silentLaunch: true,
-              });
-              nextAutoLaunchIn = rand(0.65, 1.05) * autoLaunchRate;
+              if (isMobilePortrait) {
+                const pos = pickPortraitAccentPos();
+                spawnRocket({
+                  startX: pos.x,
+                  targetX: pos.x,
+                  targetY: pos.y,
+                  kind: Math.random() < 0.35 ? 'silverStrobe' : 'peonyClassic',
+                  scale: 0.72,
+                  silentLaunch: true,
+                });
+                nextAutoLaunchIn = rand(1.15, 1.75) * (messagesFinished ? 0.78 : 1);
+              } else {
+                const sideX =
+                  Math.random() < 0.5
+                    ? rand(width * 0.06, width * 0.11)
+                    : rand(width * 0.89, width * 0.94);
+                spawnRocket({
+                  startX: sideX,
+                  targetX: sideX,
+                  targetY: rand(height * 0.18, height * 0.38),
+                  kind: 'peonyClassic',
+                  scale: 0.92,
+                  silentLaunch: true,
+                });
+                nextAutoLaunchIn = rand(0.65, 1.05) * autoLaunchRate;
+              }
             } else {
               const roll = Math.random();
               if (roll < 0.28) {
-                const offset = rand(0.16, 0.34);
-                const ty = rand(height * 0.14, height * 0.34);
+                const offset = isMobilePortrait ? rand(0.2, 0.3) : rand(0.16, 0.34);
+                const ty = isMobilePortrait
+                  ? rand(height * 0.14, height * 0.38)
+                  : rand(height * 0.14, height * 0.34);
                 const kind = pick([
                   'kamuro',
                   'chrysanthemumPistil',
@@ -1843,7 +2368,7 @@ export const FireworksCanvas = React.forwardRef<FireworksCanvasHandle, Fireworks
                   'goldenPalm',
                 ] as const);
                 const [outerRamp, innerRamp] = pick(SHELL_PAIRS);
-                const sc = rand(1.18, 1.42);
+                const sc = isMobilePortrait ? rand(1.06, 1.28) : rand(1.18, 1.42);
                 spawnRocket({
                   targetX: width * offset,
                   targetY: ty,
@@ -1854,7 +2379,7 @@ export const FireworksCanvas = React.forwardRef<FireworksCanvasHandle, Fireworks
                 });
                 spawnRocket({
                   targetX: width * (1 - offset),
-                  targetY: ty,
+                  targetY: isMobilePortrait ? ty + rand(-height * 0.03, height * 0.03) : ty,
                   kind,
                   outerRamp,
                   innerRamp,
@@ -1863,17 +2388,22 @@ export const FireworksCanvas = React.forwardRef<FireworksCanvasHandle, Fireworks
                 });
                 nextAutoLaunchIn = rand(1.15, 1.75) * autoLaunchRate;
               } else if (roll < 0.42) {
-                for (let i = 0; i < 3; i++) {
+                const burstCount = isMobilePortrait ? 2 : 3;
+                for (let i = 0; i < burstCount; i++) {
                   schedule(() => {
                     if (!activeRef.current || pausedRef.current || simTime < centerClearUntil) {
                       return;
                     }
                     spawnRocket({
-                      targetX: rand(width * 0.15, width * 0.85),
-                      targetY: rand(height * 0.13, height * 0.38),
-                      scale: rand(1.12, 1.38),
+                      targetX: isMobilePortrait
+                        ? rand(width * 0.18, width * 0.82)
+                        : rand(width * 0.15, width * 0.85),
+                      targetY: isMobilePortrait
+                        ? rand(height * 0.12, height * 0.44)
+                        : rand(height * 0.13, height * 0.38),
+                      scale: isMobilePortrait ? rand(1.04, 1.26) : rand(1.12, 1.38),
                     });
-                  }, i * 190);
+                  }, i * (isMobilePortrait ? 240 : 190));
                 }
                 nextAutoLaunchIn = rand(1.45, 2.1) * autoLaunchRate;
               } else {
@@ -1969,7 +2499,7 @@ export const FireworksCanvas = React.forwardRef<FireworksCanvasHandle, Fireworks
               r.kind === 'hollowHeart'
                 ? 'rgba(255, 108, 124, 0.85)'
                 : 'rgba(255, 218, 146, 0.88)';
-            ctx.lineWidth = 1.65;
+            ctx.lineWidth = isMobilePortrait ? 1.35 : 1.65;
             ctx.beginPath();
             ctx.moveTo(r.x, r.y);
             for (let k = 0; k < r.tLen; k++) {
@@ -1980,12 +2510,13 @@ export const FireworksCanvas = React.forwardRef<FireworksCanvasHandle, Fireworks
           }
 
           ctx.globalAlpha = 0.92;
+          const rocketHeadHalf = isMobilePortrait ? 4.0 : 4.8;
           ctx.drawImage(
             ramps[r.kind === 'hollowHeart' ? 7 : 0].sprites[0],
-            r.x - 4.8,
-            r.y - 4.8,
-            9.6,
-            9.6,
+            r.x - rocketHeadHalf,
+            r.y - rocketHeadHalf,
+            rocketHeadHalf * 2,
+            rocketHeadHalf * 2,
           );
 
           if (r.age >= r.maxAge || (!isPatternRocket && r.vy >= -12)) {
@@ -2022,6 +2553,7 @@ export const FireworksCanvas = React.forwardRef<FireworksCanvasHandle, Fireworks
             const svx = s.vx;
             const svy = s.vy;
             const subRamp = s.subRamp;
+            const subScale = s.subScale ?? 1;
             releaseSparkAt(i);
 
             const subPan = width > 0 ? (sx / width) * 2 - 1 : 0;
@@ -2029,17 +2561,18 @@ export const FireworksCanvas = React.forwardRef<FireworksCanvasHandle, Fireworks
             glows.push({
               x: sx,
               y: sy,
-              radius: 56,
+              radius: 56 * subScale,
               rampIdx: subRamp,
               alpha: 0.45,
               age: 0,
               life: 0.16,
               isCore: true,
             });
-            const subCount = 22;
+            const subCount = isMobilePortrait ? 18 : 22;
+            const subSparkSize = isMobilePortrait ? 0.82 : 1;
             for (let c = 0; c < subCount; c++) {
               const [dx, dy, dz] = fibonacciSphereDir(c, subCount, 0.12);
-              const speed = rand(180, 265);
+              const speed = rand(180, 265) * subScale;
               makeSpark({
                 x: sx,
                 y: sy,
@@ -2049,7 +2582,7 @@ export const FireworksCanvas = React.forwardRef<FireworksCanvasHandle, Fireworks
                 rampIdx: subRamp,
                 age: 0,
                 life: rand(0.7, 1.15),
-                glowRadius: rand(2.8, 4.1),
+                glowRadius: rand(2.8, 4.1) * subSparkSize,
                 drag: 0.905,
                 gravity: 88,
                 strobe: true,
@@ -2071,7 +2604,7 @@ export const FireworksCanvas = React.forwardRef<FireworksCanvasHandle, Fireworks
           }
 
           if (s.isPattern) {
-            const effGravity = progress < 0.74 ? 5 : 44;
+            const effGravity = progress < 0.74 ? s.gravity : 44;
             const effWind = progress < 0.74 ? windX * 0.12 : windX * 0.65;
             s.vx = s.vx * dragFactor + effWind * dt;
             s.vy = s.vy * dragFactor + effGravity * dt;
@@ -2189,8 +2722,8 @@ export const FireworksCanvas = React.forwardRef<FireworksCanvasHandle, Fireworks
           const ramp = ramps[s.rampIdx];
           const rDraw = s.glowRadius * (stage === 0 ? 1.18 : 1 - progress * 0.3);
           if (s.isPattern) {
-            const haloRadius = rDraw * 2.6;
-            ctx.globalAlpha = clampedAlpha * 0.34;
+            const haloRadius = rDraw * (s.patternHaloScale ?? 2.6);
+            ctx.globalAlpha = clampedAlpha * (s.patternHaloAlpha ?? 0.34);
             ctx.drawImage(
               ramp.sprites[Math.min(stage, 1)],
               s.x - haloRadius,
@@ -2205,6 +2738,8 @@ export const FireworksCanvas = React.forwardRef<FireworksCanvasHandle, Fireworks
 
         // 4. 批量一次性绘制所有拖尾光丝（每帧总计最多几十次 stroke，极致丝滑且 100% 无残影）
         ctx.globalAlpha = 1;
+        const tailLineWidth = isMobilePortrait ? 0.85 : 1.05;
+        const headLineWidth = isMobilePortrait ? 1.25 : 1.55;
         for (let b = 0; b < bucketCount; b++) {
           const ramp = ramps[Math.floor(b / 4)];
           const stage = b % 4;
@@ -2212,7 +2747,7 @@ export const FireworksCanvas = React.forwardRef<FireworksCanvasHandle, Fireworks
           const tailBuf = tailBatches[b];
           if (tailBuf.length > 0) {
             ctx.strokeStyle = ramp.tailStrokes[stage];
-            ctx.lineWidth = 1.05;
+            ctx.lineWidth = tailLineWidth;
             ctx.beginPath();
             for (let j = 0; j < tailBuf.length; j += 4) {
               ctx.moveTo(tailBuf[j], tailBuf[j + 1]);
@@ -2224,7 +2759,7 @@ export const FireworksCanvas = React.forwardRef<FireworksCanvasHandle, Fireworks
           const headBuf = headBatches[b];
           if (headBuf.length > 0) {
             ctx.strokeStyle = ramp.headStrokes[stage];
-            ctx.lineWidth = 1.55;
+            ctx.lineWidth = headLineWidth;
             ctx.beginPath();
             for (let j = 0; j < headBuf.length; j += 4) {
               ctx.moveTo(headBuf[j], headBuf[j + 1]);
