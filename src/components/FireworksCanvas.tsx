@@ -458,6 +458,13 @@ function sampleHollowHeart(targetCount = 108): { x: number; y: number }[] {
 
 const CLOSING_PUNCT_RE = /^[，。！？、；：～,.!?;:]$/u;
 const CLAUSE_BREAK_PUNCT_RE = /^[，。！？、；：,!?;:]$/u;
+const TRAILING_AVOID_RE = /^[这那每各在和与为向从把被将给祝愿场个位份次段首]$/u;
+const LEADING_AVOID_RE = /^[的了着过吧呀呢啊嘛吗来地得]$/u;
+
+const zhWordSegmenter =
+  typeof Intl !== 'undefined' && typeof Intl.Segmenter === 'function'
+    ? new Intl.Segmenter('zh-CN', { granularity: 'word' })
+    : null;
 
 function sampleMottoGlyph(char: string): GlyphSample {
   const size = 160;
@@ -590,7 +597,78 @@ function buildRowFromGlyphs(items: MessageGlyphItem[]): MessageRow {
   return row;
 }
 
-// 竖屏窄屏下按英文词组、标点禁则与语义停顿做均衡折行，避免单行过挤、单词劈裂或行首标点
+interface WrapToken {
+  items: MessageGlyphItem[];
+  text: string;
+  leadSpace: number;
+  preferBreakAfter: boolean;
+  isLatinWord: boolean;
+}
+
+function tokenizeParagraph(para: MessageGlyphItem[]): WrapToken[] {
+  const rawUnits: MessageGlyphItem[][] = [];
+  if (zhWordSegmenter) {
+    const paraStr = para.map((g) => g.char).join('');
+    let cursor = 0;
+    for (const part of zhWordSegmenter.segment(paraStr)) {
+      const len = Array.from(part.segment).length;
+      if (len > 0) {
+        rawUnits.push(para.slice(cursor, cursor + len));
+        cursor += len;
+      }
+    }
+  } else {
+    for (const glyph of para) {
+      rawUnits.push([glyph]);
+    }
+  }
+
+  const tokens: WrapToken[] = [];
+  let pendingSpace = 0;
+  for (const unit of rawUnits) {
+    if (unit.every((g) => g.space)) {
+      pendingSpace = unit[unit.length - 1].advance;
+      continue;
+    }
+
+    if (unit.every((g) => CLOSING_PUNCT_RE.test(g.char)) && tokens.length > 0 && pendingSpace === 0) {
+      const prev = tokens[tokens.length - 1];
+      prev.items.push(...unit);
+      prev.text += unit.map((g) => g.char).join('');
+      if (CLAUSE_BREAK_PUNCT_RE.test(unit[unit.length - 1].char)) {
+        prev.preferBreakAfter = true;
+      }
+      continue;
+    }
+
+    const isLatinWord = unit.every((g) => g.latin && !CLOSING_PUNCT_RE.test(g.char));
+    if (
+      isLatinWord &&
+      pendingSpace === 0 &&
+      tokens.length > 0 &&
+      tokens[tokens.length - 1].isLatinWord
+    ) {
+      const prev = tokens[tokens.length - 1];
+      prev.items.push(...unit);
+      prev.text += unit.map((g) => g.char).join('');
+      continue;
+    }
+
+    const lastChar = unit[unit.length - 1].char;
+    tokens.push({
+      items: [...unit],
+      text: unit.map((g) => g.char).join(''),
+      leadSpace: pendingSpace,
+      preferBreakAfter: CLAUSE_BREAK_PUNCT_RE.test(lastChar),
+      isLatinWord,
+    });
+    pendingSpace = 0;
+  }
+
+  return tokens;
+}
+
+// 竖屏窄屏下按中英文词组、标点禁则与语义停顿做均衡折行，避免单行过挤、词语劈裂或行首标点
 function layoutMessageRows(
   glyphs: MessageGlyphItem[],
   maxRowUnits: number,
@@ -608,86 +686,12 @@ function layoutMessageRows(
   const rows: MessageRow[] = [];
   for (const para of paragraphs) {
     const singleRow = buildRowFromGlyphs(para);
-    if (!balancedWrap || singleRow.glyphs.length === 0 || singleRow.units <= maxRowUnits) {
-      if (balancedWrap) {
-        rows.push(singleRow);
-        continue;
-      }
-      let row: MessageRow = { units: 0, glyphs: [] };
-      rows.push(row);
-      let space = 0;
-      for (const glyph of para) {
-        if (glyph.space) {
-          space = glyph.advance;
-          continue;
-        }
-        let gap = row.glyphs.length ? space + (glyph.latin ? 0.12 : 0.04) : 0;
-        if (row.glyphs.length && row.units + gap + glyph.advance > maxRowUnits) {
-          row = { units: 0, glyphs: [] };
-          rows.push(row);
-          gap = 0;
-        }
-        row.glyphs.push({ glyph, center: row.units + gap + glyph.advance / 2 });
-        row.units += gap + glyph.advance;
-        space = 0;
-      }
+    if (singleRow.glyphs.length === 0 || singleRow.units <= maxRowUnits) {
+      rows.push(singleRow);
       continue;
     }
 
-    interface WrapToken {
-      items: MessageGlyphItem[];
-      leadSpace: number;
-      preferBreakAfter: boolean;
-    }
-
-    const tokens: WrapToken[] = [];
-    let pendingSpace = 0;
-    let cursor = 0;
-    while (cursor < para.length) {
-      const current = para[cursor];
-      if (current.space) {
-        pendingSpace = current.advance;
-        cursor++;
-        continue;
-      }
-
-      if (CLOSING_PUNCT_RE.test(current.char) && tokens.length > 0 && pendingSpace === 0) {
-        const prev = tokens[tokens.length - 1];
-        prev.items.push(current);
-        if (CLAUSE_BREAK_PUNCT_RE.test(current.char)) {
-          prev.preferBreakAfter = true;
-        }
-        cursor++;
-        continue;
-      }
-
-      const items: MessageGlyphItem[] = [current];
-      cursor++;
-      if (current.latin && !CLOSING_PUNCT_RE.test(current.char)) {
-        while (
-          cursor < para.length &&
-          !para[cursor].space &&
-          para[cursor].latin &&
-          !CLOSING_PUNCT_RE.test(para[cursor].char)
-        ) {
-          items.push(para[cursor]);
-          cursor++;
-        }
-      }
-      while (cursor < para.length && !para[cursor].space && CLOSING_PUNCT_RE.test(para[cursor].char)) {
-        items.push(para[cursor]);
-        cursor++;
-      }
-
-      const lastChar = items[items.length - 1].char;
-      tokens.push({
-        items,
-        leadSpace: pendingSpace,
-        preferBreakAfter: CLAUSE_BREAK_PUNCT_RE.test(lastChar),
-      });
-      pendingSpace = 0;
-    }
-
+    const tokens = tokenizeParagraph(para);
     const measureTokens = (from: number, to: number): number => {
       let units = 0;
       for (let t = from; t < to; t++) {
@@ -702,7 +706,38 @@ function layoutMessageRows(
       return units;
     };
 
+    const pushTokenSlice = (from: number, to: number) => {
+      const lineItems: MessageGlyphItem[] = [];
+      for (let t = from; t < to; t++) {
+        if (t > from && tokens[t].leadSpace > 0) {
+          lineItems.push({
+            char: ' ',
+            advance: tokens[t].leadSpace,
+            points: [],
+            latin: false,
+            space: true,
+            lineBreak: false,
+          });
+        }
+        lineItems.push(...tokens[t].items);
+      }
+      rows.push(buildRowFromGlyphs(lineItems));
+    };
+
     const n = tokens.length;
+    if (!balancedWrap) {
+      let start = 0;
+      while (start < n) {
+        let end = start + 1;
+        while (end < n && measureTokens(start, end + 1) <= maxRowUnits) {
+          end++;
+        }
+        pushTokenSlice(start, end);
+        start = end;
+      }
+      continue;
+    }
+
     const minLines = Math.max(2, Math.ceil(singleRow.units / maxRowUnits));
     const idealUnits = singleRow.units / minLines;
     const dp = new Float64Array(n + 1).fill(Infinity);
@@ -717,8 +752,28 @@ function layoutMessageRows(
         const diff = lineUnits - idealUnits;
         let cost = 18 + diff * diff * 1.15;
         if (lineUnits < 2.2) cost += 14;
-        if (!isLastLine && tokens[j - 1].preferBreakAfter) {
-          cost -= 7.5;
+        // 已需折行时，尽量不在较长分句的句读标点后继续拼接而改在别处硬断
+        for (let k = i; k < j - 1; k++) {
+          if (tokens[k].preferBreakAfter && measureTokens(i, k + 1) >= 3.5) {
+            cost += 8;
+          }
+        }
+        if (!isLastLine) {
+          if (diff < 0) cost += 0.45;
+          const lastTok = tokens[j - 1];
+          const nextTok = tokens[j];
+          if (lastTok.preferBreakAfter) {
+            cost -= lineUnits >= 3.5 ? 12 : 5;
+          }
+          if (lastTok.isLatinWord !== nextTok.isLatinWord) {
+            cost -= 2.5;
+          }
+          if (TRAILING_AVOID_RE.test(lastTok.text)) {
+            cost += 8;
+          }
+          if (LEADING_AVOID_RE.test(nextTok.text)) {
+            cost += 10;
+          }
         }
         const total = cost + dp[j];
         if (total < dp[i]) {
@@ -731,21 +786,7 @@ function layoutMessageRows(
     let start = 0;
     while (start < n) {
       const end = Math.max(start + 1, nextBreak[start]);
-      const lineItems: MessageGlyphItem[] = [];
-      for (let t = start; t < end; t++) {
-        if (t > start && tokens[t].leadSpace > 0) {
-          lineItems.push({
-            char: ' ',
-            advance: tokens[t].leadSpace,
-            points: [],
-            latin: false,
-            space: true,
-            lineBreak: false,
-          });
-        }
-        lineItems.push(...tokens[t].items);
-      }
-      rows.push(buildRowFromGlyphs(lineItems));
+      pushTokenSlice(start, end);
       start = end;
     }
   }
