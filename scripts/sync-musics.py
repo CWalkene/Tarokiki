@@ -152,7 +152,7 @@ TRACK_CATALOG = [
         "title": "碎花",
         "subtitle": "Scattered Petals",
         "artist": "Tarokiki / 飞行雪绒",
-        "collaborators": "DEN邓傑 / 飞行雪绒",
+        "collaborators": "DEN邓杰 / 飞行雪绒",
         "album": "《鸣潮》先约电台 碎花 EP",
         "contextLine": "《鸣潮》先约电台出品 / 飞行雪绒同名 EP",
         "roleTag": "飞行雪绒 EP",

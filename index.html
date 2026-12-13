@@ -95,8 +95,17 @@
         } catch (e) {
           redirect = null;
         }
-        if (redirect && redirect !== window.location.pathname + window.location.search + window.location.hash) {
-          window.history.replaceState(null, '', redirect);
+        if (
+          redirect &&
+          redirect.charAt(0) === '/' &&
+          redirect.charAt(1) !== '/' &&
+          redirect !== window.location.pathname + window.location.search + window.location.hash
+        ) {
+          try {
+            window.history.replaceState(null, '', redirect);
+          } catch (e) {
+            // 忽略非法路径导致的 History API 异常
+          }
         }
 
         // 根路径会先进入启动页，关闭浏览器自动滚动恢复，避免进入首页后停留在刷新前的滚动位置
