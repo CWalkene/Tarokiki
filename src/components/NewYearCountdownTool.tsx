@@ -111,15 +111,10 @@ const RollingSegment: React.FC<RollingSegmentProps> = ({
   );
 };
 
-const ColonSeparator: React.FC<{ sizeClass: string; celebrating?: boolean }> = ({
-  sizeClass,
-  celebrating = false,
-}) => (
+const ColonSeparator: React.FC<{ sizeClass: string }> = ({ sizeClass }) => (
   <span
     aria-hidden="true"
-    className={`font-countdown-num -translate-y-[0.06em] font-medium leading-none select-none ${sizeClass} ${
-      celebrating ? 'text-[#f5d39b]/90' : 'text-[var(--color-rose)]/75'
-    }`}
+    className={`font-countdown-num -translate-y-[0.06em] font-medium leading-none text-[var(--color-rose)]/75 select-none ${sizeClass}`}
   >
     :
   </span>
@@ -319,17 +314,7 @@ export const NewYearCountdownTool: React.FC = () => {
       ? 'text-[2.2rem] sm:text-[4rem] md:text-[5.2rem]'
       : 'text-[2.6rem] sm:text-[4.6rem] md:text-[6rem]';
 
-  const digitColorClass = isNewYear
-    ? 'text-[#fff4df]'
-    : isFinalTenSeconds
-      ? 'text-[#ffebc4]'
-      : 'text-[#faf5f9]';
-
-  const clockGlowClass = isNewYear
-    ? 'ny-clock-glow--celebrate'
-    : isFinalTenSeconds
-      ? 'ny-clock-glow--final'
-      : 'ny-clock-glow';
+  const digitColorClass = 'text-[#faf5f9]';
 
   const startPreviewCountdown = useCallback(() => {
     const anchor = internetClockRef.current;
@@ -435,7 +420,7 @@ export const NewYearCountdownTool: React.FC = () => {
           {/* 全屏无边框通透悬浮滚轮计时（时 : 分 : 秒） */}
           <div
             aria-live="off"
-            className={`ny-clock-scale mt-7 flex items-center justify-center gap-2 sm:mt-10 sm:gap-4 md:gap-6 ${clockGlowClass}`}
+            className="ny-clock-scale ny-clock-glow mt-7 flex items-center justify-center gap-2 sm:mt-10 sm:gap-4 md:gap-6"
           >
             <RollingSegment
               value={displayHours}
@@ -444,10 +429,7 @@ export const NewYearCountdownTool: React.FC = () => {
               sizeClass={clockSizeClass}
               digitColorClass={digitColorClass}
             />
-            <ColonSeparator
-              sizeClass={colonSizeClass}
-              celebrating={isNewYear}
-            />
+            <ColonSeparator sizeClass={colonSizeClass} />
             <RollingSegment
               value={displayMinutes}
               ariaUnit="分钟"
@@ -455,10 +437,7 @@ export const NewYearCountdownTool: React.FC = () => {
               sizeClass={clockSizeClass}
               digitColorClass={digitColorClass}
             />
-            <ColonSeparator
-              sizeClass={colonSizeClass}
-              celebrating={isNewYear}
-            />
+            <ColonSeparator sizeClass={colonSizeClass} />
             <RollingSegment
               value={displaySeconds}
               ariaUnit="秒"

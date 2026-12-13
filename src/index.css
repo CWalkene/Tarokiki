@@ -1468,17 +1468,6 @@ html.ny-countdown-chrome-hidden [data-phoebe-pet="true"] {
     drop-shadow(0 0 18px rgba(239, 177, 201, 0.22));
 }
 
-.ny-clock-glow--final {
-  filter: drop-shadow(0 2px 12px rgba(3, 2, 10, 0.92))
-    drop-shadow(0 0 22px rgba(255, 224, 158, 0.42));
-}
-
-.ny-clock-glow--celebrate {
-  filter: drop-shadow(0 2px 12px rgba(3, 2, 10, 0.92))
-    drop-shadow(0 0 20px rgba(255, 214, 140, 0.48))
-    drop-shadow(0 0 40px rgba(239, 177, 201, 0.28));
-}
-
 /* 仅动画 opacity 与 transform，避免 iOS WebKit 在 blur + 大半径 text-shadow 下出现合成层裁剪与闪烁 */
 @keyframes concert-char-reveal {
   0% {
