@@ -446,7 +446,7 @@ h6 {
 
 .nav-link--active {
   color: #ffffff;
-  font-weight: 600;
+  font-weight: 500;
   text-shadow: 0 1px 2px rgba(61, 42, 77, 0.16);
 }
 
