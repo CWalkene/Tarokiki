@@ -1,9 +1,11 @@
 import React, { useEffect, useImperativeHandle, useRef, useState } from 'react';
 import { resolveAsset } from '../utils/assets';
 import { FireworkSoundEngine } from '../utils/fireworkAudio';
+import { PHOEBE_FIREWORK_POINTS } from '../data/phoebeFireworkPattern';
 
 export interface FireworksCanvasHandle {
   launchSalvo: () => void;
+  launchPhoebe: () => void;
   playMessages: () => void;
   launchAt: (clientX: number, clientY: number) => void;
   unlockAudio: (force?: boolean) => void;
@@ -27,7 +29,8 @@ type ShellKind =
   | 'senrinCluster'
   | 'peonyClassic'
   | 'glyph'
-  | 'hollowHeart';
+  | 'hollowHeart'
+  | 'phoebe';
 
 type Rgb = readonly [number, number, number];
 
@@ -148,6 +151,28 @@ const THERMAL_RAMPS: readonly ThermalRamp[] = [
       [126, 42, 88],
     ],
     flashRgb: [255, 158, 202],
+  },
+  {
+    // 10: 菲比紫罗兰（专用于菲比彩色轮廓烟花的紫瞳与帽带）
+    name: 'phoebe-lavender',
+    stages: [
+      [252, 246, 255],
+      [204, 152, 255],
+      [142, 92, 232],
+      [66, 36, 134],
+    ],
+    flashRgb: [198, 146, 255],
+  },
+  {
+    // 11: 菲比奶油金（专用于菲比彩色轮廓烟花的长发与刘海）
+    name: 'phoebe-cream-gold',
+    stages: [
+      [255, 253, 240],
+      [255, 232, 156],
+      [238, 182, 88],
+      [134, 82, 26],
+    ],
+    flashRgb: [255, 224, 146],
   },
 ] as const;
 
@@ -982,6 +1007,7 @@ export const FireworksCanvas = React.forwardRef<FireworksCanvasHandle, Fireworks
     const onMessagesFinishedRef = useRef(onMessagesFinished);
     const soundEngineRef = useRef<FireworkSoundEngine | null>(null);
     const launchSalvoFnRef = useRef<(() => void) | null>(null);
+    const launchPhoebeFnRef = useRef<(() => void) | null>(null);
     const playMessagesFnRef = useRef<(() => void) | null>(null);
     const launchAtFnRef = useRef<((clientX: number, clientY: number) => void) | null>(null);
     const wakeLoopFnRef = useRef<(() => void) | null>(null);
@@ -1018,6 +1044,7 @@ export const FireworksCanvas = React.forwardRef<FireworksCanvasHandle, Fireworks
       ref,
       () => ({
         launchSalvo: () => launchSalvoFnRef.current?.(),
+        launchPhoebe: () => launchPhoebeFnRef.current?.(),
         playMessages: () => playMessagesFnRef.current?.(),
         launchAt: (x: number, y: number) => launchAtFnRef.current?.(x, y),
         unlockAudio: (force = true) =>
@@ -1169,6 +1196,7 @@ export const FireworksCanvas = React.forwardRef<FireworksCanvasHandle, Fireworks
       let lastTime = performance.now();
       let simTime = 0;
       let nextAutoLaunchIn = 0.2;
+      let lastPhoebeAt = 0;
       let fallbackMessageClock = 0;
       let manualReplayStartSimSec: number | null = null;
       let lastDispatchedSlotIndex = -1;
@@ -1423,6 +1451,80 @@ export const FireworksCanvas = React.forwardRef<FireworksCanvasHandle, Fireworks
         const { x, y, kind, outerRamp, innerRamp, scale } = r;
         const load = Math.max(0.45, 1 - sparks.length / (maxSparks * 1.12));
         const pan = width > 0 ? (x / width) * 2 - 1 : 0;
+
+        // 菲比 Q 版彩色轮廓彩蛋礼花
+        if (kind === 'phoebe') {
+          if (!r.silentBurst) {
+            soundEngineRef.current?.playBurst(pan, 1.32);
+          }
+
+          const spanPx = isMobilePortrait
+            ? Math.min(width * 0.66, height * 0.34, 240)
+            : Math.min(width * 0.34, height * 0.44, 300);
+
+          glows.push({
+            x,
+            y,
+            radius: spanPx * 0.72,
+            rampIdx: 10,
+            alpha: 0.4,
+            age: 0,
+            life: 0.38,
+            isCore: false,
+          });
+          glows.push({
+            x,
+            y,
+            radius: spanPx * 0.3,
+            rampIdx: 11,
+            alpha: 0.5,
+            age: 0,
+            life: 0.2,
+            isCore: true,
+          });
+
+          const dragPerFrame = 0.885;
+          const decayPerSec = -60 * Math.log(dragPerFrame);
+          const tilt = rand(-0.06, 0.06);
+          const cosT = Math.cos(tilt);
+          const sinT = Math.sin(tilt);
+          const baseRadius = isMobilePortrait ? 1.95 : 2.35;
+          const jitter = Math.max(0.35, spanPx * 0.0018);
+
+          for (const [px, py, ptRamp, sizeScale] of PHOEBE_FIREWORK_POINTS) {
+            const rx = px * cosT - py * sinT;
+            const ry = px * sinT + py * cosT;
+            const targetDx = rx * spanPx + rand(-jitter, jitter);
+            const targetDy = ry * spanPx + rand(-jitter, jitter);
+            const ptRadius = baseRadius * sizeScale;
+            makeSpark(
+              {
+                x,
+                y,
+                vx: targetDx * decayPerSec,
+                vy: targetDy * decayPerSec,
+                depth: rand(-0.15, 0.18),
+                rampIdx: ptRamp,
+                age: 0,
+                life: 2.75 + rand(-0.22, 0.28),
+                glowRadius: rand(ptRadius * 0.9, ptRadius * 1.1),
+                drag: dragPerFrame,
+                gravity: isMobilePortrait ? 5.5 : 7.5,
+                strobe: Math.random() < 0.24,
+                strobePhase: rand(0, Math.PI * 2),
+                shedEmbers: Math.random() < 0.07,
+                splitAt: 0,
+                subRamp: 0,
+                isPattern: true,
+                patternHaloScale: isMobilePortrait ? 2.45 : 2.35,
+                patternHaloAlpha: isMobilePortrait ? 0.38 : 0.34,
+                trailInterval: 0.018,
+              },
+              true,
+            );
+          }
+          return;
+        }
 
         // 逐字烟花与亮红空心爱心
         if ((kind === 'glyph' || kind === 'hollowHeart') && r.glyphPoints && r.glyphSpanPx) {
@@ -2368,7 +2470,24 @@ export const FireworksCanvas = React.forwardRef<FireworksCanvasHandle, Fireworks
         wakeLoop();
       };
 
+      const launchPhoebeShow = () => {
+        lastPhoebeAt = simTime;
+        spawnRocket({
+          kind: 'phoebe',
+          targetX: isMobilePortrait
+            ? rand(width * 0.32, width * 0.68)
+            : rand(width * 0.24, width * 0.76),
+          targetY: isMobilePortrait
+            ? rand(height * 0.18, height * 0.34)
+            : rand(height * 0.18, height * 0.36),
+          outerRamp: 10,
+          innerRamp: 11,
+        });
+        wakeLoop();
+      };
+
       launchSalvoFnRef.current = launchGrandSalvo;
+      launchPhoebeFnRef.current = launchPhoebeShow;
       playMessagesFnRef.current = replayMessages;
       launchAtFnRef.current = launchAtPoint;
       wakeLoopFnRef.current = wakeLoop;
@@ -2439,6 +2558,7 @@ export const FireworksCanvas = React.forwardRef<FireworksCanvasHandle, Fireworks
         if (isActiveNow && !wasActive) {
           wasActive = true;
           centerClearUntil = 0;
+          lastPhoebeAt = simTime;
           fallbackMessageClock = 0;
           manualReplayStartSimSec = null;
           lastDispatchedSlotIndex = -1;
@@ -2561,6 +2681,11 @@ export const FireworksCanvas = React.forwardRef<FireworksCanvasHandle, Fireworks
           }
 
           const autoLaunchRate = (messagesFinished ? 0.66 : 1) * (isMobilePortrait ? 1.18 : 1);
+          if (simTime >= centerClearUntil && simTime - lastPhoebeAt >= 5) {
+            launchPhoebeShow();
+            nextAutoLaunchIn = Math.max(nextAutoLaunchIn, rand(1.1, 1.6) * autoLaunchRate);
+          }
+
           nextAutoLaunchIn -= dt;
           if (nextAutoLaunchIn <= 0) {
             if (simTime < centerClearUntil) {
@@ -2592,7 +2717,10 @@ export const FireworksCanvas = React.forwardRef<FireworksCanvasHandle, Fireworks
               }
             } else {
               const roll = Math.random();
-              if (roll < 0.28) {
+              if (simTime - lastPhoebeAt >= 5 || roll < 0.4) {
+                launchPhoebeShow();
+                nextAutoLaunchIn = rand(1.3, 1.9) * autoLaunchRate;
+              } else if (roll < 0.62) {
                 const offset = isMobilePortrait ? rand(0.2, 0.3) : rand(0.16, 0.34);
                 const ty = isMobilePortrait
                   ? rand(height * 0.14, height * 0.38)
@@ -2623,7 +2751,7 @@ export const FireworksCanvas = React.forwardRef<FireworksCanvasHandle, Fireworks
                   silentLaunch: true,
                 });
                 nextAutoLaunchIn = rand(1.15, 1.75) * autoLaunchRate;
-              } else if (roll < 0.42) {
+              } else if (roll < 0.74) {
                 const burstCount = isMobilePortrait ? 2 : 3;
                 for (let i = 0; i < burstCount; i++) {
                   schedule(() => {
@@ -2734,7 +2862,9 @@ export const FireworksCanvas = React.forwardRef<FireworksCanvasHandle, Fireworks
             ctx.strokeStyle =
               r.kind === 'hollowHeart'
                 ? 'rgba(255, 108, 124, 0.85)'
-                : 'rgba(255, 218, 146, 0.88)';
+                : r.kind === 'phoebe'
+                  ? 'rgba(214, 174, 255, 0.9)'
+                  : 'rgba(255, 218, 146, 0.88)';
             ctx.lineWidth = isMobilePortrait ? 1.35 : 1.65;
             ctx.beginPath();
             ctx.moveTo(r.x, r.y);
@@ -2748,7 +2878,7 @@ export const FireworksCanvas = React.forwardRef<FireworksCanvasHandle, Fireworks
           ctx.globalAlpha = 0.92;
           const rocketHeadHalf = isMobilePortrait ? 4.0 : 4.8;
           ctx.drawImage(
-            ramps[r.kind === 'hollowHeart' ? 7 : 0].sprites[0],
+            ramps[r.kind === 'hollowHeart' ? 7 : r.kind === 'phoebe' ? 10 : 0].sprites[0],
             r.x - rocketHeadHalf,
             r.y - rocketHeadHalf,
             rocketHeadHalf * 2,

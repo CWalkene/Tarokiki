@@ -473,6 +473,12 @@ export const NewYearCountdownTool: React.FC = () => {
     fireworksRef.current?.launchSalvo();
   }, []);
 
+  const handleLaunchPhoebe = useCallback(() => {
+    setFireworksPaused(false);
+    fireworksRef.current?.unlockAudio(false);
+    fireworksRef.current?.launchPhoebe();
+  }, []);
+
   const handlePlayFireworkMessages = useCallback(() => {
     setFireworksPaused(false);
     fireworksRef.current?.unlockAudio(false);
@@ -606,6 +612,15 @@ export const NewYearCountdownTool: React.FC = () => {
               >
                 <Sparkles className="h-3.5 w-3.5 text-[var(--color-gold)]" />
                 <span>齐射烟花</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={handleLaunchPhoebe}
+                className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-[#c89eff]/45 bg-[#8e5ce8]/16 px-3.5 py-2 text-xs font-medium text-[#f4ebff] backdrop-blur-md transition-all hover:scale-[1.03] hover:border-[#c89eff]/75 hover:bg-[#8e5ce8]/25 active:scale-95"
+              >
+                <Sparkles className="h-3.5 w-3.5 text-[#d4b2ff]" />
+                <span>发射菲比</span>
               </button>
 
               <button
