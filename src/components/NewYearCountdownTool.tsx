@@ -12,157 +12,31 @@ import {
 } from 'lucide-react';
 import { useSearchParams } from 'react-router-dom';
 import { FireworksCanvas, type FireworksCanvasHandle } from './FireworksCanvas';
-import { resolveAsset } from '../utils/assets';
+import {
+  fetchBestNetworkClockSample,
+  shouldAdoptClockSample,
+  type NetworkClockSample,
+} from '../utils/networkClock';
 import { useRadioActions, useRadioPlayback } from '../context/RadioContext';
 
+// 按访客设备所在本地时区的 2027-01-01 00:00:00 触发跨年
 const TARGET_2027_MS = new Date(2027, 0, 1, 0, 0, 0, 0).getTime();
 const LATE_JOIN_WINDOW_MS = 5 * 60 * 1000;
 const PREVIEW_LEAD_MS = 15_000;
-const PRECISION_SYNC_WINDOW_SEC = 3600;
-const FINAL_SYNC_REMAINING_SEC = 21;
-const SILENT_SYNC_MODULO_SEC = 10;
-const SILENT_SYNC_REMAINDER_SEC = 1;
+const FINAL_SYNC_WINDOW_SEC = 120;
+const FINAL_SYNC_LOCK_SEC = 21;
+const FINAL_URGENT_ENTRY_SEC = 12;
+const FINAL_WINDOW_REFRESH_BASE_MS = 25_000;
+const FINAL_WINDOW_REFRESH_JITTER_MS = 6_000;
+const FINAL_WINDOW_FRESH_SKIP_MS = 20_000;
 const RESUME_SYNC_MIN_INTERVAL_MS = 60_000;
+const SLEEP_DRIFT_THRESHOLD_MS = 1_500;
+const COLD_RTT_RETRY_THRESHOLD_MS = 100;
 const INITIAL_SYNC_RETRY_MS = 10_000;
-const SYNC_REQUEST_TIMEOUT_MS = 4_000;
-const MAX_SILENT_SYNC_RTT_MS = 2_500;
-const MAX_SMOOTH_SLEW_DELTA_MS = 2_500;
-const MAX_SMOOTH_SLEW_RATE = 0.25;
-const MAX_URGENT_SLEW_RATE = 0.4;
-const HIGH_RES_SLEW_DEADBAND_MS = 15;
-const FALLBACK_SLEW_DEADBAND_MS = 80;
-const CLOCK_DRIFT_TOLERANCE_PPM = 100;
-const MIN_VALID_EPOCH_MS = 1_700_000_000_000;
 const COUNTDOWN_START_TRACK_ID = 'a-small-miracle';
 const COUNTDOWN_NEXT_TRACK_ID = 'unwavering-startorch-cn';
 
 type FireworkShowMode = 'none' | 'live' | 'replay';
-
-interface InternetClockAnchor {
-  baseOffsetMs: number;
-  slewStartPerfMs: number;
-  slewDurationMs: number;
-  slewDeltaMs: number;
-  boundLowMs: number;
-  boundHighMs: number;
-  lastBoundPerfMs: number;
-}
-
-interface ServerTimeSample {
-  serverTimeMs: number;
-  resolutionMs: number;
-  requestStartedAt: number;
-  responseReceivedAt: number;
-}
-
-const getRealClockOffsetMs = (anchor: InternetClockAnchor, perfNow: number): number => {
-  if (anchor.slewDurationMs <= 0 || anchor.slewDeltaMs === 0) {
-    return anchor.baseOffsetMs;
-  }
-  const elapsed = Math.max(0, perfNow - anchor.slewStartPerfMs);
-  const progress = Math.min(1, elapsed / anchor.slewDurationMs);
-  return anchor.baseOffsetMs + anchor.slewDeltaMs * progress;
-};
-
-const getRealInternetNowMs = (
-  anchor: InternetClockAnchor,
-  perfNow = performance.now(),
-): number => perfNow + getRealClockOffsetMs(anchor, perfNow);
-
-// 合并校时样本区间（毫秒接口分辨率 1ms，HTTP Date 回退 1000ms）；小偏差平滑吸收，避免倒计时跳秒或回退
-const applyServerTimeSample = (
-  previous: InternetClockAnchor | null,
-  sample: ServerTimeSample,
-): InternetClockAnchor => {
-  const sampleLow = sample.serverTimeMs - sample.responseReceivedAt;
-  const sampleHigh = sample.serverTimeMs + sample.resolutionMs - sample.requestStartedAt;
-  const sampleMid = (sampleLow + sampleHigh) / 2;
-
-  if (!previous) {
-    return {
-      baseOffsetMs: sampleMid,
-      slewStartPerfMs: sample.responseReceivedAt,
-      slewDurationMs: 0,
-      slewDeltaMs: 0,
-      boundLowMs: sampleLow,
-      boundHighMs: sampleHigh,
-      lastBoundPerfMs: sample.responseReceivedAt,
-    };
-  }
-
-  const rtt = sample.responseReceivedAt - sample.requestStartedAt;
-  if (rtt > MAX_SILENT_SYNC_RTT_MS) {
-    return previous;
-  }
-
-  const elapsedSinceBound = Math.max(0, sample.responseReceivedAt - previous.lastBoundPerfMs);
-  const driftMarginMs = elapsedSinceBound * (CLOCK_DRIFT_TOLERANCE_PPM / 1_000_000);
-  const intersectedLow = Math.max(previous.boundLowMs - driftMarginMs, sampleLow);
-  const intersectedHigh = Math.min(previous.boundHighMs + driftMarginMs, sampleHigh);
-  const hasIntersection = intersectedLow <= intersectedHigh;
-
-  const boundLowMs = hasIntersection ? intersectedLow : sampleLow;
-  const boundHighMs = hasIntersection ? intersectedHigh : sampleHigh;
-  const targetOffsetMs = (boundLowMs + boundHighMs) / 2;
-  const currentOffsetMs = getRealClockOffsetMs(previous, sample.responseReceivedAt);
-  const deltaMs = targetOffsetMs - currentOffsetMs;
-  const deadbandMs =
-    sample.resolutionMs <= 10 ? HIGH_RES_SLEW_DEADBAND_MS : FALLBACK_SLEW_DEADBAND_MS;
-
-  if (Math.abs(deltaMs) < deadbandMs) {
-    return {
-      baseOffsetMs: currentOffsetMs,
-      slewStartPerfMs: sample.responseReceivedAt,
-      slewDurationMs: 0,
-      slewDeltaMs: 0,
-      boundLowMs,
-      boundHighMs,
-      lastBoundPerfMs: sample.responseReceivedAt,
-    };
-  }
-
-  if (Math.abs(deltaMs) <= MAX_SMOOTH_SLEW_DELTA_MS) {
-    const baseSlewDurationMs = Math.max(
-      1500,
-      Math.round(Math.abs(deltaMs) / MAX_SMOOTH_SLEW_RATE),
-    );
-    // 确保在进入最后 10 秒前完成偏差吸收
-    const targetNowMs = sample.responseReceivedAt + targetOffsetMs;
-    const budgetBeforeFinalTenMs = TARGET_2027_MS - 11_000 - targetNowMs;
-    let slewDurationMs = baseSlewDurationMs;
-
-    if (budgetBeforeFinalTenMs < baseSlewDurationMs) {
-      const minUrgentDurationMs = Math.ceil(Math.abs(deltaMs) / MAX_URGENT_SLEW_RATE);
-      if (budgetBeforeFinalTenMs >= minUrgentDurationMs) {
-        slewDurationMs = Math.max(500, Math.floor(budgetBeforeFinalTenMs));
-      } else {
-        slewDurationMs = 0;
-      }
-    }
-
-    if (slewDurationMs > 0) {
-      return {
-        baseOffsetMs: currentOffsetMs,
-        slewStartPerfMs: sample.responseReceivedAt,
-        slewDurationMs,
-        slewDeltaMs: deltaMs,
-        boundLowMs,
-        boundHighMs,
-        lastBoundPerfMs: sample.responseReceivedAt,
-      };
-    }
-  }
-
-  return {
-    baseOffsetMs: targetOffsetMs,
-    slewStartPerfMs: sample.responseReceivedAt,
-    slewDurationMs: 0,
-    slewDeltaMs: 0,
-    boundLowMs,
-    boundHighMs,
-    lastBoundPerfMs: sample.responseReceivedAt,
-  };
-};
 
 const pad2 = (n: number) => String(Math.max(0, Math.floor(n))).padStart(2, '0');
 
@@ -262,7 +136,7 @@ const ColonSeparator: React.FC<{ sizeClass: string }> = ({ sizeClass }) => (
 
 export const NewYearCountdownTool: React.FC = () => {
   const fireworksRef = useRef<FireworksCanvasHandle | null>(null);
-  const internetClockRef = useRef<InternetClockAnchor | null>(null);
+  const clockOffsetRef = useRef<number | null>(null);
   const previewOffsetRef = useRef<number | null>(null);
   const finalTenTriggeredRef = useRef(false);
   const celebrationTriggeredRef = useRef(false);
@@ -290,117 +164,52 @@ export const NewYearCountdownTool: React.FC = () => {
   const [chromeRevealed, setChromeRevealed] = useState(false);
   const [clockUnavailable, setClockUnavailable] = useState(false);
   const debugMode = searchParams.get('debug') === '1';
-  const debugModeRef = useRef(debugMode);
-  debugModeRef.current = debugMode;
 
-  // 优先用同源毫秒接口校时（失败时回退 HTTP Date）：
-  // 常规模式在倒计时最后 1 小时内每 X1 秒静默校时（超过 1 小时仅初始校时与切回前台低频防休眠补校），
-  // debug=1 模式下随时可按每 X1 秒自动校时及手动触发；21 秒最后校时一次，此后锁定不再校时
+  // 全时段热连接 Min-RTT 校时：零点前 2 分钟内抗噪复核，最后 21 秒锁定防跳秒，休眠唤醒自动补救
   useEffect(() => {
     let disposed = false;
     let syncing = false;
     let syncLocked = false;
-    let lastSyncedRemainingSec: number | null = null;
-    let lastSyncAt = 0;
+    let currentSample: NetworkClockSample | null = null;
+    let nextWindowSyncAt = 0;
     let lastInitialAttemptAt = 0;
+    let anchorPerf = performance.now();
+    let anchorWall = Date.now();
     let activeAbortController: AbortController | null = null;
     let tickTimerId: number | null = null;
 
-    const updateClock = () => {
-      const anchor = internetClockRef.current;
-      if (!anchor) return;
+    type SyncMode = 'initial' | 'window' | 'resume' | 'manual' | 'recovery';
 
-      const internetNow =
-        getRealInternetNowMs(anchor) + (previewOffsetRef.current ?? 0);
+    const getRealNow = () =>
+      clockOffsetRef.current !== null ? performance.now() + clockOffsetRef.current : null;
+
+    const scheduleNextWindowSync = (fromPerfNow: number) => {
+      nextWindowSyncAt =
+        fromPerfNow +
+        FINAL_WINDOW_REFRESH_BASE_MS +
+        Math.random() * FINAL_WINDOW_REFRESH_JITTER_MS;
+    };
+
+    const detectSleepDrift = () => {
+      const nowPerf = performance.now();
+      const nowWall = Date.now();
+      const driftMs = Math.abs(nowWall - anchorWall - (nowPerf - anchorPerf));
+      anchorPerf = nowPerf;
+      anchorWall = nowWall;
+      return driftMs > SLEEP_DRIFT_THRESHOLD_MS;
+    };
+
+    const updateClock = () => {
+      const realNow = getRealNow();
+      if (realNow === null) return;
+
+      const internetNow = realNow + (previewOffsetRef.current ?? 0);
       const currentSecond = Math.floor(internetNow / 1000);
       setNowMs((previous) =>
         previous !== null && Math.floor(previous / 1000) === currentSecond
           ? previous
           : internetNow,
       );
-    };
-
-    const fetchServerTime = async (signal: AbortSignal): Promise<ServerTimeSample> => {
-      // 优先请求同源毫秒时间接口 /api/time
-      const timeApiUrl = resolveAsset('api/time');
-      if (!signal.aborted) {
-        const requestStartedAt = performance.now();
-        try {
-          const response = await fetch(timeApiUrl, {
-            method: 'GET',
-            cache: 'no-store',
-            headers: { Accept: 'application/json' },
-            signal,
-          });
-          const responseReceivedAt = performance.now();
-          if (response.ok) {
-            const headerRaw = response.headers.get('X-Server-Time-Ms');
-            const headerMs = headerRaw ? Number(headerRaw) : Number.NaN;
-            if (Number.isFinite(headerMs) && headerMs >= MIN_VALID_EPOCH_MS) {
-              void response.body?.cancel();
-              return {
-                serverTimeMs: headerMs,
-                resolutionMs: 1,
-                requestStartedAt,
-                responseReceivedAt,
-              };
-            }
-
-            const contentType = response.headers.get('Content-Type') ?? '';
-            if (contentType.includes('application/json')) {
-              const payload = (await response.json()) as { now?: unknown };
-              const bodyMs = typeof payload?.now === 'number' ? payload.now : Number.NaN;
-              if (Number.isFinite(bodyMs) && bodyMs >= MIN_VALID_EPOCH_MS) {
-                return {
-                  serverTimeMs: bodyMs,
-                  resolutionMs: 1,
-                  requestStartedAt,
-                  responseReceivedAt,
-                };
-              }
-            }
-          }
-        } catch {
-          if (signal.aborted) {
-            throw new DOMException('校时请求已超时或取消', 'AbortError');
-          }
-          // 接口不可用时回退至同源静态资源 HTTP Date 头
-        }
-      }
-
-      const candidates = [resolveAsset('favicon.png'), resolveAsset('404.html')];
-      for (const clockUrl of candidates) {
-        for (const method of ['HEAD', 'GET'] as const) {
-          if (signal.aborted) {
-            throw new DOMException('校时请求已取消', 'AbortError');
-          }
-          const requestStartedAt = performance.now();
-          try {
-            const response = await fetch(clockUrl, {
-              method,
-              cache: 'no-store',
-              signal,
-            });
-            const responseReceivedAt = performance.now();
-            const dateHeader = response.headers.get('Date');
-            const serverDateMs = dateHeader ? Date.parse(dateHeader) : Number.NaN;
-            if (Number.isFinite(serverDateMs)) {
-              return {
-                serverTimeMs: serverDateMs,
-                resolutionMs: 1000,
-                requestStartedAt,
-                responseReceivedAt,
-              };
-            }
-          } catch {
-            if (signal.aborted) {
-              throw new DOMException('校时请求已超时或取消', 'AbortError');
-            }
-            // 继续尝试 GET 或下一个候选资源
-          }
-        }
-      }
-      throw new Error('网络时间响应无效');
     };
 
     const scheduleNextTick = () => {
@@ -410,23 +219,52 @@ export const NewYearCountdownTool: React.FC = () => {
         tickTimerId = null;
       }
 
-      const anchor = internetClockRef.current;
+      const realNow = getRealNow();
       let delayMs = 500;
-      if (anchor) {
-        const internetNow = getRealInternetNowMs(anchor) + (previewOffsetRef.current ?? 0);
+      if (realNow !== null) {
+        const internetNow = realNow + (previewOffsetRef.current ?? 0);
         const msIntoSecond = ((internetNow % 1000) + 1000) % 1000;
-        const msToNextSecond = 1000 - msIntoSecond;
-        const isSlewing = anchor.slewDurationMs > 0 && anchor.slewDeltaMs !== 0;
-        const realDelayMs = isSlewing ? Math.floor(msToNextSecond / 1.45) : msToNextSecond;
-        delayMs = Math.max(16, Math.min(250, realDelayMs + 4));
+        const remainingMs = TARGET_2027_MS - internetNow;
+        if (remainingMs <= 15_000 && remainingMs > -2_000) {
+          delayMs = Math.max(1, Math.min(120, Math.ceil(1000 - msIntoSecond) + 1));
+        } else {
+          delayMs = Math.max(16, Math.min(250, 1000 - msIntoSecond + 4));
+        }
       }
 
       tickTimerId = window.setTimeout(runTick, delayMs);
     };
 
-    const syncInternetClock = async (mode: 'initial' | 'silent', isFinalSync = false) => {
+    const applySample = (
+      sample: NetworkClockSample,
+      options?: { clearUnavailable?: boolean; lockIfClose?: boolean },
+    ) => {
+      currentSample = sample;
+      clockOffsetRef.current = sample.offsetMs;
+      anchorPerf = performance.now();
+      anchorWall = Date.now();
+
+      if (options?.clearUnavailable) {
+        setClockUnavailable(false);
+      }
+
+      if (options?.lockIfClose) {
+        const remainingSec = Math.ceil(
+          Math.max(0, TARGET_2027_MS - (sample.syncedAt + sample.offsetMs)) / 1000,
+        );
+        if (remainingSec <= FINAL_SYNC_LOCK_SEC) {
+          syncLocked = true;
+        }
+      }
+
+      updateClock();
+      scheduleNextTick();
+    };
+
+    const syncClock = async (mode: SyncMode) => {
       if (syncing || disposed) return;
-      if (mode === 'silent' && syncLocked && !isFinalSync) return;
+      if ((mode === 'window' || mode === 'resume' || mode === 'manual') && syncLocked) return;
+      if (mode !== 'initial' && previewOffsetRef.current !== null) return;
 
       syncing = true;
       if (mode === 'initial') {
@@ -435,45 +273,97 @@ export const NewYearCountdownTool: React.FC = () => {
 
       const controller = new AbortController();
       activeAbortController = controller;
-      const timeoutId = window.setTimeout(() => controller.abort(), SYNC_REQUEST_TIMEOUT_MS);
+      let preliminaryApplied = false;
 
       try {
-        const sample = await fetchServerTime(controller.signal);
+        const isLongIdleWindowEntry =
+          mode === 'window' &&
+          (!currentSample || performance.now() - currentSample.syncedAt >= 45_000);
+        const maxProbes =
+          mode === 'initial'
+            ? 4
+            : mode === 'window'
+              ? isLongIdleWindowEntry
+                ? 3
+                : 2
+              : 3;
+        const probeGapMs = mode === 'recovery' ? 140 : mode === 'window' ? 150 : 180;
+
+        const best = await fetchBestNetworkClockSample(controller.signal, {
+          maxProbes,
+          probeGapMs,
+          onFirstSample: (first) => {
+            if (disposed) return { remainingProbes: 0 };
+            const remainingMs = TARGET_2027_MS - (first.syncedAt + first.offsetMs);
+
+            if (mode === 'initial') {
+              if (remainingMs < -500) {
+                return { remainingProbes: 0 };
+              }
+              if (remainingMs <= FINAL_URGENT_ENTRY_SEC * 1000) {
+                // 压哨进入最后 12 秒时避免先亮屏再二次修正导致翻牌回跳或重复触发音乐淡出
+                if (
+                  first.rttMs < COLD_RTT_RETRY_THRESHOLD_MS ||
+                  (remainingMs > 0 && remainingMs <= 2_000)
+                ) {
+                  return { remainingProbes: 0 };
+                }
+                return { remainingProbes: 1, probeGapMs: 0, followUpTimeoutMs: 450 };
+              }
+
+              preliminaryApplied = true;
+              applySample(first, { clearUnavailable: true });
+
+              if (remainingMs <= FINAL_SYNC_LOCK_SEC * 1000) {
+                return { remainingProbes: 2, probeGapMs: 140, followUpTimeoutMs: 500 };
+              }
+              return { remainingProbes: 3, probeGapMs: 180 };
+            }
+
+            if (mode === 'recovery' && remainingMs <= FINAL_URGENT_ENTRY_SEC * 1000) {
+              if (
+                remainingMs < -500 ||
+                first.rttMs < COLD_RTT_RETRY_THRESHOLD_MS ||
+                (remainingMs > 0 && remainingMs <= 2_000)
+              ) {
+                return { remainingProbes: 0 };
+              }
+              return { remainingProbes: 1, probeGapMs: 0, followUpTimeoutMs: 450 };
+            }
+
+            return undefined;
+          },
+          onBetterSample: (better) => {
+            if (disposed || !preliminaryApplied || previewOffsetRef.current !== null) return;
+            applySample(better);
+          },
+        });
+
         if (disposed) return;
-
-        // 飞行期间若已进入 21 秒后的锁定阶段，丢弃非最终校时的滞后结果
-        if (mode === 'silent' && syncLocked && !isFinalSync) return;
-        if (mode === 'silent' && previewOffsetRef.current !== null) return;
-
-        const nextAnchor = applyServerTimeSample(internetClockRef.current, sample);
-        internetClockRef.current = nextAnchor;
-        lastSyncAt = sample.responseReceivedAt;
-
-        const realNow = getRealInternetNowMs(nextAnchor, sample.responseReceivedAt);
-        const realDiffMs = TARGET_2027_MS - realNow;
-        const realRemainingSec = realDiffMs <= 0 ? 0 : Math.ceil(realDiffMs / 1000);
 
         if (mode === 'initial') {
-          if (realRemainingSec <= FINAL_SYNC_REMAINING_SEC) {
-            syncLocked = true;
-            lastSyncedRemainingSec = realRemainingSec;
-          } else if (realRemainingSec % SILENT_SYNC_MODULO_SEC === SILENT_SYNC_REMAINDER_SEC) {
-            lastSyncedRemainingSec = realRemainingSec;
-          }
-          setClockUnavailable(false);
-        } else if (isFinalSync || realRemainingSec < FINAL_SYNC_REMAINING_SEC) {
-          syncLocked = true;
+          if (previewOffsetRef.current !== null && currentSample !== null) return;
+          applySample(best, { clearUnavailable: true, lockIfClose: true });
+          return;
         }
 
-        updateClock();
-        scheduleNextTick();
+        if (previewOffsetRef.current !== null) return;
+        if (mode !== 'recovery' && syncLocked) return;
+
+        const forceAdopt = mode === 'manual' || mode === 'recovery';
+        if (shouldAdoptClockSample(currentSample, best, forceAdopt)) {
+          applySample(best, { lockIfClose: true });
+        }
+        if (mode === 'window') {
+          scheduleNextWindowSync(performance.now());
+        }
       } catch {
-        if (disposed) return;
-        if (mode === 'initial' && !internetClockRef.current) {
+        if (!disposed && mode === 'initial' && clockOffsetRef.current === null) {
           setClockUnavailable(true);
+        } else if (!disposed && mode === 'window') {
+          scheduleNextWindowSync(performance.now());
         }
       } finally {
-        window.clearTimeout(timeoutId);
         if (activeAbortController === controller) {
           activeAbortController = null;
         }
@@ -483,35 +373,41 @@ export const NewYearCountdownTool: React.FC = () => {
 
     function runTick() {
       if (disposed) return;
+
+      const sleepDrifted = detectSleepDrift();
       updateClock();
 
-      const anchor = internetClockRef.current;
-      if (!anchor) {
+      const realNow = getRealNow();
+      if (realNow === null) {
         if (!syncing && performance.now() - lastInitialAttemptAt >= INITIAL_SYNC_RETRY_MS) {
-          void syncInternetClock('initial');
+          void syncClock('initial');
         }
         scheduleNextTick();
         return;
       }
 
-      if (!syncLocked && !syncing && previewOffsetRef.current === null) {
-        const realNow = getRealInternetNowMs(anchor);
-        const realDiffMs = TARGET_2027_MS - realNow;
-        const realRemainingSec = realDiffMs <= 0 ? 0 : Math.ceil(realDiffMs / 1000);
+      if (sleepDrifted && previewOffsetRef.current === null && !syncing) {
+        syncLocked = false;
+        void syncClock('recovery');
+        scheduleNextTick();
+        return;
+      }
 
-        if (realRemainingSec < FINAL_SYNC_REMAINING_SEC) {
+      if (!syncLocked && !syncing && previewOffsetRef.current === null) {
+        const remainingSec = Math.ceil(Math.max(0, TARGET_2027_MS - realNow) / 1000);
+        if (remainingSec <= FINAL_SYNC_LOCK_SEC) {
           syncLocked = true;
-        } else if (
-          (debugModeRef.current || realRemainingSec <= PRECISION_SYNC_WINDOW_SEC) &&
-          realRemainingSec % SILENT_SYNC_MODULO_SEC === SILENT_SYNC_REMAINDER_SEC &&
-          lastSyncedRemainingSec !== realRemainingSec
-        ) {
-          lastSyncedRemainingSec = realRemainingSec;
-          const isFinalSync = realRemainingSec === FINAL_SYNC_REMAINING_SEC;
-          if (isFinalSync) {
-            syncLocked = true;
+        } else if (remainingSec <= FINAL_SYNC_WINDOW_SEC) {
+          const nowPerf = performance.now();
+          if (nextWindowSyncAt === 0) {
+            if (currentSample && nowPerf - currentSample.syncedAt < FINAL_WINDOW_FRESH_SKIP_MS) {
+              scheduleNextWindowSync(currentSample.syncedAt);
+            } else {
+              void syncClock('window');
+            }
+          } else if (nowPerf >= nextWindowSyncAt) {
+            void syncClock('window');
           }
-          void syncInternetClock('silent', isFinalSync);
         }
       }
 
@@ -520,67 +416,63 @@ export const NewYearCountdownTool: React.FC = () => {
 
     const handleVisibilityChange = () => {
       if (document.visibilityState !== 'visible') return;
-      runTick();
 
-      const anchor = internetClockRef.current;
-      if (!anchor) {
-        if (!syncing) {
-          void syncInternetClock('initial');
+      const sleepDrifted = detectSleepDrift();
+      updateClock();
+
+      const realNow = getRealNow();
+      if (realNow === null) {
+        if (!syncing) void syncClock('initial');
+        scheduleNextTick();
+        return;
+      }
+
+      if (sleepDrifted && previewOffsetRef.current === null) {
+        syncLocked = false;
+        if (!syncing) void syncClock('recovery');
+        scheduleNextTick();
+        return;
+      }
+
+      if (!syncLocked && !syncing && previewOffsetRef.current === null) {
+        const remainingSec = Math.ceil(Math.max(0, TARGET_2027_MS - realNow) / 1000);
+        if (remainingSec <= FINAL_SYNC_LOCK_SEC) {
+          syncLocked = true;
+        } else {
+          const sinceLastSyncMs = currentSample
+            ? performance.now() - currentSample.syncedAt
+            : Number.POSITIVE_INFINITY;
+          const minIntervalMs =
+            remainingSec <= FINAL_SYNC_WINDOW_SEC
+              ? FINAL_WINDOW_FRESH_SKIP_MS
+              : RESUME_SYNC_MIN_INTERVAL_MS;
+          if (sinceLastSyncMs >= minIntervalMs) {
+            void syncClock(remainingSec <= FINAL_SYNC_WINDOW_SEC ? 'window' : 'resume');
+          }
         }
-        return;
       }
 
-      if (syncLocked || syncing || previewOffsetRef.current !== null) return;
-
-      const realNow = getRealInternetNowMs(anchor);
-      const realDiffMs = TARGET_2027_MS - realNow;
-      const realRemainingSec = realDiffMs <= 0 ? 0 : Math.ceil(realDiffMs / 1000);
-
-      if (realRemainingSec < FINAL_SYNC_REMAINING_SEC) {
-        syncLocked = true;
-        return;
-      }
-
-      if (
-        !debugModeRef.current &&
-        realRemainingSec > PRECISION_SYNC_WINDOW_SEC &&
-        performance.now() - lastSyncAt >= RESUME_SYNC_MIN_INTERVAL_MS
-      ) {
-        void syncInternetClock('silent');
-      }
+      scheduleNextTick();
     };
 
     const handleOnline = () => {
-      if (!internetClockRef.current && !syncing) {
-        void syncInternetClock('initial');
+      if (clockOffsetRef.current === null && !syncing) {
+        void syncClock('initial');
       }
     };
 
     manualSyncRef.current = () => {
       if (disposed || syncing) return;
-      const anchor = internetClockRef.current;
-      if (!anchor) {
-        void syncInternetClock('initial');
+      if (clockOffsetRef.current === null) {
+        void syncClock('initial');
         return;
       }
       if (syncLocked || previewOffsetRef.current !== null) return;
-
-      const realNow = getRealInternetNowMs(anchor);
-      const realDiffMs = TARGET_2027_MS - realNow;
-      const realRemainingSec = realDiffMs <= 0 ? 0 : Math.ceil(realDiffMs / 1000);
-      if (realRemainingSec < FINAL_SYNC_REMAINING_SEC) {
-        syncLocked = true;
-        return;
-      }
-      const isFinalSync = realRemainingSec === FINAL_SYNC_REMAINING_SEC;
-      if (isFinalSync) {
-        syncLocked = true;
-      }
-      void syncInternetClock('silent', isFinalSync);
+      void syncClock('manual');
     };
 
     rescheduleTickRef.current = scheduleNextTick;
-    void syncInternetClock('initial');
+    void syncClock('initial');
     scheduleNextTick();
     document.addEventListener('visibilitychange', handleVisibilityChange);
     window.addEventListener('online', handleOnline);
@@ -732,8 +624,8 @@ export const NewYearCountdownTool: React.FC = () => {
   const digitColorClass = 'text-[#faf5f9]';
 
   const startPreviewCountdown = useCallback(() => {
-    const anchor = internetClockRef.current;
-    if (!anchor) return;
+    const offsetBase = clockOffsetRef.current;
+    if (offsetBase === null) return;
     fireworksRef.current?.unlockAudio(false);
     prepareFadeOut(true);
     if (chromeRevealTimerRef.current !== null) {
@@ -746,7 +638,7 @@ export const NewYearCountdownTool: React.FC = () => {
     enteredAfterNewYearRef.current = false;
     setFireworkShowMode('none');
     setChromeRevealed(false);
-    const realInternetNow = getRealInternetNowMs(anchor);
+    const realInternetNow = performance.now() + offsetBase;
     const offset = TARGET_2027_MS - PREVIEW_LEAD_MS - realInternetNow;
     previewOffsetRef.current = offset;
     setFireworksPaused(false);
@@ -772,9 +664,9 @@ export const NewYearCountdownTool: React.FC = () => {
     if (shouldRestoreVol) {
       restoreVolume();
     }
-    const anchor = internetClockRef.current;
-    if (anchor) {
-      const realNow = getRealInternetNowMs(anchor);
+    const offsetBase = clockOffsetRef.current;
+    if (offsetBase !== null) {
+      const realNow = performance.now() + offsetBase;
       const realDiffMs = TARGET_2027_MS - realNow;
       enteredAfterNewYearRef.current = realDiffMs <= 0 && -realDiffMs >= LATE_JOIN_WINDOW_MS;
       setNowMs(realNow);
@@ -783,9 +675,9 @@ export const NewYearCountdownTool: React.FC = () => {
   }, [restoreVolume]);
 
   const getElapsedSec = useCallback((): number | null => {
-    const anchor = internetClockRef.current;
-    if (!anchor) return null;
-    const internetNow = getRealInternetNowMs(anchor) + (previewOffsetRef.current ?? 0);
+    const offsetBase = clockOffsetRef.current;
+    if (offsetBase === null) return null;
+    const internetNow = performance.now() + offsetBase + (previewOffsetRef.current ?? 0);
     return (internetNow - TARGET_2027_MS) / 1000;
   }, []);
 
@@ -1044,8 +936,9 @@ export const NewYearCountdownTool: React.FC = () => {
             <>
               <button
                 type="button"
+                disabled={!clockReady}
                 onClick={startPreviewCountdown}
-                className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-[var(--color-rose)]/38 bg-gradient-to-r from-[var(--color-rose)]/18 to-[var(--color-violet)]/18 px-4 py-2 text-xs font-medium text-[#ffe9f2] backdrop-blur-md transition-all hover:border-[var(--color-rose)]/62 hover:from-[var(--color-rose)]/26 hover:to-[var(--color-violet)]/26 active:scale-95"
+                className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-[var(--color-rose)]/38 bg-gradient-to-r from-[var(--color-rose)]/18 to-[var(--color-violet)]/18 px-4 py-2 text-xs font-medium text-[#ffe9f2] backdrop-blur-md transition-all hover:border-[var(--color-rose)]/62 hover:from-[var(--color-rose)]/26 hover:to-[var(--color-violet)]/26 active:scale-95 disabled:cursor-not-allowed disabled:opacity-45"
               >
                 <Wand2 className="h-3.5 w-3.5" />
                 <span>预演跨年时刻（15秒倒数）</span>
@@ -1070,7 +963,7 @@ export const NewYearCountdownTool: React.FC = () => {
               </button>
 
               {!isPreviewMode &&
-                (!clockReady || (!isNewYear && remainingTotalSec > FINAL_SYNC_REMAINING_SEC)) && (
+                (!clockReady || (!isNewYear && remainingTotalSec > FINAL_SYNC_LOCK_SEC)) && (
                   <button
                     type="button"
                     onClick={handleManualSync}

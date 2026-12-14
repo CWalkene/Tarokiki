@@ -5,6 +5,9 @@ import burst2 from '../assets/fireworks/burst2.mp3';
 import lift1 from '../assets/fireworks/lift1.mp3';
 import lift2 from '../assets/fireworks/lift2.mp3';
 import lift3 from '../assets/fireworks/lift3.mp3';
+import { acquirePlaybackAudioSession, releasePlaybackAudioSession } from './audioCompat';
+import { pick, rand } from './random';
+import { sharedAudio } from './sharedAudio';
 
 type SoundGroup = 'lift' | 'burst' | 'burstSmall';
 type PlayBufferOptions = {
@@ -19,16 +22,6 @@ export interface UnlockGestureOptions {
   recreateIfSuspended?: boolean;
 }
 
-type NavigatorWithAudioSession = Navigator & {
-  audioSession?: {
-    type: string;
-  };
-};
-
-type WindowWithWebkitAudio = Window & {
-  webkitAudioContext?: typeof AudioContext;
-};
-
 const SOUND_FILES: Record<SoundGroup, readonly string[]> = {
   lift: [lift1, lift2, lift3],
   burst: [burst1, burst2],
@@ -38,232 +31,49 @@ const SOUND_FILES: Record<SoundGroup, readonly string[]> = {
 const PENDING_SOUND_TTL_MS = 450;
 const MAX_PENDING_SOUNDS = 12;
 const PREWARM_TTL_MS = 15_000;
-// 极短静音 WAV，仅用于在不支持 navigator.audioSession 的旧版 iOS Safari 中唤醒媒体播放通道
-const SILENT_WAV_DATA_URL =
-  'data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA';
+const PREWARM_SESSION_OWNER = 'fireworks-prewarm';
 
-const rand = (min: number, max: number) => min + Math.random() * (max - min);
-const pick = <T,>(arr: readonly T[]): T => arr[Math.floor(Math.random() * arr.length)];
-
-const rawAudioCache = new Map<string, ArrayBuffer>();
-const rawFetchPromises = new Map<string, Promise<ArrayBuffer | null>>();
-
-let prewarmedContext: AudioContext | null = null;
-let prewarmedOriginalSessionType: string | null = null;
 let prewarmCleanupTimer: number | null = null;
-let legacyIOSAudioUnlocked = false;
-
-function getAudioContextCtor(): typeof AudioContext | null {
-  if (typeof window === 'undefined') return null;
-  return window.AudioContext || (window as WindowWithWebkitAudio).webkitAudioContext || null;
-}
-
-function isIOSDevice(): boolean {
-  if (typeof navigator === 'undefined') return false;
-  return (
-    /iPad|iPhone|iPod/.test(navigator.userAgent) ||
-    (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
-  );
-}
-
-function getAudioSession(): NavigatorWithAudioSession['audioSession'] | null {
-  if (typeof navigator === 'undefined') return null;
-  return (navigator as NavigatorWithAudioSession).audioSession ?? null;
-}
-
-function applyPlaybackAudioSession(savedType: string | null): string | null {
-  const audioSession = getAudioSession();
-  if (!audioSession) return savedType;
-
-  const original = savedType ?? audioSession.type;
-  if (audioSession.type !== 'playback') {
-    try {
-      audioSession.type = 'playback';
-    } catch {
-      // 忽略浏览器不支持的音频会话类型
-    }
-  }
-  return original;
-}
-
-function restoreSavedAudioSession(savedType: string | null): void {
-  if (savedType === null) return;
-  const audioSession = getAudioSession();
-  if (!audioSession) return;
-  try {
-    audioSession.type = savedType;
-  } catch {
-    // 忽略浏览器拒绝恢复音频会话类型
-  }
-}
-
-// 在用户手势同步栈内播放 1 帧静音缓冲，唤醒 iOS Safari / WebKit 音频硬件管线
-function playSilentUnlockBuffer(ctx: AudioContext): void {
-  try {
-    const buffer = ctx.createBuffer(1, 1, 22050);
-    const source = ctx.createBufferSource();
-    source.buffer = buffer;
-    source.connect(ctx.destination);
-    source.onended = () => {
-      try {
-        source.disconnect();
-      } catch {
-        // 忽略重复断开
-      }
-    };
-    source.start(0);
-  } catch {
-    // 忽略管线预热失败
-  }
-}
-
-function unlockLegacyIOSMediaChannel(): void {
-  if (legacyIOSAudioUnlocked || !isIOSDevice() || getAudioSession()) return;
-  legacyIOSAudioUnlocked = true;
-  try {
-    const audio = new Audio(SILENT_WAV_DATA_URL);
-    audio.setAttribute('playsinline', '');
-    audio.setAttribute('webkit-playsinline', '');
-    audio.volume = 0.01;
-    const playPromise = audio.play();
-    if (playPromise && typeof playPromise.then === 'function') {
-      playPromise
-        .then(() => {
-          audio.pause();
-          audio.src = '';
-        })
-        .catch(() => {
-          legacyIOSAudioUnlocked = false;
-        });
-    }
-  } catch {
-    legacyIOSAudioUnlocked = false;
-  }
-}
-
-// 兼容旧版 Safari / WebKit 仅支持回调形式 decodeAudioData 的实现
-function decodeAudioBuffer(ctx: AudioContext, data: ArrayBuffer): Promise<AudioBuffer> {
-  return new Promise((resolve, reject) => {
-    const maybePromise = ctx.decodeAudioData(data, resolve, reject);
-    if (maybePromise && typeof maybePromise.then === 'function') {
-      maybePromise.then(resolve, reject);
-    }
-  });
-}
-
-function fetchRawAudio(url: string): Promise<ArrayBuffer | null> {
-  const cached = rawAudioCache.get(url);
-  if (cached) return Promise.resolve(cached);
-
-  const existing = rawFetchPromises.get(url);
-  if (existing) return existing;
-
-  const promise = fetch(url)
-    .then(async (res) => {
-      if (!res.ok) return null;
-      const buf = await res.arrayBuffer();
-      if (buf.byteLength > 0) {
-        rawAudioCache.set(url, buf);
-        return buf;
-      }
-      return null;
-    })
-    .catch(() => null)
-    .finally(() => {
-      rawFetchPromises.delete(url);
-    });
-
-  rawFetchPromises.set(url, promise);
-  return promise;
-}
+let engineInstanceSeq = 0;
 
 function preloadAllRawAudio(): void {
   const groups = Object.keys(SOUND_FILES) as SoundGroup[];
   for (const group of groups) {
     for (const url of SOUND_FILES[group]) {
-      void fetchRawAudio(url);
+      void sharedAudio.fetchRawBytes(url);
     }
   }
 }
 
-function clearPrewarmTimer(): void {
+function clearPrewarmSession(): void {
   if (prewarmCleanupTimer !== null) {
     window.clearTimeout(prewarmCleanupTimer);
     prewarmCleanupTimer = null;
   }
+  releasePlaybackAudioSession(PREWARM_SESSION_OWNER);
 }
 
-function discardPrewarmedContext(): void {
-  clearPrewarmTimer();
-  const ctx = prewarmedContext;
-  const savedType = prewarmedOriginalSessionType;
-  prewarmedContext = null;
-  prewarmedOriginalSessionType = null;
-  if (ctx) {
-    void ctx.close().catch(() => {});
-  }
-  restoreSavedAudioSession(savedType);
-}
-
-// 在进入倒计时页前的真实点击手势中提前创建并解锁 AudioContext，避免等待零点期间无二次点击导致 iOS 静音
+// 在进入倒计时页前的真实点击手势中提前解锁共享 AudioContext，避免等待零点期间无二次点击导致 iOS 静音
 export function warmUpFireworkAudioFromUserGesture(): void {
   if (typeof window === 'undefined') return;
   preloadAllRawAudio();
+  sharedAudio.ensureContext({
+    fromUserGesture: true,
+    sessionOwner: PREWARM_SESSION_OWNER,
+  });
 
-  const AudioCtx = getAudioContextCtor();
-  if (!AudioCtx) return;
-
-  prewarmedOriginalSessionType = applyPlaybackAudioSession(prewarmedOriginalSessionType);
-  unlockLegacyIOSMediaChannel();
-
-  if (prewarmedContext) {
-    const state = String(prewarmedContext.state);
-    if (state === 'closed' || state === 'interrupted') {
-      void prewarmedContext.close().catch(() => {});
-      prewarmedContext = null;
-    }
+  if (prewarmCleanupTimer !== null) {
+    window.clearTimeout(prewarmCleanupTimer);
   }
-
-  if (!prewarmedContext) {
-    try {
-      prewarmedContext = new AudioCtx();
-    } catch {
-      return;
-    }
-  }
-
-  const ctx = prewarmedContext;
-  if (ctx.state !== 'running') {
-    void ctx.resume().catch(() => {});
-  }
-  playSilentUnlockBuffer(ctx);
-
-  clearPrewarmTimer();
   prewarmCleanupTimer = window.setTimeout(() => {
-    discardPrewarmedContext();
+    prewarmCleanupTimer = null;
+    releasePlaybackAudioSession(PREWARM_SESSION_OWNER);
   }, PREWARM_TTL_MS);
 }
 
-function consumePrewarmedContext(): {
-  ctx: AudioContext;
-  originalSessionType: string | null;
-} | null {
-  if (!prewarmedContext) return null;
-  clearPrewarmTimer();
-  const ctx = prewarmedContext;
-  const originalSessionType = prewarmedOriginalSessionType;
-  prewarmedContext = null;
-  prewarmedOriginalSessionType = null;
-  if (String(ctx.state) === 'closed') {
-    restoreSavedAudioSession(originalSessionType);
-    return null;
-  }
-  return { ctx, originalSessionType };
-}
-
-// 基于真实实录采样的 Web Audio 烟花音效引擎（含发射炮声与高空爆裂）
+// 基于真实实录采样的 Web Audio 烟花音效引擎（复用共享 AudioContext）
 export class FireworkSoundEngine {
-  private ctx: AudioContext | null = null;
+  private boundCtx: AudioContext | null = null;
   private compressor: DynamicsCompressorNode | null = null;
   private masterGain: GainNode | null = null;
   private buffers: Partial<Record<SoundGroup, AudioBuffer[]>> = {};
@@ -274,102 +84,45 @@ export class FireworkSoundEngine {
   private lastSubBurstAt = 0;
   private activeSources = new Set<AudioBufferSourceNode>();
   private pendingSounds: { group: SoundGroup; options: PlayBufferOptions; queuedAt: number }[] = [];
-  private hasUserUnlocked = false;
-  private originalAudioSessionType: string | null = null;
-  private primedCtx: AudioContext | null = null;
-  private ctxCreatedAt = 0;
-  private contextFrozen = false;
-  private resumeAttemptId = 0;
-  private freezeCheckTimer: number | null = null;
-  private stateChangeListener: (() => void) | null = null;
+  private readonly sessionOwner = `fireworks-${++engineInstanceSeq}`;
+  private unsubContextChange: () => void;
+  private unsubRunning: () => void;
 
   constructor() {
-    document.addEventListener('visibilitychange', this.handleVisibilityChange);
-  }
-
-  private clearFreezeCheckTimer(): void {
-    if (this.freezeCheckTimer !== null) {
-      window.clearTimeout(this.freezeCheckTimer);
-      this.freezeCheckTimer = null;
-    }
-  }
-
-  private scheduleFreezeCheck(ctx: AudioContext): void {
-    this.clearFreezeCheckTimer();
-    if (ctx.state !== 'running') return;
-    const baseline = ctx.currentTime;
-    this.freezeCheckTimer = window.setTimeout(() => {
-      this.freezeCheckTimer = null;
-      if (this.ctx !== ctx || document.visibilityState !== 'visible') return;
-      if (ctx.state === 'running' && ctx.currentTime <= baseline) {
-        // 命中 iOS WebKit 后台返回后 state 仍为 running 但时钟停滞的问题，标记以便下次手势重建
-        this.contextFrozen = true;
+    this.unsubContextChange = sharedAudio.onContextChange((nextCtx) => {
+      if (this.boundCtx === nextCtx) return;
+      this.detachGraph();
+      if (nextCtx && this.enabled) {
+        this.attachGraph(nextCtx);
       }
-    }, 320);
+    });
+    this.unsubRunning = sharedAudio.onRunning((ctx) => {
+      if (!this.enabled) return;
+      if (this.boundCtx !== ctx) {
+        this.attachGraph(ctx);
+      }
+      this.flushPendingSounds();
+    });
   }
-
-  private handleVisibilityChange = () => {
-    const ctx = this.ctx;
-    if (document.visibilityState !== 'visible') {
-      this.clearFreezeCheckTimer();
-      return;
-    }
-    if (!this.enabled || !this.hasUserUnlocked || !ctx) {
-      return;
-    }
-
-    this.originalAudioSessionType = applyPlaybackAudioSession(this.originalAudioSessionType);
-    const state = String(ctx.state);
-    if (state === 'suspended' || state === 'interrupted') {
-      this.resumeContext(ctx);
-      return;
-    }
-    if (state === 'running') {
-      this.scheduleFreezeCheck(ctx);
-    }
-  };
 
   public setEnabled(enabled: boolean): void {
     this.enabled = enabled;
     if (enabled) {
       preloadAllRawAudio();
-      if (!this.ctx) {
-        const prewarmed = consumePrewarmedContext();
-        if (prewarmed) {
-          this.hasUserUnlocked = true;
-          this.originalAudioSessionType =
-            this.originalAudioSessionType ?? prewarmed.originalSessionType;
-          this.attachContext(prewarmed.ctx);
-          this.primedCtx = prewarmed.ctx;
-          if (prewarmed.ctx.state !== 'running') {
-            this.resumeContext(prewarmed.ctx);
-          }
-          return;
+      const ctx = sharedAudio.getContext() ?? sharedAudio.probeRunningContext();
+      if (ctx) {
+        acquirePlaybackAudioSession(this.sessionOwner);
+        clearPrewarmSession();
+        this.attachGraph(ctx);
+        if (ctx.state !== 'running') {
+          void sharedAudio.resume(ctx);
+        } else {
+          this.flushPendingSounds();
         }
-
-        // 非 iOS 环境试探创建上下文以支持已有站点激活时的自动播放；若初始仍受限则立即释放，等待真实用户手势再创建
-        if (!isIOSDevice()) {
-          const AudioCtx = getAudioContextCtor();
-          if (AudioCtx) {
-            try {
-              const probeCtx = new AudioCtx();
-              if (probeCtx.state === 'running') {
-                this.attachContext(probeCtx);
-              } else {
-                void probeCtx.close().catch(() => {});
-              }
-            } catch {
-              // 忽略无手势阶段试探失败
-            }
-          }
-        }
-      } else {
-        this.ensureBuffersDecoded(this.ctx);
       }
     } else {
-      this.clearFreezeCheckTimer();
       this.pendingSounds = [];
-      this.restoreAudioSession();
+      releasePlaybackAudioSession(this.sessionOwner);
     }
   }
 
@@ -381,60 +134,23 @@ export class FireworkSoundEngine {
 
     if (!this.enabled && !force) return;
     if (force) this.enabled = true;
-    this.hasUserUnlocked = true;
 
-    // 必须在创建或恢复 AudioContext 之前声明 playback 会话，绕过 iPhone 硬件静音开关
-    this.originalAudioSessionType = applyPlaybackAudioSession(this.originalAudioSessionType);
-    unlockLegacyIOSMediaChannel();
     preloadAllRawAudio();
-
-    if (!this.ctx) {
-      const prewarmed = consumePrewarmedContext();
-      if (prewarmed) {
-        this.originalAudioSessionType =
-          this.originalAudioSessionType ?? prewarmed.originalSessionType;
-        this.attachContext(prewarmed.ctx);
-      }
-    }
-
-    let ctx = this.ctx;
-    if (ctx) {
-      const state = String(ctx.state);
-      const staleSuspended =
-        state === 'suspended' &&
-        (recreateIfSuspended || performance.now() - this.ctxCreatedAt > 140);
-      if (state === 'closed' || state === 'interrupted' || this.contextFrozen || staleSuspended) {
-        ctx = this.recreateContext();
-      }
-    } else {
-      ctx = this.createContext();
-    }
-
+    const ctx = sharedAudio.ensureContext({
+      fromUserGesture: true,
+      recreateIfSuspended,
+      sessionOwner: this.sessionOwner,
+    });
+    clearPrewarmSession();
     if (!ctx) return;
 
-    this.ensureBuffersDecoded(ctx);
-
-    if (ctx.state !== 'running') {
-      this.resumeContext(ctx);
-      playSilentUnlockBuffer(ctx);
-      return;
+    this.attachGraph(ctx);
+    if (ctx.state === 'running') {
+      this.flushPendingSounds();
     }
-
-    if (this.primedCtx !== ctx) {
-      playSilentUnlockBuffer(ctx);
-      this.primedCtx = ctx;
-    }
-    this.flushPendingSounds();
   }
 
-  private detachContext(closeExisting: boolean): void {
-    this.clearFreezeCheckTimer();
-    const prev = this.ctx;
-    if (prev && this.stateChangeListener) {
-      prev.removeEventListener('statechange', this.stateChangeListener);
-    }
-    this.stateChangeListener = null;
-
+  private detachGraph(): void {
     this.activeSources.forEach((source) => {
       source.onended = null;
       try {
@@ -461,22 +177,20 @@ export class FireworkSoundEngine {
       // 忽略断开异常
     }
 
-    this.ctx = null;
+    this.boundCtx = null;
     this.compressor = null;
     this.masterGain = null;
     this.buffers = {};
     this.decodedUrls.clear();
     this.decodingUrls.clear();
-    this.primedCtx = null;
-    this.contextFrozen = false;
-
-    if (prev && closeExisting) {
-      void prev.close().catch(() => {});
-    }
   }
 
-  private attachContext(ctx: AudioContext): AudioContext {
-    this.detachContext(true);
+  private attachGraph(ctx: AudioContext): void {
+    if (this.boundCtx === ctx && this.compressor && this.masterGain) {
+      this.ensureBuffersDecoded(ctx);
+      return;
+    }
+    this.detachGraph();
 
     const compressor = ctx.createDynamicsCompressor();
     compressor.threshold.setValueAtTime(-10, ctx.currentTime);
@@ -491,65 +205,10 @@ export class FireworkSoundEngine {
     compressor.connect(masterGain);
     masterGain.connect(ctx.destination);
 
-    this.ctx = ctx;
+    this.boundCtx = ctx;
     this.compressor = compressor;
     this.masterGain = masterGain;
-    this.ctxCreatedAt = performance.now();
-    this.contextFrozen = false;
-
-    const onStateChange = () => {
-      if (this.ctx !== ctx) return;
-      if (ctx.state === 'running') {
-        this.contextFrozen = false;
-        this.flushPendingSounds();
-      }
-    };
-    this.stateChangeListener = onStateChange;
-    ctx.addEventListener('statechange', onStateChange);
-
     this.ensureBuffersDecoded(ctx);
-    return ctx;
-  }
-
-  private createContext(): AudioContext | null {
-    const AudioCtx = getAudioContextCtor();
-    if (!AudioCtx) return null;
-    try {
-      const ctx = new AudioCtx();
-      return this.attachContext(ctx);
-    } catch {
-      return null;
-    }
-  }
-
-  private recreateContext(): AudioContext | null {
-    this.detachContext(true);
-    this.originalAudioSessionType = applyPlaybackAudioSession(this.originalAudioSessionType);
-    return this.createContext();
-  }
-
-  private restoreAudioSession(): void {
-    restoreSavedAudioSession(this.originalAudioSessionType);
-    this.originalAudioSessionType = null;
-  }
-
-  private resumeContext(ctx: AudioContext): void {
-    const attemptId = ++this.resumeAttemptId;
-    void ctx
-      .resume()
-      .then(() => {
-        if (this.ctx !== ctx || this.resumeAttemptId !== attemptId) return;
-        if (ctx.state !== 'running' || !this.enabled) return;
-        this.contextFrozen = false;
-        if (this.primedCtx !== ctx) {
-          playSilentUnlockBuffer(ctx);
-          this.primedCtx = ctx;
-        }
-        this.flushPendingSounds();
-      })
-      .catch(() => {
-        // iOS Safari 拒绝非手势恢复时保持静默，等待下一次用户手势继续解锁
-      });
   }
 
   private ensureBuffersDecoded(ctx: AudioContext): void {
@@ -558,25 +217,20 @@ export class FireworkSoundEngine {
       for (const url of SOUND_FILES[group]) {
         if (this.decodedUrls.has(url) || this.decodingUrls.has(url)) continue;
         this.decodingUrls.add(url);
-        void fetchRawAudio(url)
-          .then(async (rawBuf) => {
-            if (!rawBuf || this.ctx !== ctx) return;
-            try {
-              const audioBuf = await decodeAudioBuffer(ctx, rawBuf.slice(0));
-              if (this.ctx !== ctx) return;
-              this.decodedUrls.add(url);
-              const pool = this.buffers[group] ?? [];
-              pool.push(audioBuf);
-              this.buffers[group] = pool;
-              if (ctx.state === 'running' && this.pendingSounds.length > 0) {
-                this.flushPendingSounds();
-              }
-            } catch {
-              // 忽略单条采样解码失败，不影响其余采样播放
+        void sharedAudio
+          .decodeUrl(ctx, url, { keepRawBytes: true })
+          .then((audioBuf) => {
+            if (!audioBuf || this.boundCtx !== ctx) return;
+            this.decodedUrls.add(url);
+            const pool = this.buffers[group] ?? [];
+            pool.push(audioBuf);
+            this.buffers[group] = pool;
+            if (ctx.state === 'running' && this.pendingSounds.length > 0) {
+              this.flushPendingSounds();
             }
           })
           .finally(() => {
-            if (this.ctx === ctx) {
+            if (this.boundCtx === ctx) {
               this.decodingUrls.delete(url);
             }
           });
@@ -596,7 +250,7 @@ export class FireworkSoundEngine {
   }
 
   private flushPendingSounds(): void {
-    const ctx = this.ctx;
+    const ctx = this.boundCtx;
     if (!this.enabled || !ctx || ctx.state !== 'running' || this.pendingSounds.length === 0) {
       return;
     }
@@ -619,7 +273,7 @@ export class FireworkSoundEngine {
   private playBuffer(group: SoundGroup, options: PlayBufferOptions): void {
     if (!this.enabled) return;
 
-    const ctx = this.ctx;
+    const ctx = this.boundCtx;
     if (!ctx || ctx.state !== 'running') {
       this.enqueuePendingSound(group, options);
       return;
@@ -680,11 +334,9 @@ export class FireworkSoundEngine {
     }
   }
 
-  // 礼花弹发射：实录炮筒发射声
   public playLaunch(panX = 0): void {
     if (!this.enabled) return;
     const now = performance.now();
-
     if (now - this.lastLiftAt >= 90) {
       this.lastLiftAt = now;
       this.playBuffer('lift', {
@@ -695,13 +347,11 @@ export class FireworkSoundEngine {
     }
   }
 
-  // 高空巨型礼花弹实录爆响
   public playBurst(panX = 0, scale = 1): void {
     if (!this.enabled) return;
     const clampedScale = Math.max(0.65, Math.min(1.65, scale));
     const isLarge = clampedScale >= 0.95;
 
-    // 体型越大的礼花音高越低沉浑厚、响度更震撼
     const rate = isLarge
       ? rand(0.78, 0.92) * (1.15 - (clampedScale - 1) * 0.16)
       : rand(0.92, 1.1);
@@ -713,7 +363,6 @@ export class FireworkSoundEngine {
     });
   }
 
-  // 千轮菊等二次裂变子母弹的清脆连环小爆响
   public playSubBurst(panX = 0): void {
     if (!this.enabled) return;
     const now = performance.now();
@@ -727,9 +376,10 @@ export class FireworkSoundEngine {
   }
 
   public dispose(): void {
-    document.removeEventListener('visibilitychange', this.handleVisibilityChange);
-    this.detachContext(true);
-    this.restoreAudioSession();
+    this.unsubContextChange();
+    this.unsubRunning();
+    this.detachGraph();
+    releasePlaybackAudioSession(this.sessionOwner);
     this.pendingSounds = [];
   }
 }

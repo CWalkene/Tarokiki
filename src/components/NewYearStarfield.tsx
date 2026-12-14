@@ -1,4 +1,5 @@
 import React, { useEffect, useRef } from 'react';
+import { getViewportSize } from '../utils/viewport';
 
 interface Star {
   x: number;
@@ -117,14 +118,9 @@ export const NewYearStarfield: React.FC = () => {
     let lastFrameAt = 0;
 
     const resize = () => {
-      const vv = window.visualViewport;
-      if (vv && vv.scale <= 1.05) {
-        width = Math.round(vv.width);
-        height = Math.round(vv.height);
-      } else {
-        width = window.innerWidth;
-        height = window.innerHeight;
-      }
+      const vp = getViewportSize();
+      width = vp.vw;
+      height = vp.vh;
       dpr = Math.min(window.devicePixelRatio || 1, 1.25);
       canvas.width = Math.round(width * dpr);
       canvas.height = Math.round(height * dpr);
