@@ -1,0 +1,126 @@
+@keyframes phoebe-breathe {
+  0%,
+  100% {
+    transform: scale3d(1, 1, 1);
+  }
+  50% {
+    transform: scale3d(1.016, 0.984, 1);
+  }
+}
+
+.phoebe-idle-breathe {
+  transform-origin: bottom center;
+  animation: phoebe-breathe 3.4s ease-in-out infinite;
+}
+
+@keyframes phoebe-dismiss {
+  0% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(0, -12px, 0) scale(0.72);
+  }
+}
+
+.phoebe-dismiss-exit {
+  transform-origin: center bottom;
+  animation: phoebe-dismiss 0.24s cubic-bezier(0.4, 0, 1, 1) forwards;
+}
+
+.phoebe-action-menu {
+  opacity: 0;
+  transition:
+    opacity 0.16s ease,
+    transform 0.2s cubic-bezier(0.22, 1.08, 0.36, 1);
+}
+
+.phoebe-action-menu[data-placement="above"] {
+  transform-origin: bottom center;
+  transform: translate3d(-50%, calc(-100% + 6px), 0) scale(0.9);
+}
+
+.phoebe-action-menu[data-placement="above"][data-open="true"] {
+  opacity: 1;
+  transform: translate3d(-50%, -100%, 0) scale(1);
+}
+
+.phoebe-action-menu[data-placement="below"] {
+  transform-origin: top center;
+  transform: translate3d(-50%, -6px, 0) scale(0.9);
+}
+
+.phoebe-action-menu[data-placement="below"][data-open="true"] {
+  opacity: 1;
+  transform: translate3d(-50%, 0, 0) scale(1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  .twinkle,
+  .starfield-group,
+  .drift,
+  .drift-slow,
+  .fade-up,
+  .gate-letter,
+  .gate-cta-pulse,
+  .gate-cta-pulse::before,
+  .gate-cta-pulse::after,
+  .text-dream,
+  .marquee-track,
+  .concert-title-char,
+  .concert-beam,
+  .concert-fade-in,
+  .phoebe-idle-breathe,
+  .phoebe-dismiss-exit,
+  .radio-disc-spin,
+  .radio-buffer-ring,
+  .radio-track-enter,
+  .eq-playing-1,
+  .eq-playing-2,
+  .eq-playing-3,
+  .eq-playing-4,
+  .eq-blocked-1,
+  .eq-blocked-2,
+  .eq-blocked-3,
+  .eq-blocked-4,
+  .hero-live-cta::after,
+  .nav-link-live-special::after,
+  .ny-roll-out-down,
+  .ny-roll-in-down,
+  .ny-roll-out-up,
+  .ny-roll-in-up,
+  .ny-celebrate-enter {
+    animation: none !important;
+  }
+  .nav-active-pill,
+  .nav-hover-pill,
+  .nav-link,
+  .nav-link-live-special,
+  .nav-link-live-special::before,
+  .nav-live-star,
+  .mobile-pill-link,
+  .radio-dock-expand,
+  .radio-dock-content,
+  .radio-orb-bg,
+  .radio-orb-layer,
+  .radio-popover-panel,
+  .radio-notice-toast,
+  .phoebe-action-menu,
+  .ny-stage-shell,
+  .ny-header-scale,
+  .ny-clock-scale,
+  .ny-footer-lift {
+    transition-duration: 0.01ms !important;
+  }
+  .gate-cta-pulse::before,
+  .gate-cta-pulse::after {
+    opacity: 0 !important;
+  }
+  .shooting {
+    display: none;
+  }
+}

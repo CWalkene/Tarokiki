@@ -1,0 +1,319 @@
+.dream-range--compact[data-pointer-adjusting="true"]:focus-visible {
+  outline: none;
+}
+
+/* 电台 4 条跳动声波动画 */
+@keyframes eq-dance {
+  0%, 100% {
+    transform: scaleY(0.28);
+  }
+  45% {
+    transform: scaleY(1);
+  }
+  70% {
+    transform: scaleY(0.48);
+  }
+}
+
+@keyframes eq-breathe {
+  0%, 100% {
+    transform: scaleY(0.32);
+    opacity: 0.6;
+  }
+  50% {
+    transform: scaleY(0.64);
+    opacity: 1;
+  }
+}
+
+.eq-bar {
+  transform-origin: bottom center;
+  border-radius: 9999px;
+  transition:
+    transform 0.36s cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 0.28s ease;
+}
+
+.eq-playing-1 {
+  animation: eq-dance 0.92s ease-in-out infinite;
+}
+.eq-playing-2 {
+  animation: eq-dance 0.76s ease-in-out 0.14s infinite;
+}
+.eq-playing-3 {
+  animation: eq-dance 1.05s ease-in-out 0.28s infinite;
+}
+.eq-playing-4 {
+  animation: eq-dance 0.84s ease-in-out 0.08s infinite;
+}
+
+.eq-blocked-1 {
+  animation: eq-breathe 1.8s ease-in-out infinite;
+}
+.eq-blocked-2 {
+  animation: eq-breathe 1.8s ease-in-out 0.25s infinite;
+}
+.eq-blocked-3 {
+  animation: eq-breathe 1.8s ease-in-out 0.5s infinite;
+}
+.eq-blocked-4 {
+  animation: eq-breathe 1.8s ease-in-out 0.75s infinite;
+}
+
+/* 歌名超长自动跑马灯 */
+@keyframes marquee-scroll {
+  0% {
+    transform: translateX(0);
+  }
+  15% {
+    transform: translateX(0);
+  }
+  100% {
+    transform: translateX(-50%);
+  }
+}
+
+.marquee-track {
+  display: inline-flex;
+  width: max-content;
+  animation: marquee-scroll 11s linear infinite;
+  will-change: transform;
+}
+
+.marquee-track:hover {
+  animation-play-state: paused;
+}
+
+.radio-marquee-mask {
+  -webkit-mask-image: linear-gradient(90deg, transparent 0%, #000 8%, #000 92%, transparent 100%);
+  mask-image: linear-gradient(90deg, transparent 0%, #000 8%, #000 92%, transparent 100%);
+}
+
+/* 电台胶囊展开/收起与唱片动效 */
+.radio-dock-expand {
+  display: grid;
+  grid-template-columns: 0fr;
+  transition: grid-template-columns 0.4s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.radio-dock-expand[data-expanded="true"] {
+  grid-template-columns: 1fr;
+}
+
+.radio-dock-content {
+  opacity: 0;
+  transform: translate3d(10px, 0, 0) scale(0.97);
+  transition:
+    opacity 0.16s ease,
+    transform 0.32s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.radio-dock-expand[data-expanded="true"] .radio-dock-content {
+  opacity: 1;
+  transform: translate3d(0, 0, 0) scale(1);
+  transition:
+    opacity 0.26s ease 0.06s,
+    transform 0.4s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes radio-disc-rotate {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.radio-disc-spin {
+  animation: radio-disc-rotate 20s linear infinite;
+  animation-play-state: paused;
+}
+
+.radio-disc-spin[data-playing="true"] {
+  animation-play-state: running;
+  will-change: transform;
+}
+
+/* 胶囊收起被裁切隐藏时暂停后台旋转与跑马灯，释放合成层 */
+.radio-dock-expand[data-expanded="false"] .radio-disc-spin,
+.radio-dock-expand[data-expanded="false"] .marquee-track {
+  animation-play-state: paused;
+  will-change: auto;
+}
+
+@keyframes radio-buffer-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.radio-buffer-ring {
+  animation: radio-buffer-spin 0.9s linear infinite;
+}
+
+/* 右侧常驻主控球：收起态素雅声波 <-> 展开态粉紫渐变播放/暂停就地变形 */
+.radio-orb-bg {
+  opacity: 0;
+  transform: scale(0.76);
+  transition:
+    opacity 0.24s ease,
+    transform 0.34s cubic-bezier(0.22, 1.12, 0.36, 1),
+    box-shadow 0.28s ease;
+  box-shadow: 0 6px 16px -6px rgba(201, 117, 149, 0.55);
+}
+
+.radio-main-orb[data-active="true"] .radio-orb-bg {
+  opacity: 1;
+  transform: scale(1);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .radio-main-orb[data-active="true"]:hover .radio-orb-bg {
+    box-shadow: 0 8px 20px -4px rgba(184, 154, 196, 0.68);
+  }
+}
+
+.theme-concert .radio-orb-bg {
+  box-shadow: 0 0 18px -4px rgba(88, 174, 255, 0.72);
+}
+
+.theme-tools .radio-orb-bg {
+  box-shadow: 0 0 18px -4px rgba(239, 177, 201, 0.56);
+}
+
+.radio-orb-layer {
+  transition:
+    opacity 0.2s ease,
+    transform 0.3s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* 播放列表浮层：锚定于右下角控件上方，自控件向左上悬浮展开与收回 */
+.radio-popover-panel {
+  opacity: 0;
+  transform: translate3d(0, 12px, 0) scale(0.94);
+  transform-origin: bottom right;
+  transition:
+    transform 0.22s cubic-bezier(0.4, 0, 1, 1),
+    opacity 0.18s ease;
+}
+
+.radio-popover-panel[data-open="true"] {
+  opacity: 1;
+  transform: translate3d(0, 0, 0) scale(1);
+  transition:
+    transform 0.36s cubic-bezier(0.22, 1.06, 0.36, 1),
+    opacity 0.24s ease;
+}
+
+@keyframes radio-track-enter {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 6px, 0) scale(0.985);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+.radio-track-enter {
+  animation: radio-track-enter 0.28s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* 状态轻提示气泡进出场 */
+.radio-notice-toast {
+  opacity: 0;
+  transform: translate3d(0, 8px, 0) scale(0.95);
+  transition:
+    opacity 0.24s ease,
+    transform 0.32s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.radio-notice-toast[data-visible="true"] {
+  opacity: 1;
+  transform: translate3d(0, 0, 0) scale(1);
+}
+
+/* 柔和进度条与音量条 */
+input[type="range"].dream-range {
+  -webkit-appearance: none;
+  appearance: none;
+  background: transparent;
+  cursor: pointer;
+  touch-action: none;
+}
+
+input[type="range"].dream-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 14px;
+  width: 14px;
+  border-radius: 9999px;
+  background: #d889a8;
+  border: 2.5px solid #ffffff;
+  box-shadow: 0 2px 8px rgba(184, 154, 196, 0.45);
+  transition:
+    transform 0.18s cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 0.18s ease;
+}
+
+input[type="range"].dream-range[data-scrubbing="true"]::-webkit-slider-thumb {
+  transform: scale(1.18);
+  box-shadow:
+    0 2px 10px rgba(216, 137, 168, 0.55),
+    0 0 0 4px rgba(232, 164, 189, 0.22);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  input[type="range"].dream-range:hover::-webkit-slider-thumb {
+    transform: scale(1.18);
+    box-shadow:
+      0 2px 10px rgba(216, 137, 168, 0.55),
+      0 0 0 4px rgba(232, 164, 189, 0.22);
+  }
+}
+
+input[type="range"].dream-range:active::-webkit-slider-thumb {
+  transform: scale(1.24);
+}
+
+input[type="range"].dream-range::-moz-range-thumb {
+  height: 14px;
+  width: 14px;
+  border-radius: 9999px;
+  background: #d889a8;
+  border: 2.5px solid #ffffff;
+  box-shadow: 0 2px 8px rgba(184, 154, 196, 0.45);
+  transition:
+    transform 0.18s cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 0.18s ease;
+}
+
+input[type="range"].dream-range[data-scrubbing="true"]::-moz-range-thumb {
+  transform: scale(1.18);
+  box-shadow:
+    0 2px 10px rgba(216, 137, 168, 0.55),
+    0 0 0 4px rgba(232, 164, 189, 0.22);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  input[type="range"].dream-range:hover::-moz-range-thumb {
+    transform: scale(1.18);
+    box-shadow:
+      0 2px 10px rgba(216, 137, 168, 0.55),
+      0 0 0 4px rgba(232, 164, 189, 0.22);
+  }
+}
+
+input[type="range"].dream-range--compact::-webkit-slider-thumb {
+  height: 11px;
+  width: 11px;
+  border-width: 2px;
+}
+
+input[type="range"].dream-range--compact::-moz-range-thumb {
+  height: 11px;
+  width: 11px;
+  border-width: 2px;
+}

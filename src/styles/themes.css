@@ -1,0 +1,205 @@
+@theme {
+  --font-display: "Playfair Display", "Noto Serif SC", "Cormorant Garamond", "Iowan Old Style", "Palatino Linotype", Georgia, "Songti SC", serif;
+  --font-script: "Caveat", "Playfair Display", Georgia, serif;
+  --font-body: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "HarmonyOS Sans SC", "HarmonyOS Sans", "Microsoft YaHei", "Segoe UI", "Noto Sans SC", system-ui, sans-serif;
+}
+
+:root {
+  color-scheme: light;
+  --color-cream: #fff7f2;
+  --color-blush: #fceef2;
+  --color-veil: #f7eef5;
+  --color-card: #ffffff;
+  --color-ink: #3d2a4d;
+  --color-ink-soft: #7e6c8c;
+  --color-ink-mute: #b5a6bd;
+  --color-rose: #e8a4bd;
+  --color-rose-deep: #c97595;
+  --color-rose-soft: #f4ccd7;
+  --color-violet: #b89ac4;
+  --color-violet-soft: #dcc9e5;
+  --color-sky: #b4d4e0;
+  --color-gold: #e8c898;
+  --color-line: #efe4eb;
+}
+
+html {
+  scroll-behavior: smooth;
+  font-family: var(--font-body);
+  background-color: var(--color-cream);
+  color: var(--color-ink);
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+  -webkit-tap-highlight-color: transparent;
+  transition: background-color 0.55s ease, color 0.35s ease;
+}
+
+body {
+  min-height: 100vh;
+  min-height: 100dvh;
+  overflow-x: clip;
+  background-color: transparent;
+  color: var(--color-ink);
+  letter-spacing: 0.005em;
+  -webkit-font-smoothing: antialiased;
+  transition: color 0.35s ease;
+}
+
+@supports not (overflow-x: clip) {
+  body {
+    overflow-x: hidden;
+  }
+}
+
+/* 演出页专属：鸣潮演唱会深蓝星海主题变量 */
+html.theme-concert {
+  color-scheme: dark;
+  --color-cream: #030714;
+  --color-blush: rgba(82, 162, 255, 0.2);
+  --color-veil: rgba(10, 22, 48, 0.72);
+  --color-card: #08132b;
+  --color-ink: #eef6ff;
+  --color-ink-soft: #9bb8dc;
+  --color-ink-mute: #6785af;
+  --color-rose: #7ec4ff;
+  --color-rose-deep: #b6e0ff;
+  --color-rose-soft: rgba(126, 196, 255, 0.32);
+  --color-violet: #5a9cf8;
+  --color-violet-soft: rgba(90, 156, 248, 0.28);
+  --color-sky: #9de6ff;
+  --color-gold: #cbe3ff;
+  --color-line: rgba(132, 194, 255, 0.16);
+}
+
+/* 2027 新年倒计时专属：极夜高对比度暗色调主题变量（延续全站浪漫粉紫金基因） */
+html.theme-tools {
+  color-scheme: dark;
+  --color-cream: #030208;
+  --color-blush: rgba(239, 177, 201, 0.16);
+  --color-veil: rgba(18, 13, 32, 0.74);
+  --color-card: #100c1e;
+  --color-ink: #faf5f9;
+  --color-ink-soft: #b8acc8;
+  --color-ink-mute: #7c7091;
+  --color-rose: #efb1c9;
+  --color-rose-deep: #ffd6e6;
+  --color-rose-soft: rgba(239, 177, 201, 0.24);
+  --color-violet: #c5a5df;
+  --color-violet-soft: rgba(197, 165, 223, 0.24);
+  --color-sky: #b4d4f0;
+  --color-gold: #f5d39b;
+  --color-line: rgba(239, 198, 220, 0.14);
+}
+
+html.theme-tools,
+html.theme-tools body {
+  overflow-y: hidden;
+  overscroll-behavior-y: none;
+}
+
+html.theme-tools {
+  touch-action: manipulation;
+}
+
+h1,
+h2,
+h3,
+h4,
+h5,
+h6 {
+  text-wrap: balance;
+}
+
+::selection {
+  background-color: var(--color-rose-soft);
+  color: var(--color-ink);
+}
+
+:focus:not(:focus-visible) {
+  outline: none;
+}
+
+:focus-visible {
+  outline: 2px solid var(--color-rose);
+  outline-offset: 2px;
+}
+
+.font-display {
+  font-family: var(--font-display);
+}
+
+.font-script,
+.script {
+  font-family: var(--font-script);
+  font-weight: 500;
+}
+
+.font-body {
+  font-family: var(--font-body);
+}
+
+.font-editorial-cn {
+  font-family: "Noto Serif SC", "Source Han Serif SC", "STZhongsong", "Songti SC", "STSong", "Kaiti SC", "KaiTi", Georgia, serif;
+}
+
+.font-handwriting-cn {
+  font-family: "Footer Motto Handwriting", "Kaiti SC", "STKaiti", "KaiTi", "FangSong", cursive;
+}
+
+.eyebrow {
+  font-family: var(--font-script);
+  letter-spacing: 0.04em;
+  color: var(--color-rose);
+  font-size: 19px;
+}
+
+.page-title {
+  letter-spacing: 0;
+  padding-bottom: 0.08em;
+  line-height: 1.18;
+}
+
+.hairline {
+  background: linear-gradient(90deg, transparent, var(--color-line) 20%, var(--color-line) 80%, transparent);
+  height: 1px;
+}
+
+.glass-card {
+  background: rgba(255, 255, 255, 0.76);
+  backdrop-filter: blur(10px) saturate(115%);
+  -webkit-backdrop-filter: blur(10px) saturate(115%);
+  border: 1px solid rgba(255, 255, 255, 0.9);
+  box-shadow:
+    inset 0 1px rgba(255, 255, 255, 0.85),
+    0 10px 30px -10px rgba(184, 154, 196, 0.26),
+    0 4px 14px -6px rgba(232, 164, 189, 0.18);
+}
+
+.glass-card-warm {
+  background: linear-gradient(135deg, rgba(255, 247, 242, 0.88), rgba(252, 238, 242, 0.8));
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  border: 1px solid rgba(255, 255, 255, 0.88);
+  box-shadow: 0 12px 36px -14px rgba(184, 154, 196, 0.3);
+}
+
+.glass-card-strong {
+  background: rgba(255, 251, 249, 0.94);
+  backdrop-filter: blur(14px) saturate(118%);
+  -webkit-backdrop-filter: blur(14px) saturate(118%);
+  border: 1px solid rgba(255, 255, 255, 0.95);
+  box-shadow:
+    inset 0 1px rgba(255, 255, 255, 0.95),
+    0 18px 46px -14px rgba(184, 154, 196, 0.36),
+    0 6px 18px -6px rgba(232, 164, 189, 0.24);
+}
+
+/* 梦幻流光渐变文字 */
+.text-dream {
+  display: inline-block;
+  color: transparent;
+  -webkit-text-fill-color: transparent;
+  background-image: linear-gradient(120deg, #b89ac4 0%, #e8a4bd 45%, #e8c898 75%, #b4d4e0 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+}

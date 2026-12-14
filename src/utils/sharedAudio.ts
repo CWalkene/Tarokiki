@@ -1,0 +1,340 @@
+import {
+  acquirePlaybackAudioSession,
+  decodeAudioBuffer,
+  getAudioContextCtor,
+  isIOSLikeDevice,
+  playSilentUnlockBuffer,
+  unlockLegacyIOSMediaChannel,
+} from './audioCompat';
+
+export interface EnsureAudioContextOptions {
+  fromUserGesture?: boolean;
+  recreateIfSuspended?: boolean;
+  sessionOwner?: string;
+}
+
+type ContextListener = (ctx: AudioContext | null) => void;
+type RunningListener = (ctx: AudioContext) => void;
+
+class SharedAudioManager {
+  private ctx: AudioContext | null = null;
+  private primedCtx: AudioContext | null = null;
+  private ctxCreatedAt = 0;
+  private contextFrozen = false;
+  private freezeCheckTimer: number | null = null;
+  private stateChangeListener: (() => void) | null = null;
+  private visibilityBound = false;
+  private contextListeners = new Set<ContextListener>();
+  private runningListeners = new Set<RunningListener>();
+
+  private rawCache = new Map<string, ArrayBuffer>();
+  private rawPending = new Map<string, Promise<ArrayBuffer | null>>();
+
+  private bindVisibility(): void {
+    if (this.visibilityBound || typeof document === 'undefined') return;
+    this.visibilityBound = true;
+    document.addEventListener('visibilitychange', this.handleVisibilityChange);
+  }
+
+  private clearFreezeCheck(): void {
+    if (this.freezeCheckTimer !== null) {
+      window.clearTimeout(this.freezeCheckTimer);
+      this.freezeCheckTimer = null;
+    }
+  }
+
+  private scheduleFreezeCheck(ctx: AudioContext): void {
+    this.clearFreezeCheck();
+    if (ctx.state !== 'running') return;
+    const baseline = ctx.currentTime;
+    this.freezeCheckTimer = window.setTimeout(() => {
+      this.freezeCheckTimer = null;
+      if (this.ctx !== ctx || document.visibilityState !== 'visible') return;
+      if (ctx.state === 'running' && ctx.currentTime <= baseline) {
+        // iOS WebKit 后台返回后 state 仍为 running 但时钟停滞，标记以便下次手势重建
+        this.contextFrozen = true;
+      }
+    }, 320);
+  }
+
+  private handleVisibilityChange = () => {
+    const ctx = this.ctx;
+    if (document.visibilityState !== 'visible') {
+      this.clearFreezeCheck();
+      return;
+    }
+    if (!ctx) return;
+
+    const state = String(ctx.state);
+    if (state === 'suspended' || state === 'interrupted') {
+      void this.resume(ctx);
+      return;
+    }
+    if (state === 'running') {
+      this.scheduleFreezeCheck(ctx);
+    }
+  };
+
+  private notifyContextChange(nextCtx: AudioContext | null): void {
+    this.contextListeners.forEach((fn) => fn(nextCtx));
+  }
+
+  private notifyRunning(ctx: AudioContext): void {
+    this.runningListeners.forEach((fn) => fn(ctx));
+  }
+
+  private detachContext(closeExisting: boolean): void {
+    this.clearFreezeCheck();
+    const prev = this.ctx;
+    if (prev && this.stateChangeListener) {
+      prev.removeEventListener('statechange', this.stateChangeListener);
+    }
+    this.stateChangeListener = null;
+    this.ctx = null;
+    this.primedCtx = null;
+    this.contextFrozen = false;
+
+    if (prev && closeExisting && String(prev.state) !== 'closed') {
+      void prev.close().catch(() => {});
+    }
+  }
+
+  private attachContext(ctx: AudioContext): AudioContext {
+    this.bindVisibility();
+    this.detachContext(true);
+    this.ctx = ctx;
+    this.ctxCreatedAt = performance.now();
+    this.contextFrozen = false;
+
+    const onStateChange = () => {
+      if (this.ctx !== ctx) return;
+      if (ctx.state === 'running') {
+        this.contextFrozen = false;
+        this.notifyRunning(ctx);
+      }
+    };
+    this.stateChangeListener = onStateChange;
+    ctx.addEventListener('statechange', onStateChange);
+    this.notifyContextChange(ctx);
+    return ctx;
+  }
+
+  private createContext(): AudioContext | null {
+    const AudioCtx = getAudioContextCtor();
+    if (!AudioCtx) return null;
+    try {
+      return this.attachContext(new AudioCtx());
+    } catch {
+      return null;
+    }
+  }
+
+  public getContext(): AudioContext | null {
+    if (this.ctx && String(this.ctx.state) === 'closed') {
+      this.detachContext(false);
+      this.notifyContextChange(null);
+      return null;
+    }
+    return this.ctx;
+  }
+
+  public ensureContext(options: EnsureAudioContextOptions = {}): AudioContext | null {
+    if (typeof window === 'undefined') return null;
+    const { fromUserGesture = false, recreateIfSuspended = false, sessionOwner } = options;
+
+    if (sessionOwner) {
+      acquirePlaybackAudioSession(sessionOwner);
+    }
+    if (fromUserGesture) {
+      unlockLegacyIOSMediaChannel();
+    }
+
+    let ctx = this.getContext();
+    if (ctx) {
+      const state = String(ctx.state);
+      const staleSuspended =
+        fromUserGesture &&
+        state === 'suspended' &&
+        (recreateIfSuspended || performance.now() - this.ctxCreatedAt > 140);
+      if (state === 'interrupted' || this.contextFrozen || staleSuspended) {
+        ctx = this.createContext();
+      }
+    } else {
+      ctx = this.createContext();
+    }
+
+    if (!ctx) return null;
+
+    if (ctx.state !== 'running') {
+      void this.resume(ctx);
+      if (fromUserGesture) {
+        playSilentUnlockBuffer(ctx);
+      }
+      return ctx;
+    }
+
+    if (fromUserGesture && this.primedCtx !== ctx) {
+      playSilentUnlockBuffer(ctx);
+      this.primedCtx = ctx;
+    }
+    return ctx;
+  }
+
+  // 非 iOS 环境无手势试探创建上下文以支持站点已激活时的自动播放；若初始受限则立即关闭
+  public probeRunningContext(): AudioContext | null {
+    const existing = this.getContext();
+    if (existing) return existing;
+    if (typeof window === 'undefined' || isIOSLikeDevice()) return null;
+
+    const AudioCtx = getAudioContextCtor();
+    if (!AudioCtx) return null;
+    try {
+      const probe = new AudioCtx();
+      if (probe.state === 'running') {
+        return this.attachContext(probe);
+      }
+      void probe.close().catch(() => {});
+    } catch {
+      // 忽略无手势试探失败
+    }
+    return null;
+  }
+
+  public async resume(targetCtx?: AudioContext | null): Promise<boolean> {
+    const ctx = targetCtx ?? this.getContext();
+    if (!ctx) return false;
+    if (ctx.state === 'running') return true;
+    try {
+      await ctx.resume();
+    } catch {
+      return false;
+    }
+    if (this.ctx !== ctx || String(ctx.state) !== 'running') return false;
+    this.contextFrozen = false;
+    if (this.primedCtx !== ctx) {
+      playSilentUnlockBuffer(ctx);
+      this.primedCtx = ctx;
+    }
+    this.notifyRunning(ctx);
+    return true;
+  }
+
+  public onContextChange(listener: ContextListener): () => void {
+    this.contextListeners.add(listener);
+    return () => {
+      this.contextListeners.delete(listener);
+    };
+  }
+
+  public onRunning(listener: RunningListener): () => void {
+    this.runningListeners.add(listener);
+    return () => {
+      this.runningListeners.delete(listener);
+    };
+  }
+
+  private async openCache(cacheName?: string): Promise<Cache | null> {
+    if (!cacheName || typeof window === 'undefined' || !('caches' in window)) return null;
+    try {
+      return await window.caches.open(cacheName);
+    } catch {
+      return null;
+    }
+  }
+
+  private isValidAudioResponse(resp: Response): boolean {
+    if (!resp.ok) return false;
+    const contentType = resp.headers.get('content-type')?.toLowerCase() ?? '';
+    return !contentType.includes('text/html');
+  }
+
+  public fetchRawBytes(
+    url: string,
+    options?: { cacheName?: string; signal?: AbortSignal; storeInMemory?: boolean },
+  ): Promise<ArrayBuffer | null> {
+    const storeInMemory = options?.storeInMemory ?? true;
+    if (storeInMemory) {
+      const cached = this.rawCache.get(url);
+      if (cached) return Promise.resolve(cached);
+      const pending = this.rawPending.get(url);
+      if (pending) return pending;
+    }
+
+    const promise = (async () => {
+      try {
+        const cache = await this.openCache(options?.cacheName);
+        const cachedResp = await cache?.match(url);
+        if (cachedResp) {
+          if (this.isValidAudioResponse(cachedResp)) {
+            const buf = await cachedResp.arrayBuffer();
+            if (buf.byteLength > 0) {
+              if (storeInMemory) this.rawCache.set(url, buf);
+              return buf;
+            }
+          }
+          void cache?.delete(url).catch(() => {});
+        }
+
+        const resp = await fetch(url, { signal: options?.signal });
+        if (!this.isValidAudioResponse(resp)) return null;
+        if (cache) {
+          void cache.put(url, resp.clone()).catch(() => {});
+        }
+        const buf = await resp.arrayBuffer();
+        if (buf.byteLength <= 0) return null;
+        if (storeInMemory) this.rawCache.set(url, buf);
+        return buf;
+      } catch {
+        return null;
+      } finally {
+        if (storeInMemory) {
+          this.rawPending.delete(url);
+        }
+      }
+    })();
+
+    if (storeInMemory) {
+      this.rawPending.set(url, promise);
+    }
+    return promise;
+  }
+
+  public evictRawBytes(url: string, cacheName?: string): void {
+    this.rawCache.delete(url);
+    if (cacheName) {
+      void this.openCache(cacheName)
+        .then((cache) => cache?.delete(url))
+        .catch(() => {});
+    }
+  }
+
+  public getCachedRawBytes(url: string): ArrayBuffer | undefined {
+    return this.rawCache.get(url);
+  }
+
+  public async decodeUrl(
+    ctx: AudioContext,
+    url: string,
+    options?: { cacheName?: string; signal?: AbortSignal; keepRawBytes?: boolean },
+  ): Promise<AudioBuffer | null> {
+    const keepRawBytes = options?.keepRawBytes ?? true;
+    const raw = await this.fetchRawBytes(url, {
+      cacheName: options?.cacheName,
+      signal: options?.signal,
+      storeInMemory: keepRawBytes,
+    });
+    if (!raw || options?.signal?.aborted) return null;
+    try {
+      const decoded = await decodeAudioBuffer(ctx, raw.slice(0));
+      if (!keepRawBytes) {
+        this.rawCache.delete(url);
+      }
+      return decoded;
+    } catch {
+      this.evictRawBytes(url, options?.cacheName);
+      return null;
+    }
+  }
+}
+
+export const sharedAudio = new SharedAudioManager();
