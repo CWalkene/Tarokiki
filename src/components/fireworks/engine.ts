@@ -78,7 +78,7 @@ export function createFireworksEngine(deps: FireworksEngineDeps): FireworksEngin
     setAuthor,
   } = deps;
 
-  const ramps = bakeRamps();
+  const { atlas: rampAtlas, ramps } = bakeRamps();
   const glyphCache = new Map<string, GlyphSample>();
   const getGlyph = (char: string, latin: boolean) => {
     const cacheKey = `${latin ? 'L' : 'H'}:${char}`;
@@ -151,14 +151,58 @@ export function createFireworksEngine(deps: FireworksEngineDeps): FireworksEngin
   const headBatches: number[][] = Array.from({ length: bucketCount }, () => []);
   const tailBatches: number[][] = Array.from({ length: bucketCount }, () => []);
 
+  const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const isCoarsePointer = window.matchMedia('(pointer: coarse)').matches;
+  const lowCoreMobile = isCoarsePointer && (navigator.hardwareConcurrency || 8) <= 4;
+  const baseQualityTier: 0 | 1 | 2 = reduceMotion || lowCoreMobile ? 1 : 0;
+  let qualityTier: 0 | 1 | 2 = baseQualityTier;
+  let slowFrameStreak = 0;
+  let fastFrameStreak = 0;
+  let qualityCooldownUntil = 0;
+
   const initialVp = getViewportSize();
   let width = initialVp.vw;
   let height = initialVp.vh;
   let isPortrait = height > width * 1.1;
   let isMobilePortrait = width < 640 && height > width * 1.15;
-  let dpr = Math.min(window.devicePixelRatio || 1, isMobilePortrait ? 1.5 : 1.35);
+  let dpr = 1;
   let maxSparks = width < 768 ? 1050 : 1750;
   let messageSparkReserve = 0;
+
+  const computeQualityBudget = () => {
+    const rawDpr = window.devicePixelRatio || 1;
+    if (qualityTier === 0) {
+      return {
+        nextDpr: Math.min(rawDpr, isMobilePortrait ? 1.5 : 1.35),
+        nextMaxSparks: width < 768 ? 1050 : 1750,
+      };
+    }
+    if (qualityTier === 1) {
+      return {
+        nextDpr: Math.min(rawDpr, 1),
+        nextMaxSparks: width < 768 ? 820 : 1350,
+      };
+    }
+    return {
+      nextDpr: Math.min(rawDpr, 1),
+      nextMaxSparks: width < 768 ? 620 : 1000,
+    };
+  };
+
+  const applyCanvasResolution = () => {
+    const { nextDpr, nextMaxSparks } = computeQualityBudget();
+    maxSparks = nextMaxSparks;
+    const targetW = Math.floor(width * nextDpr);
+    const targetH = Math.floor(height * nextDpr);
+    if (canvas.width !== targetW || canvas.height !== targetH || dpr !== nextDpr) {
+      dpr = nextDpr;
+      canvas.width = targetW;
+      canvas.height = targetH;
+      canvas.style.width = `${width}px`;
+      canvas.style.height = `${height}px`;
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    }
+  };
 
   const getFireworkScaleFactor = () => {
     if (isMobilePortrait) {
@@ -173,13 +217,7 @@ export function createFireworksEngine(deps: FireworksEngineDeps): FireworksEngin
     height = vp.vh;
     isPortrait = height > width * 1.1;
     isMobilePortrait = width < 640 && height > width * 1.15;
-    dpr = Math.min(window.devicePixelRatio || 1, isMobilePortrait ? 1.5 : 1.35);
-    maxSparks = width < 768 ? 1050 : 1750;
-    canvas.width = Math.floor(width * dpr);
-    canvas.height = Math.floor(height * dpr);
-    canvas.style.width = `${width}px`;
-    canvas.style.height = `${height}px`;
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    applyCanvasResolution();
   };
   resize();
   window.addEventListener('resize', resize, { passive: true });
@@ -1289,6 +1327,13 @@ export function createFireworksEngine(deps: FireworksEngineDeps): FireworksEngin
 
   const tick = (now: number) => {
     rafId = null;
+
+    // 移动端 120Hz/144Hz 高刷屏跳过半数 rAF 帧以稳在 60~72fps，同时不误伤 60Hz/90Hz
+    if (isCoarsePointer && now - lastTime < 10.5) {
+      rafId = window.requestAnimationFrame(tick);
+      return;
+    }
+
     inTick = true;
 
     const rawDt = (now - lastTime) / 1000;
@@ -1296,6 +1341,30 @@ export function createFireworksEngine(deps: FireworksEngineDeps): FireworksEngin
     const dt = Math.min(Math.max(rawDt, 0.001), 0.05);
     const frameScale = dt * 60;
     simTime += dt;
+
+    if (!document.hidden && rawDt < 0.25 && sparks.length >= 120 && now >= qualityCooldownUntil) {
+      if (rawDt > 0.032) {
+        slowFrameStreak++;
+        fastFrameStreak = 0;
+        if (slowFrameStreak >= 18 && qualityTier < 2) {
+          qualityTier = (qualityTier + 1) as 0 | 1 | 2;
+          applyCanvasResolution();
+          slowFrameStreak = 0;
+          qualityCooldownUntil = now + 4500;
+        }
+      } else if (rawDt < 0.02 && qualityTier > baseQualityTier) {
+        fastFrameStreak++;
+        slowFrameStreak = 0;
+        if (fastFrameStreak >= 180) {
+          qualityTier = (qualityTier - 1) as 0 | 1 | 2;
+          applyCanvasResolution();
+          fastFrameStreak = 0;
+          qualityCooldownUntil = now + 6000;
+        }
+      } else {
+        slowFrameStreak = Math.max(0, slowFrameStreak - 1);
+      }
+    }
 
     windX = Math.sin(now * 0.00025) * 11;
 
@@ -1556,6 +1625,7 @@ export function createFireworksEngine(deps: FireworksEngineDeps): FireworksEngin
         if (lastGlow && i < glows.length) glows[i] = lastGlow;
         continue;
       }
+      if (qualityTier === 2 && !g.isCore) continue;
       const progress = g.age / g.life;
       const alpha =
         g.alpha *
@@ -1565,7 +1635,17 @@ export function createFireworksEngine(deps: FireworksEngineDeps): FireworksEngin
       const radius = g.radius * (g.isCore ? 0.6 + progress * 0.6 : 0.62 + progress * 0.48);
       ctx.globalAlpha = alpha;
       const sprite = g.isCore ? ramps[g.rampIdx].coreFlash : ramps[g.rampIdx].ambientGlow;
-      ctx.drawImage(sprite, g.x - radius, g.y - radius, radius * 2, radius * 2);
+      ctx.drawImage(
+        rampAtlas,
+        sprite.x,
+        sprite.y,
+        sprite.size,
+        sprite.size,
+        g.x - radius,
+        g.y - radius,
+        radius * 2,
+        radius * 2,
+      );
     }
 
     for (let i = rockets.length - 1; i >= 0; i--) {
@@ -1629,10 +1709,16 @@ export function createFireworksEngine(deps: FireworksEngineDeps): FireworksEngin
 
       ctx.globalAlpha = 0.92;
       const rocketHeadHalf = isMobilePortrait ? 4.0 : 4.8;
-      ctx.drawImage(
+      const rocketSprite =
         ramps[
           r.kind === 'hollowHeart' || r.kind === 'solidHeart' ? 7 : r.kind === 'phoebe' ? 10 : 0
-        ].sprites[0],
+        ].sprites[0];
+      ctx.drawImage(
+        rampAtlas,
+        rocketSprite.x,
+        rocketSprite.y,
+        rocketSprite.size,
+        rocketSprite.size,
         r.x - rocketHeadHalf,
         r.y - rocketHeadHalf,
         rocketHeadHalf * 2,
@@ -1735,6 +1821,11 @@ export function createFireworksEngine(deps: FireworksEngineDeps): FireworksEngin
       s.x += s.vx * dt;
       s.y += s.vy * dt;
 
+      if (!s.isPattern && !s.isProtected && s.y > height + 36 && s.vy > 0) {
+        releaseSparkAt(i);
+        continue;
+      }
+
       if (!s.isPattern || s.age < 0.42) {
         s.tAcc += dt;
         if (s.tAcc >= s.tInterval) {
@@ -1748,6 +1839,7 @@ export function createFireworksEngine(deps: FireworksEngineDeps): FireworksEngin
       }
 
       if (
+        qualityTier < 2 &&
         s.shedEmbers &&
         progress > 0.22 &&
         progress < 0.78 &&
@@ -1793,6 +1885,15 @@ export function createFireworksEngine(deps: FireworksEngineDeps): FireworksEngin
       }
 
       if (alpha <= 0.03) continue;
+      const cullMargin = Math.max(48, s.glowRadius * 4);
+      if (
+        s.x < -cullMargin ||
+        s.x > width + cullMargin ||
+        s.y < -cullMargin ||
+        s.y > height + cullMargin
+      ) {
+        continue;
+      }
       const clampedAlpha = alpha > 1 ? 1 : alpha;
 
       const stage = s.isPattern
@@ -1840,21 +1941,37 @@ export function createFireworksEngine(deps: FireworksEngineDeps): FireworksEngin
       const ramp = ramps[s.rampIdx];
       const rDraw =
         s.glowRadius * (stage === 0 ? 1.18 : 1 - progress * (s.isPattern ? 0.14 : 0.3));
-      if (Math.abs(clampedAlpha - lastGlobalAlpha) >= 0.025) {
+      if (Math.abs(clampedAlpha - lastGlobalAlpha) >= 0.05) {
         ctx.globalAlpha = clampedAlpha;
         lastGlobalAlpha = clampedAlpha;
       }
       if (s.isPattern) {
         const drawRadius = rDraw * (s.patternHaloScale ?? 2.35);
+        const sprite = ramp.patternSprites[stage];
         ctx.drawImage(
-          ramp.patternSprites[stage],
+          rampAtlas,
+          sprite.x,
+          sprite.y,
+          sprite.size,
+          sprite.size,
           s.x - drawRadius,
           s.y - drawRadius,
           drawRadius * 2,
           drawRadius * 2,
         );
       } else {
-        ctx.drawImage(ramp.sprites[stage], s.x - rDraw, s.y - rDraw, rDraw * 2, rDraw * 2);
+        const sprite = ramp.sprites[stage];
+        ctx.drawImage(
+          rampAtlas,
+          sprite.x,
+          sprite.y,
+          sprite.size,
+          sprite.size,
+          s.x - rDraw,
+          s.y - rDraw,
+          rDraw * 2,
+          rDraw * 2,
+        );
       }
     }
 
@@ -1910,6 +2027,8 @@ export function createFireworksEngine(deps: FireworksEngineDeps): FireworksEngin
     window.removeEventListener('click', handleCommittedGestureUnlock, true);
     window.removeEventListener('keydown', handleCommittedGestureUnlock, true);
     document.removeEventListener('visibilitychange', handleVisibilityChange);
+    rampAtlas.width = 0;
+    rampAtlas.height = 0;
   };
 
   return {

@@ -38,13 +38,24 @@ export interface ThermalRamp {
   flashRgb: Rgb;
 }
 
+export interface SpriteRect {
+  x: number;
+  y: number;
+  size: number;
+}
+
 export interface BakedRamp {
-  sprites: HTMLCanvasElement[];
-  patternSprites: HTMLCanvasElement[];
+  sprites: SpriteRect[];
+  patternSprites: SpriteRect[];
   headStrokes: string[];
   tailStrokes: string[];
-  ambientGlow: HTMLCanvasElement;
-  coreFlash: HTMLCanvasElement;
+  ambientGlow: SpriteRect;
+  coreFlash: SpriteRect;
+}
+
+export interface BakedRampAtlas {
+  atlas: HTMLCanvasElement;
+  ramps: BakedRamp[];
 }
 
 export interface GlyphSample {

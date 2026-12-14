@@ -1,4 +1,4 @@
-import type { BakedRamp, Rgb, ThermalRamp } from './types';
+import type { BakedRamp, BakedRampAtlas, Rgb, SpriteRect, ThermalRamp } from './types';
 
 export const THERMAL_RAMPS: readonly ThermalRamp[] = [
   {
@@ -123,14 +123,37 @@ export const THERMAL_RAMPS: readonly ThermalRamp[] = [
   },
 ] as const;
 
-function makeSparkSprite(rgb: Rgb, intensity: number): HTMLCanvasElement {
-  const size = 32;
-  const c = document.createElement('canvas');
-  c.width = size;
-  c.height = size;
-  const g = c.getContext('2d');
-  if (!g) return c;
+const ATLAS_PAD = 2;
+const SPARK_SIZE = 32;
+const PATTERN_SIZE = 48;
+const CORE_FLASH_SIZE = 128;
+const AMBIENT_GLOW_SIZE = 256;
 
+const AMBIENT_COLS = 3;
+const CORE_COLS = 6;
+const PATTERN_COLS = 16;
+const SPARK_COLS = 24;
+
+function drawInSlot(
+  g: CanvasRenderingContext2D,
+  rect: SpriteRect,
+  paint: (ctx: CanvasRenderingContext2D, size: number) => void,
+): void {
+  g.save();
+  g.translate(rect.x, rect.y);
+  g.beginPath();
+  g.rect(0, 0, rect.size, rect.size);
+  g.clip();
+  paint(g, rect.size);
+  g.restore();
+}
+
+function paintSparkSprite(
+  g: CanvasRenderingContext2D,
+  size: number,
+  rgb: Rgb,
+  intensity: number,
+): void {
   const half = size / 2;
   const [r, gr, b] = rgb;
   const grad = g.createRadialGradient(half, half, 0, half, half, half);
@@ -145,22 +168,16 @@ function makeSparkSprite(rgb: Rgb, intensity: number): HTMLCanvasElement {
 
   g.fillStyle = grad;
   g.fillRect(0, 0, size, size);
-  return c;
 }
 
 // 预烘焙“外光晕 + 亮核心”单张纹理，将图案烟花每颗粒子的双次 drawImage 合并为单次绘制
-function makePatternSparkSprite(
+function paintPatternSparkSprite(
+  g: CanvasRenderingContext2D,
+  size: number,
   coreRgb: Rgb,
   haloRgb: Rgb,
   intensity: number,
-): HTMLCanvasElement {
-  const size = 48;
-  const c = document.createElement('canvas');
-  c.width = size;
-  c.height = size;
-  const g = c.getContext('2d');
-  if (!g) return c;
-
+): void {
   const half = size / 2;
   const [hr, hg, hb] = haloRgb;
   const halo = g.createRadialGradient(half, half, 0, half, half, half);
@@ -186,17 +203,9 @@ function makePatternSparkSprite(
   core.addColorStop(1, `rgba(${r}, ${gr}, ${b}, 0)`);
   g.fillStyle = core;
   g.fillRect(0, 0, size, size);
-  return c;
 }
 
-function makeAmbientGlowSprite(rgb: Rgb): HTMLCanvasElement {
-  const size = 256;
-  const c = document.createElement('canvas');
-  c.width = size;
-  c.height = size;
-  const g = c.getContext('2d');
-  if (!g) return c;
-
+function paintAmbientGlowSprite(g: CanvasRenderingContext2D, size: number, rgb: Rgb): void {
   const half = size / 2;
   const [r, gr, b] = rgb;
   const grad = g.createRadialGradient(half, half, 0, half, half, half);
@@ -212,17 +221,9 @@ function makeAmbientGlowSprite(rgb: Rgb): HTMLCanvasElement {
 
   g.fillStyle = grad;
   g.fillRect(0, 0, size, size);
-  return c;
 }
 
-function makeCoreFlashSprite(rgb: Rgb): HTMLCanvasElement {
-  const size = 128;
-  const c = document.createElement('canvas');
-  c.width = size;
-  c.height = size;
-  const g = c.getContext('2d');
-  if (!g) return c;
-
+function paintCoreFlashSprite(g: CanvasRenderingContext2D, size: number, rgb: Rgb): void {
   const half = size / 2;
   const [r, gr, b] = rgb;
   const grad = g.createRadialGradient(half, half, 0, half, half, half);
@@ -234,32 +235,101 @@ function makeCoreFlashSprite(rgb: Rgb): HTMLCanvasElement {
 
   g.fillStyle = grad;
   g.fillRect(0, 0, size, size);
-  return c;
 }
 
-export function bakeRamps(): BakedRamp[] {
-  return THERMAL_RAMPS.map((ramp) => ({
-    sprites: [
-      makeSparkSprite(ramp.stages[0], 1.0),
-      makeSparkSprite(ramp.stages[1], 0.96),
-      makeSparkSprite(ramp.stages[2], 0.86),
-      makeSparkSprite(ramp.stages[3], 0.64),
-    ],
-    patternSprites: [
-      makePatternSparkSprite(ramp.stages[0], ramp.stages[0], 1.0),
-      makePatternSparkSprite(ramp.stages[1], ramp.stages[1], 0.96),
-      makePatternSparkSprite(ramp.stages[2], ramp.stages[1], 0.86),
-      makePatternSparkSprite(ramp.stages[3], ramp.stages[1], 0.64),
-    ],
-    headStrokes: ramp.stages.map(([r, g, b], idx) => {
-      const a = idx === 0 ? 0.92 : idx === 1 ? 0.82 : idx === 2 ? 0.64 : 0.36;
-      return `rgba(${r}, ${g}, ${b}, ${a})`;
-    }),
-    tailStrokes: ramp.stages.map(([r, g, b], idx) => {
-      const a = idx === 0 ? 0.42 : idx === 1 ? 0.36 : idx === 2 ? 0.25 : 0.14;
-      return `rgba(${r}, ${g}, ${b}, ${a})`;
-    }),
-    ambientGlow: makeAmbientGlowSprite(ramp.flashRgb),
-    coreFlash: makeCoreFlashSprite(ramp.flashRgb),
-  }));
+// 统一烘焙至单张离屏图集并留出透明间距，减少移动 GPU 纹理切换与 Canvas 显存句柄占用
+export function bakeRamps(): BakedRampAtlas {
+  const rampCount = THERMAL_RAMPS.length;
+  const ambientStep = AMBIENT_GLOW_SIZE + ATLAS_PAD;
+  const coreStep = CORE_FLASH_SIZE + ATLAS_PAD;
+  const patternStep = PATTERN_SIZE + ATLAS_PAD;
+  const sparkStep = SPARK_SIZE + ATLAS_PAD;
+
+  const ambientY = ATLAS_PAD;
+  const ambientRows = Math.ceil(rampCount / AMBIENT_COLS);
+  const coreY = ambientY + ambientRows * ambientStep;
+  const coreRows = Math.ceil(rampCount / CORE_COLS);
+  const patternY = coreY + coreRows * coreStep;
+  const patternRows = Math.ceil((rampCount * 4) / PATTERN_COLS);
+  const sparkY = patternY + patternRows * patternStep;
+  const sparkRows = Math.ceil((rampCount * 4) / SPARK_COLS);
+
+  const atlas = document.createElement('canvas');
+  atlas.width =
+    ATLAS_PAD +
+    Math.max(
+      Math.min(rampCount, AMBIENT_COLS) * ambientStep,
+      Math.min(rampCount, CORE_COLS) * coreStep,
+      Math.min(rampCount * 4, PATTERN_COLS) * patternStep,
+      Math.min(rampCount * 4, SPARK_COLS) * sparkStep,
+    );
+  atlas.height = sparkY + sparkRows * sparkStep;
+  const g = atlas.getContext('2d');
+
+  const stageIntensities = [1.0, 0.96, 0.86, 0.64] as const;
+
+  const ramps: BakedRamp[] = THERMAL_RAMPS.map((ramp, rampIdx) => {
+    const ambientGlow: SpriteRect = {
+      x: ATLAS_PAD + (rampIdx % AMBIENT_COLS) * ambientStep,
+      y: ambientY + Math.floor(rampIdx / AMBIENT_COLS) * ambientStep,
+      size: AMBIENT_GLOW_SIZE,
+    };
+    const coreFlash: SpriteRect = {
+      x: ATLAS_PAD + (rampIdx % CORE_COLS) * coreStep,
+      y: coreY + Math.floor(rampIdx / CORE_COLS) * coreStep,
+      size: CORE_FLASH_SIZE,
+    };
+
+    const sprites: SpriteRect[] = [];
+    const patternSprites: SpriteRect[] = [];
+
+    for (let stage = 0; stage < 4; stage++) {
+      const slotIdx = rampIdx * 4 + stage;
+      const sparkRect: SpriteRect = {
+        x: ATLAS_PAD + (slotIdx % SPARK_COLS) * sparkStep,
+        y: sparkY + Math.floor(slotIdx / SPARK_COLS) * sparkStep,
+        size: SPARK_SIZE,
+      };
+      const patternRect: SpriteRect = {
+        x: ATLAS_PAD + (slotIdx % PATTERN_COLS) * patternStep,
+        y: patternY + Math.floor(slotIdx / PATTERN_COLS) * patternStep,
+        size: PATTERN_SIZE,
+      };
+      sprites.push(sparkRect);
+      patternSprites.push(patternRect);
+
+      if (g) {
+        const intensity = stageIntensities[stage];
+        const haloRgb = stage >= 2 ? ramp.stages[1] : ramp.stages[stage];
+        drawInSlot(g, sparkRect, (ctx, size) =>
+          paintSparkSprite(ctx, size, ramp.stages[stage], intensity),
+        );
+        drawInSlot(g, patternRect, (ctx, size) =>
+          paintPatternSparkSprite(ctx, size, ramp.stages[stage], haloRgb, intensity),
+        );
+      }
+    }
+
+    if (g) {
+      drawInSlot(g, ambientGlow, (ctx, size) => paintAmbientGlowSprite(ctx, size, ramp.flashRgb));
+      drawInSlot(g, coreFlash, (ctx, size) => paintCoreFlashSprite(ctx, size, ramp.flashRgb));
+    }
+
+    return {
+      sprites,
+      patternSprites,
+      headStrokes: ramp.stages.map(([r, gr, b], idx) => {
+        const a = idx === 0 ? 0.92 : idx === 1 ? 0.82 : idx === 2 ? 0.64 : 0.36;
+        return `rgba(${r}, ${gr}, ${b}, ${a})`;
+      }),
+      tailStrokes: ramp.stages.map(([r, gr, b], idx) => {
+        const a = idx === 0 ? 0.42 : idx === 1 ? 0.36 : idx === 2 ? 0.25 : 0.14;
+        return `rgba(${r}, ${gr}, ${b}, ${a})`;
+      }),
+      ambientGlow,
+      coreFlash,
+    };
+  });
+
+  return { atlas, ramps };
 }

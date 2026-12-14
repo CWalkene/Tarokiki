@@ -17,12 +17,13 @@ interface PointerState {
   lastMoveAt: number;
 }
 
-const STAR_COUNT = 760;
+const DESKTOP_STAR_COUNT = 760;
+const MOBILE_STAR_COUNT = 380;
 const INTERACTION_RADIUS = 150;
 const INTERACTION_RADIUS_SQ = INTERACTION_RADIUS * INTERACTION_RADIUS;
 const LINK_DISTANCE_SQ = 78 * 78;
-const FRAME_INTERVAL_MS = 1000 / 90;
-const FIREWORKS_BG_FRAME_INTERVAL_MS = 1000 / 24;
+const FRAME_INTERVAL_MS = 1000 / 60;
+const FIREWORKS_BG_FRAME_INTERVAL_MS = 1000 / 12;
 const BUCKET_COLORS = [
   'rgba(194, 208, 236, 0.36)',
   'rgba(215, 226, 248, 0.54)',
@@ -48,15 +49,15 @@ function createStarGlowSprite(): HTMLCanvasElement {
   return sprite;
 }
 
-function createStars(): Star[] {
+function createStars(starCount: number): Star[] {
   let seed = 20270101;
   const random = () => {
     seed = (seed * 1664525 + 1013904223) % 4294967296;
     return seed / 4294967296;
   };
 
-  return Array.from({ length: STAR_COUNT }, (_, index) => {
-    const inGalaxyBand = index < STAR_COUNT * 0.42;
+  return Array.from({ length: starCount }, (_, index) => {
+    const inGalaxyBand = index < starCount * 0.42;
     const x = random();
     const bandCenter = 0.76 - x * 0.48;
     const y = inGalaxyBand
@@ -89,7 +90,9 @@ export const NewYearStarfield: React.FC = () => {
     const ctx = canvas?.getContext('2d');
     if (!canvas || !ctx) return;
 
-    const stars = createStars();
+    const initialVp = getViewportSize();
+    const starCount = initialVp.vw < 768 ? MOBILE_STAR_COUNT : DESKTOP_STAR_COUNT;
+    const stars = createStars(starCount);
     const glowSprite = createStarGlowSprite();
     const pointer: PointerState = {
       x: -1000,
@@ -97,20 +100,20 @@ export const NewYearStarfield: React.FC = () => {
       lastMoveAt: -10000,
     };
     const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    const px = new Float32Array(STAR_COUNT);
-    const py = new Float32Array(STAR_COUNT);
-    const pr = new Float32Array(STAR_COUNT);
-    const pAlpha = new Float32Array(STAR_COUNT);
-    const pInf = new Float32Array(STAR_COUNT);
+    const px = new Float32Array(starCount);
+    const py = new Float32Array(starCount);
+    const pr = new Float32Array(starCount);
+    const pAlpha = new Float32Array(starCount);
+    const pInf = new Float32Array(starCount);
     const buckets = [
-      new Int32Array(STAR_COUNT),
-      new Int32Array(STAR_COUNT),
-      new Int32Array(STAR_COUNT),
-      new Int32Array(STAR_COUNT),
+      new Int32Array(starCount),
+      new Int32Array(starCount),
+      new Int32Array(starCount),
+      new Int32Array(starCount),
     ];
     const bucketCounts = new Int32Array(4);
-    const glowIndices = new Int32Array(STAR_COUNT);
-    const activeIndices = new Int32Array(STAR_COUNT);
+    const glowIndices = new Int32Array(starCount);
+    const activeIndices = new Int32Array(starCount);
     let width = 0;
     let height = 0;
     let dpr = 1;
@@ -145,7 +148,7 @@ export const NewYearStarfield: React.FC = () => {
       let glowCount = 0;
       let activeCount = 0;
 
-      for (let i = 0; i < STAR_COUNT; i++) {
+      for (let i = 0; i < starCount; i++) {
         const star = stars[i];
         const baseX = star.x * width;
         const baseY = star.y * height;
@@ -318,6 +321,8 @@ export const NewYearStarfield: React.FC = () => {
       window.removeEventListener('pointermove', handlePointerMove);
       window.removeEventListener('pointerdown', handlePointerDown);
       document.removeEventListener('visibilitychange', handleVisibilityChange);
+      glowSprite.width = 0;
+      glowSprite.height = 0;
     };
   }, []);
 
