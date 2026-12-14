@@ -243,9 +243,7 @@ export const AmbientNoisePage: React.FC = () => {
                   className={`inline-flex shrink-0 items-center gap-1.5 rounded-full px-3 py-1 text-[11px] font-medium transition-colors ${
                     isScenePlaying
                       ? `bg-white/14 ${scene.accentText}`
-                      : isSelected
-                        ? 'bg-white/10 text-[var(--color-ink)]'
-                        : 'bg-white/6 text-[var(--color-ink-mute)] group-hover:text-[var(--color-ink-soft)]'
+                      : 'bg-white/6 text-[var(--color-ink-mute)] group-hover:text-[var(--color-ink-soft)]'
                   }`}
                 >
                   {isLoading ? (
