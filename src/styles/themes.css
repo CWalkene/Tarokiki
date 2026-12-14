@@ -31,7 +31,7 @@ html {
   -webkit-text-size-adjust: 100%;
   text-size-adjust: 100%;
   -webkit-tap-highlight-color: transparent;
-  transition: background-color 0.55s ease, color 0.35s ease;
+  transition: color 0.35s ease;
 }
 
 body {
@@ -42,7 +42,7 @@ body {
   color: var(--color-ink);
   letter-spacing: 0.005em;
   -webkit-font-smoothing: antialiased;
-  transition: background-color 0.55s ease, color 0.35s ease;
+  transition: color 0.35s ease;
 }
 
 @supports not (overflow-x: clip) {

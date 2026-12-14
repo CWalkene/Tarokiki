@@ -10,7 +10,7 @@ import {
 import { NewYearStarfield } from '../utils/routePreload';
 import { isAmbientNoiseRoute, isLiveRoute, isNewYearCountdownRoute } from '../utils/routeTheme';
 
-const DEFAULT_THEME_COLOR = '#f9e8ee';
+const DEFAULT_THEME_COLOR = '#fff7f2';
 
 // 重建 theme-color meta 节点，避免 iOS Safari 等浏览器原地修改 content 时不触发状态栏重绘
 function syncThemeColorMeta(color: string): void {
@@ -68,11 +68,11 @@ export const DreamyBackdrop: React.FC = () => {
 
   return (
     <>
-      {/* 默认柔光月色背景 */}
+      {/* 默认柔光月色背景：非激活态使用 hidden(display:none)，避免 iOS Safari Liquid Glass 边缘采样误采 */}
       <div
         aria-hidden="true"
         className={`pointer-events-none fixed inset-0 z-0 overflow-hidden bg-[var(--color-cream)] [contain:strict] ${
-          isLivePage || isDarkToolPage || isAmbientPage ? 'invisible' : 'visible'
+          isLivePage || isDarkToolPage || isAmbientPage ? 'hidden' : 'block'
         }`}
         style={{
           backgroundImage: [
@@ -98,14 +98,12 @@ export const DreamyBackdrop: React.FC = () => {
         </div>
       )}
 
-      {/* 演出页专属：仅在进入演出页或悬停预热就绪后挂载大图，避免抢占首屏带宽与常驻纹理显存 */}
+      {/* 演出页专属：仅在进入演出页或悬停预热就绪后挂载大图，非演出页用 hidden 避免被 Safari 采样为暗色状态栏 */}
       {concertMounted && (
         <div
           aria-hidden="true"
           className={`concert-backdrop-layer pointer-events-none fixed inset-0 z-0 overflow-hidden bg-[#030714] [contain:strict] ${
-            isLivePage
-              ? 'visible opacity-100 [transform:translateZ(0)]'
-              : 'invisible opacity-0 transition-[opacity,visibility] duration-500 ease-out'
+            isLivePage ? 'block [transform:translateZ(0)]' : 'hidden'
           }`}
         >
           <img
