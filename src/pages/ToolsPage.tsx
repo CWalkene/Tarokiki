@@ -1,6 +1,6 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowUpRight } from 'lucide-react';
+import { ArrowUpRight, Pin } from 'lucide-react';
 import { StarSparkle } from '../components/EditorialOrnaments';
 import { useRadioActions } from '../context/RadioContext';
 import { warmUpFireworkAudioFromUserGesture } from '../utils/fireworkAudio';
@@ -11,20 +11,22 @@ interface ToolCardItem {
   to: string;
   title: string;
   subtitle: string;
+  pinned?: boolean;
 }
 
 const TOOL_CARDS: ToolCardItem[] = [
-  {
-    id: 'ambient-noise',
-    to: '/tools/ambient-noise',
-    title: '氛围白噪音',
-    subtitle: 'Ambient Soundscape',
-  },
   {
     id: 'new-year-2027',
     to: '/tools/new-year-2027',
     title: '2027 新年倒计时',
     subtitle: 'New Year Countdown',
+    pinned: true,
+  },
+  {
+    id: 'ambient-noise',
+    to: '/tools/ambient-noise',
+    title: '氛围白噪音',
+    subtitle: 'Ambient Soundscape',
   },
 ];
 
@@ -61,10 +63,18 @@ export const ToolsPage: React.FC = () => {
             }}
             onMouseEnter={() => void preloadRoute(tool.to)}
             onFocus={() => void preloadRoute(tool.to)}
-            className="glass-card group fade-up flex items-center justify-between gap-4 rounded-[1.5rem] px-6 py-5 transition-all duration-300 hover:-translate-y-0.5 hover:shadow-[0_20px_44px_-20px_rgba(184,154,196,0.44)]"
+            className={`glass-card group fade-up relative flex items-center justify-between gap-4 rounded-[1.5rem] px-6 py-5 transition-all duration-300 hover:-translate-y-0.5 hover:shadow-[0_20px_44px_-20px_rgba(184,154,196,0.44)] ${
+              tool.pinned ? '!border-2 !border-[var(--color-rose)]/85' : ''
+            }`}
           >
+            {tool.pinned && (
+              <span className="absolute -top-2.5 left-5 inline-flex items-center gap-1 rounded-full border border-[var(--color-rose)]/65 bg-[var(--color-cream)] px-2.5 py-0.5 text-[11px] font-medium tracking-wide text-[var(--color-rose-deep)]">
+                <Pin className="h-3 w-3 rotate-45" aria-hidden="true" />
+                <span>Featured</span>
+              </span>
+            )}
             <div className="min-w-0">
-              <p className="text-[11px] font-medium tracking-wider text-[var(--color-ink-mute)] uppercase">
+              <p className="font-script truncate text-[19px] leading-tight tracking-[0.04em] text-[var(--color-rose-deep)]/85">
                 {tool.subtitle}
               </p>
               <h2 className="font-countdown-num mt-1 truncate text-xl font-semibold tracking-wide text-[var(--color-ink)] transition-colors group-hover:text-[var(--color-rose-deep)]">
