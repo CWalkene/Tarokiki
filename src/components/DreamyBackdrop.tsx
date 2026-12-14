@@ -10,6 +10,22 @@ import {
 import { NewYearStarfield } from '../utils/routePreload';
 import { isAmbientNoiseRoute, isLiveRoute, isNewYearCountdownRoute } from '../utils/routeTheme';
 
+const DEFAULT_THEME_COLOR = '#f9e8ee';
+
+// 重建 theme-color meta 节点，避免 iOS Safari 等浏览器原地修改 content 时不触发状态栏重绘
+function syncThemeColorMeta(color: string): void {
+  const existing = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
+  if (existing && existing.content === color) return;
+  const next = document.createElement('meta');
+  next.name = 'theme-color';
+  next.content = color;
+  if (existing) {
+    existing.replaceWith(next);
+  } else {
+    document.head.appendChild(next);
+  }
+}
+
 export const DreamyBackdrop: React.FC = () => {
   const { pathname } = useLocation();
   const isLivePage = isLiveRoute(pathname);
@@ -24,16 +40,14 @@ export const DreamyBackdrop: React.FC = () => {
     document.documentElement.classList.toggle('theme-concert', isLivePage);
     document.documentElement.classList.toggle('theme-tools', isDarkToolPage);
     document.documentElement.classList.toggle('theme-ambient', isAmbientPage);
-    const themeColorMeta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
-    if (themeColorMeta) {
-      themeColorMeta.content = isLivePage
-        ? '#030714'
-        : isDarkToolPage
-          ? '#030208'
-          : isAmbientPage
-            ? '#0a090d'
-            : '#fff7f2';
-    }
+    const nextThemeColor = isLivePage
+      ? '#030714'
+      : isDarkToolPage
+        ? '#030208'
+        : isAmbientPage
+          ? '#0a090d'
+          : DEFAULT_THEME_COLOR;
+    syncThemeColorMeta(nextThemeColor);
     if (isLivePage) {
       setConcertMounted(true);
       preloadConcertBackdrop();

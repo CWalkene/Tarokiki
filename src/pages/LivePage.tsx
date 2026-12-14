@@ -486,14 +486,14 @@ export const LivePage: React.FC = () => {
           }}
           onTouchStart={handleTouchStart}
           onTouchEnd={handleTouchEnd}
-          className="live-lightbox fixed inset-0 m-0 hidden h-dvh max-h-none w-screen max-w-none touch-none overscroll-none flex-col items-center justify-center border-0 bg-[#03091a]/88 p-4 pt-[calc(1rem+env(safe-area-inset-top,0px))] pb-[calc(1rem+env(safe-area-inset-bottom,0px))] backdrop-blur-md backdrop:bg-transparent open:flex sm:p-8"
+          className="live-lightbox fixed inset-0 m-0 hidden h-dvh max-h-none w-screen max-w-none touch-none overscroll-none flex-col items-center justify-center border-0 bg-[#03091a]/88 pt-[calc(1rem+env(safe-area-inset-top,0px))] pr-[calc(1rem+env(safe-area-inset-right,0px))] pb-[calc(1rem+env(safe-area-inset-bottom,0px))] pl-[calc(1rem+env(safe-area-inset-left,0px))] backdrop-blur-md backdrop:bg-transparent open:flex sm:pt-[calc(2rem+env(safe-area-inset-top,0px))] sm:pr-[calc(2rem+env(safe-area-inset-right,0px))] sm:pb-[calc(2rem+env(safe-area-inset-bottom,0px))] sm:pl-[calc(2rem+env(safe-area-inset-left,0px))]"
         >
           <button
             type="button"
             autoFocus
             onClick={() => setLightbox(null)}
             aria-label="关闭原图"
-            className="fixed top-[calc(1rem+env(safe-area-inset-top,0px))] right-[calc(1rem+env(safe-area-inset-right,0px))] z-20 flex h-11 w-11 items-center justify-center rounded-full border border-[#9fd4ff]/35 bg-[#0a1d42]/85 text-[#e8f4ff] shadow-lg backdrop-blur-md transition-transform hover:border-[#b8e2ff]/70 hover:bg-[#13326b] active:scale-90 sm:top-6 sm:right-6"
+            className="fixed top-[calc(1rem+env(safe-area-inset-top,0px))] right-[calc(1rem+env(safe-area-inset-right,0px))] z-20 flex h-11 w-11 items-center justify-center rounded-full border border-[#9fd4ff]/35 bg-[#0a1d42]/85 text-[#e8f4ff] shadow-lg backdrop-blur-md transition-transform hover:border-[#b8e2ff]/70 hover:bg-[#13326b] active:scale-90 sm:top-[calc(1.5rem+env(safe-area-inset-top,0px))] sm:right-[calc(1.5rem+env(safe-area-inset-right,0px))]"
           >
             <X className="h-5 w-5" />
           </button>
@@ -504,7 +504,7 @@ export const LivePage: React.FC = () => {
                 type="button"
                 onClick={showPrev}
                 aria-label="上一张"
-                className="fixed top-1/2 left-[calc(0.75rem+env(safe-area-inset-left,0px))] z-20 flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-full border border-[#9fd4ff]/35 bg-[#0a1d42]/85 text-[#e8f4ff] shadow-lg backdrop-blur-md transition-transform hover:border-[#b8e2ff]/70 hover:bg-[#13326b] active:scale-90 sm:left-6"
+                className="fixed top-1/2 left-[calc(0.75rem+env(safe-area-inset-left,0px))] z-20 flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-full border border-[#9fd4ff]/35 bg-[#0a1d42]/85 text-[#e8f4ff] shadow-lg backdrop-blur-md transition-transform hover:border-[#b8e2ff]/70 hover:bg-[#13326b] active:scale-90 sm:left-[calc(1.5rem+env(safe-area-inset-left,0px))]"
               >
                 <ChevronLeft className="h-5 w-5" />
               </button>
@@ -512,7 +512,7 @@ export const LivePage: React.FC = () => {
                 type="button"
                 onClick={showNext}
                 aria-label="下一张"
-                className="fixed top-1/2 right-[calc(0.75rem+env(safe-area-inset-right,0px))] z-20 flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-full border border-[#9fd4ff]/35 bg-[#0a1d42]/85 text-[#e8f4ff] shadow-lg backdrop-blur-md transition-transform hover:border-[#b8e2ff]/70 hover:bg-[#13326b] active:scale-90 sm:right-6"
+                className="fixed top-1/2 right-[calc(0.75rem+env(safe-area-inset-right,0px))] z-20 flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-full border border-[#9fd4ff]/35 bg-[#0a1d42]/85 text-[#e8f4ff] shadow-lg backdrop-blur-md transition-transform hover:border-[#b8e2ff]/70 hover:bg-[#13326b] active:scale-90 sm:right-[calc(1.5rem+env(safe-area-inset-right,0px))]"
               >
                 <ChevronRight className="h-5 w-5" />
               </button>

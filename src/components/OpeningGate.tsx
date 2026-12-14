@@ -120,7 +120,7 @@ export const OpeningGate: React.FC<OpeningGateProps> = ({ onStartMorph, onMorphC
 
   return (
     <div
-      className={`fixed inset-0 z-[70] flex min-h-dvh touch-none overscroll-none flex-col items-center justify-center overflow-hidden px-5 text-center sm:px-6 ${
+      className={`fixed inset-0 z-[70] flex min-h-dvh touch-none overscroll-none flex-col items-center justify-center overflow-hidden pt-[env(safe-area-inset-top,0px)] pr-[max(1.25rem,env(safe-area-inset-right,0px))] pb-[env(safe-area-inset-bottom,0px)] pl-[max(1.25rem,env(safe-area-inset-left,0px))] text-center sm:pr-[max(1.5rem,env(safe-area-inset-right,0px))] sm:pl-[max(1.5rem,env(safe-area-inset-left,0px))] ${
         isMorphing ? 'pointer-events-none' : ''
       }`}
     >

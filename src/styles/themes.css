@@ -38,11 +38,11 @@ body {
   min-height: 100vh;
   min-height: 100dvh;
   overflow-x: clip;
-  background-color: transparent;
+  background-color: var(--color-cream);
   color: var(--color-ink);
   letter-spacing: 0.005em;
   -webkit-font-smoothing: antialiased;
-  transition: color 0.35s ease;
+  transition: background-color 0.55s ease, color 0.35s ease;
 }
 
 @supports not (overflow-x: clip) {
@@ -90,6 +90,10 @@ html.theme-ambient {
   --color-sky: #b4d4f0;
   --color-gold: #f5d39b;
   --color-line: rgba(239, 198, 220, 0.14);
+}
+
+html.theme-ambient {
+  --color-cream: #0a090d;
 }
 
 html.theme-tools,
