@@ -1,14 +1,11 @@
 """
-将 music/ 下的全部真实音频同步到 public/audio/，为缺失封面的曲目生成暖奶油梦境风 .webp 占位封面，
+将 music/ 下的全部真实音频同步到 public/audio/，为缺失封面的曲目生成轻量暖奶油梦境风 .svg 占位封面，
 并在保留已有官方封面与署名元数据的前提下按实际时长更新 public/playlist.json。
 """
 
 import json
-import math
-import random
 import shutil
 import subprocess
-import tempfile
 from pathlib import Path
 from urllib.parse import quote
 
@@ -414,14 +411,14 @@ TRACK_CATALOG = [
 ]
 
 PALETTES = [
-    ((255, 244, 240), (236, 176, 200), (194, 166, 208), (242, 212, 176)),
-    ((252, 243, 246), (186, 214, 226), (228, 186, 208), (244, 224, 214)),
-    ((244, 242, 250), (176, 204, 224), (190, 166, 208), (236, 198, 216)),
-    ((254, 244, 238), (234, 196, 164), (218, 174, 202), (244, 218, 210)),
-    ((255, 246, 244), (240, 186, 208), (238, 212, 174), (196, 222, 232)),
-    ((248, 248, 250), (186, 218, 228), (244, 206, 220), (242, 226, 198)),
-    ((246, 240, 248), (194, 168, 210), (180, 210, 226), (236, 184, 206)),
-    ((255, 246, 238), (238, 204, 166), (234, 184, 204), (212, 188, 222)),
+    ("#fff4f0", "#ecb0c8", "#c2a6d0", "#f2d4b0"),
+    ("#fcf3f6", "#bad6e2", "#e4bad0", "#f4e0d6"),
+    ("#f4f2fa", "#b0cce0", "#bea6d0", "#ecc6d8"),
+    ("#fef4ee", "#eac4a4", "#daaec9", "#f4dad2"),
+    ("#fff6f4", "#f0bad0", "#eed4ae", "#c4dee8"),
+    ("#f8f8fa", "#badbe4", "#f4cedc", "#f2e2c6"),
+    ("#f6f0f8", "#c2a8d2", "#b4d2e2", "#ecb8ce"),
+    ("#fff6ee", "#eecca6", "#eab8cc", "#d4bcde"),
 ]
 
 
@@ -444,125 +441,32 @@ def probe_duration(path: Path) -> int:
     return max(1, round(float(res.stdout.strip())))
 
 
-def render_cover_webp(out_webp: Path, seed: int, motif: str) -> None:
-    width = 480
-    height = 480
-    rng = random.Random(seed)
+def render_placeholder_cover_svg(out_svg: Path, seed: int) -> None:
     c0, c1, c2, c3 = PALETTES[seed % len(PALETTES)]
-
-    orbs = [
-        (rng.uniform(0.16, 0.42), rng.uniform(0.16, 0.44), rng.uniform(0.32, 0.50), c1, 0.72),
-        (rng.uniform(0.58, 0.86), rng.uniform(0.24, 0.56), rng.uniform(0.34, 0.52), c2, 0.68),
-        (rng.uniform(0.28, 0.72), rng.uniform(0.62, 0.88), rng.uniform(0.34, 0.54), c3, 0.74),
-    ]
-    stars = [
-        (rng.uniform(0.08, 0.92), rng.uniform(0.08, 0.92), rng.uniform(0.003, 0.008), rng.uniform(0.5, 0.95))
-        for _ in range(24)
-    ]
-    hero_stars = [
-        (rng.uniform(0.22, 0.78), rng.uniform(0.20, 0.76), rng.uniform(0.036, 0.06))
-        for _ in range(2)
-    ]
-
-    cx = rng.uniform(0.44, 0.56)
-    cy = rng.uniform(0.42, 0.54)
-    ring_r = rng.uniform(0.21, 0.28)
-    wave_phase = rng.uniform(0, math.tau)
-
-    buf = bytearray(width * height * 3)
-    idx = 0
-    for y in range(height):
-        ny = y / height
-        for x in range(width):
-            nx = x / width
-            grad = 0.52 * nx + 0.48 * ny
-            r = c0[0] * (1.0 - grad) + c1[0] * grad
-            g = c0[1] * (1.0 - grad) + c1[1] * grad
-            b = c0[2] * (1.0 - grad) + c1[2] * grad
-
-            for ox, oy, rad, col, alpha in orbs:
-                dx = nx - ox
-                dy = ny - oy
-                w = math.exp(-(dx * dx + dy * dy) / (rad * rad)) * alpha
-                r = r * (1.0 - w) + col[0] * w
-                g = g * (1.0 - w) + col[1] * w
-                b = b * (1.0 - w) + col[2] * w
-
-            ribbon_y = 0.54 + 0.12 * math.sin(nx * 3.8 + wave_phase) + 0.05 * math.cos(nx * 6.4 - wave_phase)
-            ribbon = math.exp(-((ny - ribbon_y) ** 2) / 0.005) * 0.28
-            r = r * (1.0 - ribbon) + 255.0 * ribbon
-            g = g * (1.0 - ribbon) + 250.0 * ribbon
-            b = b * (1.0 - ribbon) + 247.0 * ribbon
-
-            dx = nx - cx
-            dy = ny - cy
-            dist = math.sqrt(dx * dx + dy * dy)
-            if motif == "moonlight":
-                glow = math.exp(-((dist - ring_r) ** 2) / 0.00018) * 0.55 + math.exp(-(dist * dist) / (ring_r * ring_r * 0.48)) * 0.25
-            elif motif == "stage":
-                glow = (
-                    math.exp(-((nx - 0.34 - ny * 0.14) ** 2) / 0.015) * (1.0 - ny * 0.5) * 0.34
-                    + math.exp(-((nx - 0.66 + ny * 0.14) ** 2) / 0.015) * (1.0 - ny * 0.5) * 0.30
-                    + math.exp(-((dist - ring_r) ** 2) / 0.00022) * 0.34
-                )
-            else:
-                glow = math.exp(-((dist - ring_r) ** 2) / 0.00016) * 0.44 + math.exp(-((dist - ring_r * 0.68) ** 2) / 0.00016) * 0.32
-
-            if glow > 0.001:
-                gc = min(0.84, glow)
-                r = r * (1.0 - gc) + 255.0 * gc
-                g = g * (1.0 - gc) + 251.0 * gc
-                b = b * (1.0 - gc) + 248.0 * gc
-
-            noise = (((x * 374761393 + y * 668265263 + seed * 1442695041) & 255) / 255.0 - 0.5) * 4.0
-            buf[idx] = max(0, min(255, int(r + noise)))
-            buf[idx + 1] = max(0, min(255, int(g + noise)))
-            buf[idx + 2] = max(0, min(255, int(b + noise)))
-            idx += 3
-
-    def add_glow(px: int, py: int, intensity: float) -> None:
-        if 0 <= px < width and 0 <= py < height and intensity > 0.01:
-            p = (py * width + px) * 3
-            a = min(0.95, intensity)
-            buf[p] = min(255, int(buf[p] * (1.0 - a) + 255.0 * a))
-            buf[p + 1] = min(255, int(buf[p + 1] * (1.0 - a) + 251.0 * a))
-            buf[p + 2] = min(255, int(buf[p + 2] * (1.0 - a) + 248.0 * a))
-
-    for sx, sy, sr, bright in stars:
-        cx_i, cy_i = int(sx * width), int(sy * height)
-        rad_px = max(2, int(sr * width))
-        for dy in range(-rad_px * 2, rad_px * 2 + 1):
-            for dx in range(-rad_px * 2, rad_px * 2 + 1):
-                d2 = (dx * dx + dy * dy) / max(1.0, float(rad_px * rad_px))
-                add_glow(cx_i + dx, cy_i + dy, math.exp(-d2 * 1.4) * bright)
-
-    for sx, sy, size in hero_stars:
-        cx_i, cy_i = int(sx * width), int(sy * height)
-        arm = max(10, int(size * width))
-        for dy in range(-arm, arm + 1):
-            for dx in range(-arm, arm + 1):
-                ux, uy = abs(dx) / arm, abs(dy) / arm
-                val = math.exp(-(ux * ux + uy * uy) * 18.0) * 0.9 + (
-                    math.exp(-uy * 26.0) * max(0.0, 1.0 - ux) ** 1.7
-                    + math.exp(-ux * 26.0) * max(0.0, 1.0 - uy) ** 1.7
-                ) * 0.72
-                add_glow(cx_i + dx, cy_i + dy, val)
-
-    with tempfile.NamedTemporaryFile(suffix=".ppm", delete=False) as tmp:
-        ppm_path = Path(tmp.name)
-
-    try:
-        with open(ppm_path, "wb") as f:
-            f.write(f"P6\n{width} {height}\n255\n".encode("ascii"))
-            f.write(buf)
-        out_webp.parent.mkdir(parents=True, exist_ok=True)
-        subprocess.run(
-            ["ffmpeg", "-y", "-loglevel", "error", "-i", str(ppm_path), "-c:v", "libwebp", "-quality", "82", str(out_webp)],
-            check=True,
-        )
-    finally:
-        if ppm_path.exists():
-            ppm_path.unlink()
+    svg = f"""<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 480">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="{c0}"/>
+      <stop offset="100%" stop-color="{c1}"/>
+    </linearGradient>
+    <radialGradient id="orb1" cx="28%" cy="30%" r="48%">
+      <stop offset="0%" stop-color="{c2}" stop-opacity="0.72"/>
+      <stop offset="100%" stop-color="{c2}" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="orb2" cx="72%" cy="74%" r="46%">
+      <stop offset="0%" stop-color="{c3}" stop-opacity="0.75"/>
+      <stop offset="100%" stop-color="{c3}" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect width="480" height="480" fill="url(#bg)"/>
+  <rect width="480" height="480" fill="url(#orb1)"/>
+  <rect width="480" height="480" fill="url(#orb2)"/>
+  <circle cx="240" cy="240" r="118" fill="none" stroke="#fffbf8" stroke-opacity="0.65" stroke-width="2.5"/>
+  <path d="M240 198 L245 235 L282 240 L245 245 L240 282 L235 245 L198 240 L235 235 Z" fill="#fffbf8" fill-opacity="0.88"/>
+</svg>
+"""
+    out_svg.parent.mkdir(parents=True, exist_ok=True)
+    out_svg.write_text(svg, encoding="utf-8")
 
 
 def main() -> None:
@@ -581,6 +485,11 @@ def main() -> None:
         except Exception:
             existing_by_id = {}
 
+    missing_srcs = [SRC_DIR / item["src"] for item in TRACK_CATALOG if not (SRC_DIR / item["src"]).exists()]
+    if missing_srcs:
+        missing_list = "\n  ".join(str(p) for p in missing_srcs)
+        raise SystemExit(f"Missing audio files (aborted before modifying public/audio):\n  {missing_list}")
+
     for f in AUDIO_DIR.iterdir():
         if f.is_file():
             f.unlink()
@@ -590,11 +499,10 @@ def main() -> None:
 
     for idx, item in enumerate(TRACK_CATALOG, start=1):
         src_file = SRC_DIR / item["src"]
-        if not src_file.exists():
-            raise SystemExit(f"Missing audio file: {src_file}")
 
         out_mp3 = AUDIO_DIR / f"{item['id']}.mp3"
         out_webp = COVERS_DIR / f"{item['id']}.webp"
+        out_svg = COVERS_DIR / f"{item['id']}.svg"
 
         shutil.copy2(src_file, out_mp3)
 
@@ -604,10 +512,12 @@ def main() -> None:
         prev_cover = prev.get("cover")
         if isinstance(prev_cover, str) and (ROOT / "public" / prev_cover).exists():
             cover_rel = prev_cover
-        else:
-            if not out_webp.exists():
-                render_cover_webp(out_webp, 500 + idx, item["motif"])
+        elif out_webp.exists():
             cover_rel = f"images/covers/{item['id']}.webp"
+        else:
+            if not out_svg.exists():
+                render_placeholder_cover_svg(out_svg, 500 + idx)
+            cover_rel = f"images/covers/{item['id']}.svg"
 
         merged_links = dict(item["links"])
         if isinstance(prev.get("links"), dict):

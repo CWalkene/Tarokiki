@@ -119,7 +119,8 @@ def http_get_json(url: str, extra_headers: dict | None = None) -> dict | None:
     try:
         with urllib.request.urlopen(req, timeout=12) as resp:
             return json.loads(resp.read().decode("utf-8", errors="ignore"))
-    except Exception:
+    except Exception as exc:
+        print(f"  [WARN] GET JSON failed ({url}): {exc}")
         return None
 
 
@@ -177,7 +178,8 @@ def download_and_convert_webp(img_url: str, out_webp: Path) -> bool:
             raw = resp.read()
         if len(raw) < 2000:
             return False
-    except Exception:
+    except Exception as exc:
+        print(f"  [WARN] Cover download failed ({img_url}): {exc}")
         return False
 
     with tempfile.NamedTemporaryFile(suffix=".img", delete=False) as tmp:
@@ -204,7 +206,8 @@ def download_and_convert_webp(img_url: str, out_webp: Path) -> bool:
             check=True,
         )
         return out_webp.exists() and out_webp.stat().st_size > 1500
-    except Exception:
+    except Exception as exc:
+        print(f"  [WARN] Cover transcode failed ({out_webp.name}): {exc}")
         return False
     finally:
         if tmp_path.exists():
