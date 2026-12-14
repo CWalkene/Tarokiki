@@ -1,6 +1,13 @@
+import { readFileSync, writeFileSync, existsSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
+import {
+  TIME_API_405_HEADERS,
+  getTimeApiHeaders,
+  isAllowedTimeMethod,
+} from './shared/serverTime.js';
 
 function normalizeBase(raw?: string): string {
   if (!raw || raw === '/') return '/';
@@ -25,20 +32,20 @@ function createServerTimeMiddleware(endpointPath: string) {
     }
 
     const method = req.method ?? 'GET';
-    if (method !== 'GET' && method !== 'HEAD') {
+    if (!isAllowedTimeMethod(method)) {
       res.statusCode = 405;
-      res.setHeader('Allow', 'GET, HEAD');
-      res.setHeader('Cache-Control', 'no-store');
+      for (const [key, value] of Object.entries(TIME_API_405_HEADERS)) {
+        res.setHeader(key, value);
+      }
       res.end();
       return;
     }
 
     const now = Date.now();
     res.statusCode = 200;
-    res.setHeader('Content-Type', 'application/json; charset=utf-8');
-    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0');
-    res.setHeader('Pragma', 'no-cache');
-    res.setHeader('X-Server-Time-Ms', String(now));
+    for (const [key, value] of Object.entries(getTimeApiHeaders(now))) {
+      res.setHeader(key, value);
+    }
     res.end(method === 'HEAD' ? undefined : JSON.stringify({ now }));
   };
 }
@@ -56,11 +63,33 @@ function serverTimeApiPlugin(base: string): Plugin {
   };
 }
 
+function spa404BasePlugin(base: string): Plugin {
+  let outDir = 'dist';
+  return {
+    name: 'spa-404-base-inject',
+    configResolved(config) {
+      outDir = config.build.outDir;
+    },
+    closeBundle() {
+      const target = resolve(outDir, '404.html');
+      if (!existsSync(target)) return;
+      const content = readFileSync(target, 'utf-8');
+      if (!content.includes('__SPA_BASE_PATH__')) return;
+      writeFileSync(target, content.replaceAll('__SPA_BASE_PATH__', base), 'utf-8');
+    },
+  };
+}
+
 const resolvedBase = normalizeBase(process.env.VITE_BASE_PATH);
 
 export default defineConfig({
   base: resolvedBase,
-  plugins: [react(), tailwindcss(), serverTimeApiPlugin(resolvedBase)],
+  plugins: [
+    react(),
+    tailwindcss(),
+    serverTimeApiPlugin(resolvedBase),
+    spa404BasePlugin(resolvedBase),
+  ],
   build: {
     outDir: 'dist',
     assetsInlineLimit: 4096,
