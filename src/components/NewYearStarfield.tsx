@@ -135,9 +135,10 @@ export const NewYearStarfield: React.FC = () => {
       const interactionDisabled = document.documentElement.classList.contains(
         'ny-sky-interaction-disabled',
       );
+      const elapsedSinceMove = Math.max(0, performance.now() - pointer.lastMoveAt);
       const interactionFade = interactionDisabled
         ? 0
-        : Math.max(0, 1 - (now - pointer.lastMoveAt) / 3200);
+        : Math.max(0, 1 - elapsedSinceMove / 3200);
       const hasInteraction = interactionFade > 0;
       const timeSec = now * 0.001;
 
@@ -283,20 +284,40 @@ export const NewYearStarfield: React.FC = () => {
       }
     };
 
-    const handlePointerMove = (event: PointerEvent) => {
+    const updatePointer = (clientX: number, clientY: number) => {
       if (document.documentElement.classList.contains('ny-sky-interaction-disabled')) return;
-      pointer.x = event.clientX;
-      pointer.y = event.clientY;
-      pointer.lastMoveAt = performance.now();
-      if (reduceMotion) render(pointer.lastMoveAt);
+      const now = performance.now();
+      if (
+        Math.abs(pointer.x - clientX) < 0.5 &&
+        Math.abs(pointer.y - clientY) < 0.5 &&
+        now - pointer.lastMoveAt < 12
+      ) {
+        return;
+      }
+      pointer.x = clientX;
+      pointer.y = clientY;
+      pointer.lastMoveAt = now;
+      if (reduceMotion) render(now);
+    };
+
+    const handlePointerMove = (event: PointerEvent) => {
+      updatePointer(event.clientX, event.clientY);
     };
 
     const handlePointerDown = (event: PointerEvent) => {
-      if (document.documentElement.classList.contains('ny-sky-interaction-disabled')) return;
-      pointer.x = event.clientX;
-      pointer.y = event.clientY;
-      pointer.lastMoveAt = performance.now();
-      if (reduceMotion) render(pointer.lastMoveAt);
+      updatePointer(event.clientX, event.clientY);
+    };
+
+    const handleTouchMove = (event: TouchEvent) => {
+      const touch = event.touches[0] ?? event.changedTouches[0];
+      if (!touch) return;
+      updatePointer(touch.clientX, touch.clientY);
+    };
+
+    const handleTouchStart = (event: TouchEvent) => {
+      const touch = event.touches[0] ?? event.changedTouches[0];
+      if (!touch) return;
+      updatePointer(touch.clientX, touch.clientY);
     };
 
     resize();
@@ -308,6 +329,8 @@ export const NewYearStarfield: React.FC = () => {
     window.visualViewport?.addEventListener('resize', resize);
     window.addEventListener('pointermove', handlePointerMove, { passive: true });
     window.addEventListener('pointerdown', handlePointerDown, { passive: true });
+    window.addEventListener('touchmove', handleTouchMove, { passive: true });
+    window.addEventListener('touchstart', handleTouchStart, { passive: true });
     document.addEventListener('visibilitychange', handleVisibilityChange);
 
     return () => {
@@ -317,6 +340,8 @@ export const NewYearStarfield: React.FC = () => {
       window.visualViewport?.removeEventListener('resize', resize);
       window.removeEventListener('pointermove', handlePointerMove);
       window.removeEventListener('pointerdown', handlePointerDown);
+      window.removeEventListener('touchmove', handleTouchMove);
+      window.removeEventListener('touchstart', handleTouchStart);
       document.removeEventListener('visibilitychange', handleVisibilityChange);
       glowSprite.width = 0;
       glowSprite.height = 0;

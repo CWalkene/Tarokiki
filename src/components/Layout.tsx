@@ -520,7 +520,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
 
   return (
     <div
-      className="flex min-h-dvh flex-col"
+      className={`flex min-h-dvh flex-col ${isCountdownPage ? 'touch-none' : ''}`}
       onClickCapture={handlePortalLinkClickCapture}
     >
       <a

@@ -5,6 +5,12 @@
   -webkit-touch-callout: none;
 }
 
+/* 仅锁定倒计时主画布区域触控手势，避免 Chromium/ArkWeb 提前触发 pointercancel，同时保留电台弹窗列表滚动 */
+html.theme-tools #main-content,
+.ny-countdown-page {
+  touch-action: none;
+}
+
 .ny-firework-author {
   animation: ny-firework-author-fade 4s ease both;
   font-family: "Firework Handwriting", "Footer Motto Handwriting", "Kaiti SC", "STKaiti",

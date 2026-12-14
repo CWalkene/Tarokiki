@@ -94,7 +94,7 @@ html.theme-tools {
 html.theme-tools,
 html.theme-tools body {
   overflow-y: hidden;
-  overscroll-behavior-y: none;
+  overscroll-behavior: none;
 }
 
 html.theme-tools {
