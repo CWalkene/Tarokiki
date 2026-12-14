@@ -1,4 +1,5 @@
 import type { PlayMode, Track } from '../../types/music';
+import { ambientNoiseEngine } from '../../utils/ambientNoiseAudio';
 import { resolveAsset } from '../../utils/assets';
 import {
   SILENT_WAV_DATA_URL,
@@ -203,6 +204,9 @@ export class RadioPlayerController {
     if (!anyChanged) return;
 
     this.state = next;
+    if (!prev.isPlaying && next.isPlaying && ambientNoiseEngine.isPlaying()) {
+      ambientNoiseEngine.pause();
+    }
     if (playbackChanged) {
       this.playbackSnapshot = {
         tracks: next.tracks,

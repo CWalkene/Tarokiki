@@ -3,6 +3,7 @@ import { flushSync } from 'react-dom';
 import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { useRadioActions } from '../context/RadioContext';
 import { ARTIST_LINKS } from '../data/siteData';
+import { ambientNoiseEngine } from '../utils/ambientNoiseAudio';
 import { preloadConcertBackdrop } from '../utils/concertBackdrop';
 import { scheduleIdleTask } from '../utils/idle';
 import { isRouteReady, preloadNonLiveRoutes, preloadRoute } from '../utils/routePreload';
@@ -465,7 +466,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
 
     const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     // 在用户点击手势内立刻切歌并确保播放 Brand New Sky（当前页面会话仅自动触发一次），避免浏览器自动播放拦截
-    if (!isCountdownPage) {
+    if (!isCountdownPage && !ambientNoiseEngine.isPlaying()) {
       ensureTrackPlaying('brand-new-sky', { onceKey: 'live-page-theme' });
     }
     if (prefersReducedMotion) return;
@@ -497,7 +498,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
     if (!link || !targetTo) return;
 
     const isTargetLive = isLiveRoute(targetTo);
-    if (isTargetLive && !isCountdownPage) {
+    if (isTargetLive && !isCountdownPage && !ambientNoiseEngine.isPlaying()) {
       ensureTrackPlaying('brand-new-sky', { onceKey: 'live-page-theme' });
     }
 

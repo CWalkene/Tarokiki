@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useSyncExternalStore } from 'react';
 import { Link } from 'react-router-dom';
 import {
   ArrowLeft,
@@ -14,7 +14,6 @@ import { AmbientBackdrop } from '../components/AmbientBackdrop';
 import { StarSparkle } from '../components/EditorialOrnaments';
 import { useRadioActions, useRadioPlayback } from '../context/RadioContext';
 import {
-  type AmbientLoadingState,
   type AmbientSceneId,
   ambientNoiseEngine,
 } from '../utils/ambientNoiseAudio';
@@ -59,7 +58,7 @@ const SCENES: SceneMeta[] = [
   },
   {
     id: 'vinyl',
-    title: '黑胶唱片机',
+    title: '黑胶',
     subtitle: 'Vinyl Player',
     description: '唱针落下的细腻底噪与复古胶片温度',
     accentText: 'text-rose-200',
@@ -84,55 +83,25 @@ function formatRemain(seconds: number): string {
 export const AmbientNoisePage: React.FC = () => {
   const { isPlaying: radioIsPlaying } = useRadioPlayback();
   const { togglePlay: toggleRadioPlay } = useRadioActions();
+  const { activeScene, isPlaying, timerMinutes, remainSeconds, loadingState } =
+    useSyncExternalStore(ambientNoiseEngine.subscribe, ambientNoiseEngine.getState);
 
-  const [activeScene, setActiveScene] = useState<AmbientSceneId>('campfire');
-  const [isPlaying, setIsPlaying] = useState(false);
-  const [timerMinutes, setTimerMinutes] = useState(0);
-  const [remainSeconds, setRemainSeconds] = useState(0);
-  const [loadingState, setLoadingState] = useState<AmbientLoadingState>({
-    campfire: false,
-    forest: false,
-    ocean: false,
-    vinyl: false,
-  });
-
-  const prevRadioPlayingRef = useRef(radioIsPlaying);
-
-  // 订阅音频加载状态并在卸载时释放节点
+  // 串行预加载场景音频，切离页面时保留正在后台播放的白噪音
   useEffect(() => {
-    const unsubscribe = ambientNoiseEngine.subscribeLoading(setLoadingState);
+    let cancelled = false;
+
+    void (async () => {
+      const preloadOrder: AmbientSceneId[] = ['campfire', 'forest', 'ocean', 'vinyl'];
+      for (const sceneId of preloadOrder) {
+        if (cancelled) break;
+        await ambientNoiseEngine.preloadScene(sceneId);
+      }
+    })();
+
     return () => {
-      unsubscribe();
-      ambientNoiseEngine.dispose();
+      cancelled = true;
     };
   }, []);
-
-  // 若用户在白噪音播放期间手动启动电台，自动淡出暂停白噪音
-  useEffect(() => {
-    const wasPlaying = prevRadioPlayingRef.current;
-    prevRadioPlayingRef.current = radioIsPlaying;
-    if (!wasPlaying && radioIsPlaying && isPlaying) {
-      ambientNoiseEngine.pause();
-      setIsPlaying(false);
-    }
-  }, [radioIsPlaying, isPlaying]);
-
-  // 定时关闭倒计时
-  useEffect(() => {
-    if (!isPlaying || timerMinutes === 0 || remainSeconds <= 0) return;
-    const id = window.setInterval(() => {
-      setRemainSeconds((prev) => {
-        if (prev <= 1) {
-          ambientNoiseEngine.pause();
-          setIsPlaying(false);
-          setTimerMinutes(0);
-          return 0;
-        }
-        return prev - 1;
-      });
-    }, 1000);
-    return () => window.clearInterval(id);
-  }, [isPlaying, timerMinutes, remainSeconds]);
 
   const pauseRadioIfNeeded = () => {
     if (radioIsPlaying) {
@@ -142,17 +111,11 @@ export const AmbientNoisePage: React.FC = () => {
 
   const startScene = (sceneId: AmbientSceneId) => {
     pauseRadioIfNeeded();
-    setActiveScene(sceneId);
-    setIsPlaying(true);
-    if (timerMinutes > 0 && remainSeconds === 0) {
-      setRemainSeconds(timerMinutes * 60);
-    }
     void ambientNoiseEngine.playScene(sceneId, true);
   };
 
   const pauseAmbient = () => {
     ambientNoiseEngine.pause();
-    setIsPlaying(false);
   };
 
   const handleCardClick = (sceneId: AmbientSceneId) => {
@@ -164,8 +127,7 @@ export const AmbientNoisePage: React.FC = () => {
   };
 
   const handleSelectTimer = (minutes: number) => {
-    setTimerMinutes(minutes);
-    setRemainSeconds(minutes > 0 ? minutes * 60 : 0);
+    ambientNoiseEngine.setTimer(minutes);
   };
 
   return (
@@ -241,6 +203,8 @@ export const AmbientNoisePage: React.FC = () => {
                 key={scene.id}
                 type="button"
                 onClick={() => handleCardClick(scene.id)}
+                onPointerEnter={() => void ambientNoiseEngine.preloadScene(scene.id)}
+                onFocus={() => void ambientNoiseEngine.preloadScene(scene.id)}
                 className={`glass-card group relative flex items-start justify-between gap-4 rounded-[1.5rem] p-6 text-left transition-all duration-300 hover:-translate-y-0.5 md:p-7 ${
                   isSelected ? scene.accentGlow : 'hover:border-white/25'
                 }`}

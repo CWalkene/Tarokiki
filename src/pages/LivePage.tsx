@@ -16,6 +16,7 @@ import {
 import { StarSparkle } from '../components/EditorialOrnaments';
 import { useRadioActions, useRadioPlayback } from '../context/RadioContext';
 import { CONCERT_PHOTO_WALL, CONCERTS } from '../data/siteData';
+import { ambientNoiseEngine } from '../utils/ambientNoiseAudio';
 import { resolveAsset } from '../utils/assets';
 
 interface LightboxSlide {
@@ -116,7 +117,7 @@ export const LivePage: React.FC = () => {
 
   // 当前页面会话首次进入演出页时切到 Brand New Sky 并确保播放，已触发过则不再重复切换
   useEffect(() => {
-    if (fromCountdown) return;
+    if (fromCountdown || ambientNoiseEngine.isPlaying()) return;
     ensureTrackPlaying(THEME_TRACK_ID, { onceKey: LIVE_THEME_ONCE_KEY });
   }, [ensureTrackPlaying, fromCountdown]);
 
