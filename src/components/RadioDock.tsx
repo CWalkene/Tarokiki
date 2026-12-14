@@ -14,6 +14,7 @@ import {
   X,
 } from 'lucide-react';
 import { useRadio, useRadioProgress } from '../context/RadioContext';
+import { useAnimatedMount, useDismissableLayer } from '../hooks/useOverlay';
 import { formatTime, resolveAsset } from '../utils/assets';
 import { StarSparkle } from './EditorialOrnaments';
 
@@ -71,109 +72,32 @@ const RadioProgressBar: React.FC<{
   onSeek: (time: number) => void;
 }> = ({ trackId, fallbackDuration, onSeek }) => {
   const { currentTime, duration } = useRadioProgress();
-  const [isScrubbing, setIsScrubbing] = useState(false);
-  const [scrubTime, setScrubTime] = useState(0);
-  const [settledTime, setSettledTime] = useState<number | null>(null);
-
-  const isScrubbingRef = useRef(false);
-  const scrubTimeRef = useRef(0);
+  const [scrubTime, setScrubTime] = useState<number | null>(null);
+  const scrubTimeRef = useRef<number | null>(null);
   const hasChangedRef = useRef(false);
-  const settleTimerRef = useRef<number | null>(null);
-  const cleanupWindowListenersRef = useRef<(() => void) | null>(null);
-  const finishScrubRef = useRef<((commit: boolean) => void) | null>(null);
-
-  const clearSettleTimer = useCallback(() => {
-    if (settleTimerRef.current !== null) {
-      window.clearTimeout(settleTimerRef.current);
-      settleTimerRef.current = null;
-    }
-  }, []);
-
-  const clearWindowListeners = useCallback(() => {
-    cleanupWindowListenersRef.current?.();
-    cleanupWindowListenersRef.current = null;
-  }, []);
 
   useEffect(() => {
-    clearWindowListeners();
-    clearSettleTimer();
-    isScrubbingRef.current = false;
+    scrubTimeRef.current = null;
     hasChangedRef.current = false;
-    setIsScrubbing(false);
-    setSettledTime(null);
-  }, [trackId, clearSettleTimer, clearWindowListeners]);
+    setScrubTime(null);
+  }, [trackId]);
 
-  useEffect(() => {
-    return () => {
-      clearWindowListeners();
-      clearSettleTimer();
-    };
-  }, [clearSettleTimer, clearWindowListeners]);
-
-  const effectiveTime = isScrubbing ? scrubTime : (settledTime ?? currentTime);
+  const isScrubbing = scrubTime !== null;
+  const effectiveTime = scrubTime ?? currentTime;
   const effectiveDuration = duration || fallbackDuration || 0;
   const clampedTime = effectiveDuration > 0 ? Math.min(effectiveTime, effectiveDuration) : 0;
   const progressPercent =
     effectiveDuration > 0 ? Math.min(100, Math.max(0, (clampedTime / effectiveDuration) * 100)) : 0;
 
-  const handlePointerDown = (e: React.PointerEvent<HTMLInputElement>) => {
-    clearSettleTimer();
-    clearWindowListeners();
-
-    const inputEl = e.currentTarget;
-    const pointerId = e.pointerId;
-    try {
-      inputEl.setPointerCapture(pointerId);
-    } catch {
-      // 忽略不支持指针捕获的输入设备
+  const commitScrub = (shouldCommit: boolean) => {
+    const finalVal = scrubTimeRef.current;
+    if (finalVal === null) return;
+    scrubTimeRef.current = null;
+    setScrubTime(null);
+    if (shouldCommit && hasChangedRef.current) {
+      onSeek(finalVal);
     }
-
-    const startVal = settledTime ?? currentTime;
-    isScrubbingRef.current = true;
     hasChangedRef.current = false;
-    scrubTimeRef.current = startVal;
-    setScrubTime(startVal);
-    setIsScrubbing(true);
-
-    const finishScrub = (commit: boolean) => {
-      clearWindowListeners();
-      finishScrubRef.current = null;
-      if (inputEl.hasPointerCapture?.(pointerId)) {
-        try {
-          inputEl.releasePointerCapture(pointerId);
-        } catch {
-          // 忽略已释放的指针捕获
-        }
-      }
-      if (!isScrubbingRef.current) return;
-      isScrubbingRef.current = false;
-      setIsScrubbing(false);
-
-      if (commit && hasChangedRef.current) {
-        const finalVal = scrubTimeRef.current;
-        setSettledTime(finalVal);
-        onSeek(finalVal);
-        clearSettleTimer();
-        settleTimerRef.current = window.setTimeout(() => {
-          setSettledTime(null);
-          settleTimerRef.current = null;
-        }, 180);
-      }
-      hasChangedRef.current = false;
-    };
-
-    finishScrubRef.current = finishScrub;
-    const onUp = () => finishScrub(true);
-    const onCancel = () => finishScrub(false);
-
-    window.addEventListener('pointerup', onUp, { once: true });
-    window.addEventListener('pointercancel', onCancel, { once: true });
-    window.addEventListener('blur', onUp, { once: true });
-    cleanupWindowListenersRef.current = () => {
-      window.removeEventListener('pointerup', onUp);
-      window.removeEventListener('pointercancel', onCancel);
-      window.removeEventListener('blur', onUp);
-    };
   };
 
   return (
@@ -197,14 +121,26 @@ const RadioProgressBar: React.FC<{
           value={clampedTime}
           data-scrubbing={isScrubbing ? 'true' : 'false'}
           aria-label="播放进度"
-          onPointerDown={handlePointerDown}
-          onLostPointerCapture={() => finishScrubRef.current?.(true)}
+          onPointerDown={(e) => {
+            try {
+              e.currentTarget.setPointerCapture(e.pointerId);
+            } catch {
+              // 忽略不支持指针捕获的输入设备
+            }
+            hasChangedRef.current = false;
+            scrubTimeRef.current = currentTime;
+            setScrubTime(currentTime);
+          }}
+          onPointerUp={() => commitScrub(true)}
+          onPointerCancel={() => commitScrub(false)}
+          onLostPointerCapture={() => commitScrub(true)}
+          onBlur={() => commitScrub(true)}
           onChange={(e) => {
             const val = Number(e.target.value);
-            scrubTimeRef.current = val;
-            setScrubTime(val);
-            if (isScrubbingRef.current) {
+            if (scrubTimeRef.current !== null) {
+              scrubTimeRef.current = val;
               hasChangedRef.current = true;
+              setScrubTime(val);
             } else {
               onSeek(val);
             }
@@ -299,22 +235,26 @@ export const RadioDock: React.FC = () => {
 
   const [isExpanded, setIsExpanded] = useState(false);
   const [isOverflowing, setIsOverflowing] = useState(false);
-  const [panelMounted, setPanelMounted] = useState(false);
-  const [panelVisible, setPanelVisible] = useState(false);
-  const [displayedNotice, setDisplayedNotice] = useState<string | null>(null);
-  const [noticeVisible, setNoticeVisible] = useState(false);
+  const [displayedNotice, setDisplayedNotice] = useState<string | null>(statusNotice);
 
   const dockRef = useRef<HTMLDivElement | null>(null);
   const capsuleRef = useRef<HTMLDivElement | null>(null);
   const activeTrackBtnRef = useRef<HTMLButtonElement | null>(null);
   const collapseTimerRef = useRef<number | null>(null);
-  const panelExitTimerRef = useRef<number | null>(null);
-  const noticeExitTimerRef = useRef<number | null>(null);
   const isMouseInsideCapsuleRef = useRef(false);
   const wasDrawerOpenRef = useRef(false);
   const lastOrbPointerTypeRef = useRef<string>('mouse');
   const titleBoxRef = useRef<HTMLDivElement | null>(null);
   const titleMeasureRef = useRef<HTMLSpanElement | null>(null);
+
+  const { mounted: panelMounted, visible: panelVisible } = useAnimatedMount(isDrawerOpen, {
+    exitMs: POPOVER_EXIT_MS,
+    doubleRaf: true,
+  });
+  const { mounted: noticeMounted, visible: noticeVisible } = useAnimatedMount(
+    Boolean(statusNotice),
+    { exitMs: NOTICE_EXIT_MS },
+  );
 
   const effectiveExpanded = isExpanded || isDrawerOpen;
 
@@ -396,49 +336,18 @@ export const RadioDock: React.FC = () => {
   useEffect(() => {
     return () => {
       clearCollapseTimer();
-      if (panelExitTimerRef.current !== null) {
-        window.clearTimeout(panelExitTimerRef.current);
-      }
-      if (noticeExitTimerRef.current !== null) {
-        window.clearTimeout(noticeExitTimerRef.current);
-      }
     };
   }, [clearCollapseTimer]);
 
-  // 悬浮播放列表入场与退场过渡
   useEffect(() => {
-    if (panelExitTimerRef.current !== null) {
-      window.clearTimeout(panelExitTimerRef.current);
-      panelExitTimerRef.current = null;
-    }
-
     if (isDrawerOpen) {
       wasDrawerOpenRef.current = true;
       clearCollapseTimer();
       setIsExpanded(true);
-      setPanelMounted(true);
-
-      let raf2: number | null = null;
-      const raf1 = window.requestAnimationFrame(() => {
-        raf2 = window.requestAnimationFrame(() => {
-          setPanelVisible(true);
-        });
-      });
-      return () => {
-        window.cancelAnimationFrame(raf1);
-        if (raf2 !== null) window.cancelAnimationFrame(raf2);
-      };
+      return;
     }
-
     if (!wasDrawerOpenRef.current) return;
     wasDrawerOpenRef.current = false;
-
-    setPanelVisible(false);
-    panelExitTimerRef.current = window.setTimeout(() => {
-      setPanelMounted(false);
-      panelExitTimerRef.current = null;
-    }, POPOVER_EXIT_MS);
-
     if (!isMouseInsideCapsuleRef.current) {
       scheduleCollapse(220);
     }
@@ -453,43 +362,30 @@ export const RadioDock: React.FC = () => {
     return () => window.clearTimeout(scrollTimer);
   }, [panelVisible, currentTrack?.id]);
 
-  // 状态提示气泡丝滑入场与退场
   useEffect(() => {
-    if (noticeExitTimerRef.current !== null) {
-      window.clearTimeout(noticeExitTimerRef.current);
-      noticeExitTimerRef.current = null;
-    }
-
     if (statusNotice) {
       setDisplayedNotice(statusNotice);
-      const raf = window.requestAnimationFrame(() => {
-        setNoticeVisible(true);
-      });
-      return () => window.cancelAnimationFrame(raf);
     }
-
-    setNoticeVisible(false);
-    noticeExitTimerRef.current = window.setTimeout(() => {
-      setDisplayedNotice(null);
-      noticeExitTimerRef.current = null;
-    }, NOTICE_EXIT_MS);
   }, [statusNotice]);
 
-  // 点击控件外部时平滑收起悬浮播放列表（触屏同时收起胶囊）
-  useEffect(() => {
-    if (!effectiveExpanded) return;
-    const onPointerDown = (e: PointerEvent) => {
-      if (!dockRef.current || dockRef.current.contains(e.target as Node)) return;
+  // 点击控件外部或按 Escape 时平滑收起悬浮播放列表（触屏同时收起胶囊）
+  useDismissableLayer({
+    enabled: effectiveExpanded,
+    isInside: (target) => Boolean(target && dockRef.current?.contains(target)),
+    onPointerDownOutside: (e) => {
       if (isDrawerOpen) {
         setDrawerOpen(false);
       }
       if (e.pointerType !== 'mouse') {
         setIsExpanded(false);
       }
-    };
-    document.addEventListener('pointerdown', onPointerDown);
-    return () => document.removeEventListener('pointerdown', onPointerDown);
-  }, [effectiveExpanded, isDrawerOpen, setDrawerOpen]);
+    },
+    onEscape: () => {
+      if (isDrawerOpen) {
+        setDrawerOpen(false);
+      }
+    },
+  });
 
   // 精确测量歌名是否超出显示区域，兼容展开过渡与字体就绪
   useEffect(() => {
@@ -517,18 +413,9 @@ export const RadioDock: React.FC = () => {
     };
   }, [displayTitle, effectiveExpanded]);
 
-  useEffect(() => {
-    if (!isDrawerOpen) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setDrawerOpen(false);
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [isDrawerOpen, setDrawerOpen]);
-
   const modeLabel =
     playMode === 'list' ? '列表循环' : playMode === 'shuffle' ? '随机漫游' : '单曲循环';
-  const isEffectivelyMuted = isMuted || volume <= 0.001;
+  const isEffectivelyMuted = isMuted || (isVolumeControllable && volume <= 0.001);
   const mainOrbLabel = !effectiveExpanded
     ? '展开 BGM 控制或播放暂停'
     : isPlaying
@@ -543,7 +430,7 @@ export const RadioDock: React.FC = () => {
       className="pointer-events-none fixed right-[calc(0.75rem+env(safe-area-inset-right,0px))] bottom-[calc(1rem+env(safe-area-inset-bottom,0px))] z-50 flex max-w-[calc(100vw-1.5rem-env(safe-area-inset-left,0px)-env(safe-area-inset-right,0px))] flex-col items-end gap-2.5 sm:right-[calc(1.5rem+env(safe-area-inset-right,0px))] sm:bottom-[calc(1.5rem+env(safe-area-inset-bottom,0px))]"
     >
       {/* 轻提示气泡（自动悬浮在控件或播放列表最上方，绝不被遮挡） */}
-      {displayedNotice && (
+      {noticeMounted && displayedNotice && (
         <div
           role="status"
           aria-live="polite"
@@ -560,7 +447,7 @@ export const RadioDock: React.FC = () => {
       {/* 悬浮播放列表：锚定于底座正上方，与底座职责互补、零重复 */}
       {panelMounted && (
         <aside
-          role="dialog"
+          role="region"
           aria-label="背景音乐播放列表"
           data-open={panelVisible ? 'true' : 'false'}
           className={`radio-popover-panel glass-card-strong flex max-h-[min(66dvh,520px)] w-[min(calc(100vw-1.5rem),376px)] flex-col overflow-hidden rounded-[1.75rem] ${

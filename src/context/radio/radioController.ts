@@ -1,0 +1,1650 @@
+import type { PlayMode, Track } from '../../types/music';
+import { resolveAsset } from '../../utils/assets';
+import {
+  SILENT_WAV_DATA_URL,
+  acquirePlaybackAudioSession,
+  isIOSLikeDevice,
+  releasePlaybackAudioSession,
+} from '../../utils/audioCompat';
+import { IOSFadeController, type IOSFadeHooks } from './iosFadeController';
+import { bindMediaSessionActions, syncMediaSessionMetadata } from './mediaSession';
+import { pickNextTrackIndex } from './playlistUtils';
+import {
+  CIRCUIT_BREAK_NOTICE_MS,
+  DEFAULT_VOLUME,
+  ERROR_SKIP_DELAY_MS,
+  FADE_IN_MS,
+  FADE_OUT_MS,
+  MAX_CONSECUTIVE_FAILURES,
+  MAX_PLAY_HISTORY,
+  SHORT_FADE_COMMIT_THRESHOLD_MS,
+  STABLE_PLAYBACK_SEC,
+  SWITCH_FADE_OUT_MS,
+  type RadioActionsValue,
+  type RadioPlaybackValue,
+  type RadioProgressValue,
+} from './types';
+
+const RADIO_SESSION_OWNER = 'radio-bgm';
+
+export interface RadioStateSnapshot extends RadioPlaybackValue {
+  isBuffering: boolean;
+  volume: number;
+  isMuted: boolean;
+  isVolumeControllable: boolean;
+  playMode: PlayMode;
+  failedTrackIds: Set<string>;
+  statusNotice: string | null;
+  isDrawerOpen: boolean;
+}
+
+type Listener = () => void;
+
+export class RadioPlayerController {
+  private audio: HTMLAudioElement | null = null;
+  private iosFade: IOSFadeController | null = null;
+
+  private stateListeners = new Set<Listener>();
+  private playbackListeners = new Set<Listener>();
+  private progressListeners = new Set<Listener>();
+
+  private state: RadioStateSnapshot = {
+    tracks: [],
+    isLoadingList: true,
+    currentTrack: null,
+    currentIndex: -1,
+    isPlaying: false,
+    isBuffering: false,
+    volume: DEFAULT_VOLUME,
+    isMuted: false,
+    isVolumeControllable: true,
+    playMode: 'shuffle',
+    failedTrackIds: new Set(),
+    statusNotice: null,
+    isDrawerOpen: false,
+  };
+
+  private playbackSnapshot: RadioPlaybackValue = {
+    tracks: [],
+    isLoadingList: true,
+    currentTrack: null,
+    currentIndex: -1,
+    isPlaying: false,
+  };
+
+  private progress: RadioProgressValue = { currentTime: 0, duration: 0 };
+
+  private fadeRafId: number | null = null;
+  private fadeIntervalId: number | null = null;
+  private fadeResolve: (() => void) | null = null;
+  private fadeTarget: number | null = null;
+  private fadeDuration = 0;
+  private skipTimerId: number | null = null;
+  private noticeTimerId: number | null = null;
+
+  private lastNonZeroVolume = DEFAULT_VOLUME;
+  private duckFactor = 1;
+  private duckActive = false;
+  // 严格记录用户播放意图：默认静默待命，用户点击暂停后绝不自动恢复播放
+  private shouldBePlaying = false;
+  private userPaused = true;
+  private pendingStartOnLoad = false;
+  private pendingTrackId: string | null = null;
+  private pendingSeek: number | null = null;
+  private targetTrackId: string | null = null;
+  private history: number[] = [];
+  private shuffleBag: string[] = [];
+  private consecutiveFailures = 0;
+  private lastFailedAttempt: { token: number; trackId: string } | null = null;
+  private trackPlayStartedAt = 0;
+  private lastUserSeekAt = 0;
+  private activeBlobUrl: string | null = null;
+  private activeBlobPlaybackTrackId: string | null = null;
+  private blobFetchAbort: AbortController | null = null;
+  private blobRetriedTrackId: string | null = null;
+  private preferBlobPlayback = false;
+  private onceTriggerKeys = new Set<string>();
+  private queuedNextTrackId: string | null = null;
+  private switchToken = 0;
+  private volumeWritable = true;
+  private isSwitching = false;
+  private audioUnlocked = false;
+  private isUnlockingAudio = false;
+  private pendingAutoplayRecovery = false;
+  private cleanupAutoplayRecovery: (() => void) | null = null;
+  private preloadedTrackIds = new Set<string>();
+  // 外部长淡出（如倒计时）期间锁定静默态，防止自然切歌/桌宠语音恢复/切回前台打断
+  private countdownFadeActive = false;
+  private countdownFadeEndAt: number | null = null;
+  private countdownMuted = false;
+  private countdownFallbackTimerId: number | null = null;
+
+  private playlistAbort: AbortController | null = null;
+  private unbindMediaSession: (() => void) | null = null;
+  private unbindAudioEvents: (() => void) | null = null;
+  private unbindWindowEvents: (() => void) | null = null;
+  private disposed = false;
+
+  public readonly actions: RadioActionsValue;
+
+  constructor() {
+    this.actions = {
+      setDrawerOpen: (open) => this.setDrawerOpen(open),
+      startPlayback: () => this.startPlayback(),
+      togglePlay: () => this.togglePlay(),
+      playTrackById: (trackId) => this.playTrackById(trackId),
+      prepareFadeOut: (fromUserGesture) => this.prepareFadeOut(fromUserGesture),
+      preloadTrackById: (trackId) => this.preloadTrackById(trackId),
+      releaseFadeOutResources: () => this.releaseFadeOutResources(),
+      fadeOutForDuration: (durationMs) => this.fadeOutForDuration(durationMs),
+      restoreVolume: () => this.restoreVolume(),
+      playTrackSequence: (trackId, nextTrackId) => this.playTrackSequence(trackId, nextTrackId),
+      ensureTrackPlaying: (trackId, options) => this.ensureTrackPlaying(trackId, options),
+      nextTrack: () => this.nextTrack(),
+      prevTrack: () => this.prevTrack(),
+      seekTo: (time) => this.seekTo(time),
+      setVolume: (vol) => this.setVolume(vol),
+      toggleMute: () => this.toggleMute(),
+      setDucking: (active) => this.setDucking(active),
+      cyclePlayMode: () => this.cyclePlayMode(),
+    };
+  }
+
+  public getState = (): RadioStateSnapshot => this.state;
+  public getPlayback = (): RadioPlaybackValue => this.playbackSnapshot;
+  public getProgress = (): RadioProgressValue => this.progress;
+
+  public subscribeState = (listener: Listener): (() => void) => {
+    this.stateListeners.add(listener);
+    return () => this.stateListeners.delete(listener);
+  };
+
+  public subscribePlayback = (listener: Listener): (() => void) => {
+    this.playbackListeners.add(listener);
+    return () => this.playbackListeners.delete(listener);
+  };
+
+  public subscribeProgress = (listener: Listener): (() => void) => {
+    this.progressListeners.add(listener);
+    return () => this.progressListeners.delete(listener);
+  };
+
+  private patchState(patch: Partial<Omit<RadioStateSnapshot, 'currentTrack'>>): void {
+    const prev = this.state;
+    const nextTracks = patch.tracks ?? prev.tracks;
+    const nextIndex = patch.currentIndex ?? prev.currentIndex;
+    const nextCurrentTrack =
+      nextIndex >= 0 && nextIndex < nextTracks.length ? nextTracks[nextIndex] : null;
+
+    const next: RadioStateSnapshot = {
+      ...prev,
+      ...patch,
+      currentTrack: nextCurrentTrack,
+    };
+
+    const playbackChanged =
+      next.tracks !== prev.tracks ||
+      next.isLoadingList !== prev.isLoadingList ||
+      next.currentIndex !== prev.currentIndex ||
+      next.currentTrack !== prev.currentTrack ||
+      next.isPlaying !== prev.isPlaying;
+
+    const anyChanged =
+      playbackChanged ||
+      next.isBuffering !== prev.isBuffering ||
+      next.volume !== prev.volume ||
+      next.isMuted !== prev.isMuted ||
+      next.isVolumeControllable !== prev.isVolumeControllable ||
+      next.playMode !== prev.playMode ||
+      next.failedTrackIds !== prev.failedTrackIds ||
+      next.statusNotice !== prev.statusNotice ||
+      next.isDrawerOpen !== prev.isDrawerOpen;
+
+    if (!anyChanged) return;
+
+    this.state = next;
+    if (playbackChanged) {
+      this.playbackSnapshot = {
+        tracks: next.tracks,
+        isLoadingList: next.isLoadingList,
+        currentTrack: next.currentTrack,
+        currentIndex: next.currentIndex,
+        isPlaying: next.isPlaying,
+      };
+      if (next.currentTrack !== prev.currentTrack || next.isPlaying !== prev.isPlaying) {
+        syncMediaSessionMetadata(next.currentTrack, next.isPlaying);
+      }
+      this.playbackListeners.forEach((fn) => fn());
+    }
+    this.stateListeners.forEach((fn) => fn());
+  }
+
+  private setProgress(currentTime: number, duration?: number): void {
+    const nextDuration = duration ?? this.progress.duration;
+    if (
+      this.progress.currentTime === currentTime &&
+      this.progress.duration === nextDuration
+    ) {
+      return;
+    }
+    this.progress = { currentTime, duration: nextDuration };
+    this.progressListeners.forEach((fn) => fn());
+  }
+
+  public mount(): void {
+    if (this.audio || typeof window === 'undefined') return;
+    this.disposed = false;
+    this.iosFade = new IOSFadeController();
+
+    const audio = new Audio();
+    audio.preload = 'metadata';
+    audio.setAttribute('playsinline', '');
+    audio.setAttribute('webkit-playsinline', '');
+    audio.volume = 0.5;
+    const runtimeWritable = Math.abs(audio.volume - 0.5) < 0.01;
+    this.volumeWritable = !isIOSLikeDevice() && runtimeWritable;
+    this.patchState({ isVolumeControllable: this.volumeWritable });
+    audio.volume = this.volumeWritable ? 0 : 1;
+    this.audio = audio;
+
+    const onTimeUpdate = () => {
+      if (!this.isUnlockingAudio && !audio.paused && audio.currentTime >= STABLE_PLAYBACK_SEC) {
+        if (this.consecutiveFailures > 0 || this.lastFailedAttempt !== null) {
+          this.resetFailureCircuit();
+        }
+        const activeTrackId = this.getActiveTrackId();
+        if (activeTrackId) {
+          if (this.activeBlobPlaybackTrackId === activeTrackId) {
+            this.preferBlobPlayback = true;
+          }
+          if (this.state.failedTrackIds.has(activeTrackId)) {
+            this.clearTrackFailedState(activeTrackId);
+          }
+        }
+      }
+      // 仅在歌单抽屉打开展示进度条时推送时间状态，避免全站每秒多次无效重渲染
+      if (this.state.isDrawerOpen) {
+        this.setProgress(audio.currentTime || 0);
+      }
+    };
+
+    const onLoadedMetadata = () => {
+      if (this.isUnlockingAudio) return;
+      if (Number.isFinite(audio.duration) && audio.duration > 0) {
+        this.setProgress(this.progress.currentTime, audio.duration);
+      }
+      if (this.pendingSeek !== null) {
+        const maxDur =
+          Number.isFinite(audio.duration) && audio.duration > 0
+            ? audio.duration
+            : this.progress.duration;
+        const clamped = Math.max(0, Math.min(maxDur || 0, this.pendingSeek));
+        this.pendingSeek = null;
+        audio.currentTime = clamped;
+        this.setProgress(clamped);
+      }
+      this.patchState({ isBuffering: false });
+    };
+
+    const onWaiting = () => {
+      if (this.isUnlockingAudio) return;
+      if (this.shouldBePlaying && !this.userPaused) {
+        this.patchState({ isBuffering: true });
+      }
+    };
+
+    const onCanPlay = () => {
+      if (this.isUnlockingAudio) return;
+      this.patchState({ isBuffering: false });
+    };
+
+    const onEnded = () => {
+      if (this.isUnlockingAudio) return;
+      if (this.userPaused || !this.shouldBePlaying) {
+        this.patchState({ isPlaying: false });
+        return;
+      }
+      if (this.countdownFadeActive) {
+        this.iosFade?.stopActiveFade();
+        return;
+      }
+
+      // 防御部分浏览器（如 iPad Safari 缓存/管线异常）在未真正播放时直接触发 ended 引发无限切歌
+      const curTrack = this.state.currentTrack;
+      const expectedDur = curTrack?.duration || 0;
+      const now = performance.now();
+      const elapsedMs = now - this.trackPlayStartedAt;
+      const recentlySeeked = now - this.lastUserSeekAt < 5000;
+      const curTime = Number.isFinite(audio.currentTime) ? audio.currentTime : 0;
+      const actualDur = Number.isFinite(audio.duration) ? audio.duration : NaN;
+      const isPrematureEnded =
+        expectedDur > 10 &&
+        !recentlySeeked &&
+        (curTime < 3 ||
+          (Number.isFinite(actualDur) && actualDur < expectedDur * 0.5) ||
+          elapsedMs < 1500);
+      if (isPrematureEnded && curTrack) {
+        this.handleTrackFailure(curTrack);
+        return;
+      }
+
+      const queuedTrackId = this.queuedNextTrackId;
+      if (queuedTrackId) {
+        this.queuedNextTrackId = null;
+        const queuedIdx = this.state.tracks.findIndex((track) => track.id === queuedTrackId);
+        if (queuedIdx >= 0) {
+          void this.loadAndPlayIndex(queuedIdx, { skipFadeOut: true });
+          return;
+        }
+      }
+      if (this.state.playMode === 'repeat-one') {
+        audio.currentTime = 0;
+        const token = ++this.switchToken;
+        void this.attemptPlayWithFadeIn(token);
+        return;
+      }
+      const nextIdx = this.pickNextIndex(this.state.currentIndex, 1, false);
+      if (nextIdx >= 0) {
+        void this.loadAndPlayIndex(nextIdx, { skipFadeOut: true });
+      }
+    };
+
+    const onError = () => {
+      if (this.isUnlockingAudio) return;
+      const failedTrackId = audio.getAttribute('data-track-id');
+      const track =
+        (failedTrackId ? this.state.tracks.find((t) => t.id === failedTrackId) : undefined) ??
+        this.state.currentTrack;
+      if (!track) return;
+      if (this.targetTrackId && track.id !== this.targetTrackId) return;
+      this.handleTrackFailure(track);
+    };
+
+    const onNativePause = () => {
+      if (
+        this.isUnlockingAudio ||
+        audio.ended ||
+        this.isSwitching ||
+        this.state.isBuffering ||
+        this.userPaused ||
+        !this.shouldBePlaying
+      ) {
+        return;
+      }
+      this.cancelFade();
+      this.iosFade?.stopActiveFade();
+      this.clearCountdownFallbackTimer();
+      this.shouldBePlaying = false;
+      this.userPaused = true;
+      this.patchState({ isPlaying: false, isBuffering: false });
+    };
+
+    const onNativePlay = () => {
+      if (this.isUnlockingAudio) return;
+      this.audioUnlocked = true;
+      if (this.isSwitching) return;
+      if (this.userPaused || !this.shouldBePlaying) {
+        this.shouldBePlaying = true;
+        this.userPaused = false;
+        if (this.volumeWritable && !this.countdownFadeActive) {
+          audio.volume = this.getTargetVolume();
+        }
+      }
+      this.patchState({ isPlaying: true, isBuffering: false });
+    };
+
+    audio.addEventListener('timeupdate', onTimeUpdate);
+    audio.addEventListener('loadedmetadata', onLoadedMetadata);
+    audio.addEventListener('waiting', onWaiting);
+    audio.addEventListener('canplay', onCanPlay);
+    audio.addEventListener('ended', onEnded);
+    audio.addEventListener('error', onError);
+    audio.addEventListener('pause', onNativePause);
+    audio.addEventListener('play', onNativePlay);
+
+    this.unbindAudioEvents = () => {
+      audio.removeEventListener('timeupdate', onTimeUpdate);
+      audio.removeEventListener('loadedmetadata', onLoadedMetadata);
+      audio.removeEventListener('waiting', onWaiting);
+      audio.removeEventListener('canplay', onCanPlay);
+      audio.removeEventListener('ended', onEnded);
+      audio.removeEventListener('error', onError);
+      audio.removeEventListener('pause', onNativePause);
+      audio.removeEventListener('play', onNativePlay);
+    };
+
+    const handleOnline = () => {
+      if (this.state.failedTrackIds.size > 0) {
+        this.patchState({ failedTrackIds: new Set() });
+      }
+      this.resetFailureCircuit();
+
+      if (!this.countdownFadeActive && this.shouldBePlaying && !this.userPaused && audio.paused) {
+        const resumePos = audio.currentTime || 0;
+        const currentTrack = this.state.currentTrack;
+        if (currentTrack) {
+          this.flashNotice('网络已恢复，正在续播…', 2000);
+          this.pendingSeek = resumePos > 0 ? resumePos : null;
+          const token = ++this.switchToken;
+          if (this.preferBlobPlayback) {
+            this.blobRetriedTrackId = currentTrack.id;
+            void this.loadAndPlayTrackViaBlob(currentTrack, { token, retryOnAutoplayBlock: true });
+          } else {
+            this.loadAudioSource(currentTrack, { forPlayback: true, forceReload: true });
+            void this.attemptPlayWithFadeIn(token);
+          }
+        }
+      }
+    };
+
+    const handleVisibility = () => {
+      if (document.visibilityState === 'hidden') {
+        // 仅短淡入/暂停淡出在退后台时立即收敛；长淡出交由定时采样继续在后台平滑推进
+        if (
+          this.fadeTarget !== null &&
+          this.fadeDuration <= SHORT_FADE_COMMIT_THRESHOLD_MS &&
+          (this.fadeRafId !== null || this.fadeIntervalId !== null)
+        ) {
+          const target = this.fadeTarget;
+          this.cancelFade();
+          audio.volume = target;
+        }
+        return;
+      }
+      this.iosFade?.resumeIfNeeded();
+      if (!this.countdownFadeActive && this.shouldBePlaying && !this.userPaused && audio.paused) {
+        const token = ++this.switchToken;
+        void this.attemptPlayWithFadeIn(token);
+      }
+    };
+
+    window.addEventListener('online', handleOnline);
+    document.addEventListener('visibilitychange', handleVisibility);
+    this.unbindWindowEvents = () => {
+      window.removeEventListener('online', handleOnline);
+      document.removeEventListener('visibilitychange', handleVisibility);
+    };
+
+    this.unbindMediaSession = bindMediaSessionActions({
+      onPlay: () => {
+        if (!this.shouldBePlaying) this.togglePlay();
+      },
+      onPause: () => {
+        if (this.shouldBePlaying) this.togglePlay();
+      },
+      onPrev: () => this.prevTrack(),
+      onNext: () => this.nextTrack(),
+    });
+
+    void this.fetchPlaylist();
+  }
+
+  public dispose(): void {
+    this.disposed = true;
+    this.playlistAbort?.abort();
+    this.playlistAbort = null;
+    this.unbindMediaSession?.();
+    this.unbindMediaSession = null;
+    this.unbindWindowEvents?.();
+    this.unbindWindowEvents = null;
+    this.cancelFade();
+    this.clearSkipTimer();
+    this.clearAutoplayRecovery();
+    this.clearCountdownFadeState();
+    this.iosFade?.dispose();
+    this.iosFade = null;
+    this.abortBlobFetch();
+    this.revokeActiveBlobUrl();
+    releasePlaybackAudioSession(RADIO_SESSION_OWNER);
+    if (this.noticeTimerId !== null) {
+      window.clearTimeout(this.noticeTimerId);
+      this.noticeTimerId = null;
+    }
+    if (this.audio) {
+      this.audio.pause();
+      this.unbindAudioEvents?.();
+      this.unbindAudioEvents = null;
+      this.audio.src = '';
+      this.audio = null;
+    }
+  }
+
+  private async fetchPlaylist(): Promise<void> {
+    this.playlistAbort?.abort();
+    const controller = new AbortController();
+    this.playlistAbort = controller;
+
+    try {
+      const res = await fetch(resolveAsset('playlist.json'), { signal: controller.signal });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = (await res.json()) as Track[];
+      if (this.disposed || controller.signal.aborted) return;
+
+      this.patchState({ tracks: data, isLoadingList: false });
+
+      if (data.length > 0 && this.state.currentIndex < 0) {
+        const pendingId = this.pendingTrackId;
+        this.pendingTrackId = null;
+        const pendingIdx = pendingId ? data.findIndex((t) => t.id === pendingId) : -1;
+        const initialIndex = pendingIdx >= 0 ? pendingIdx : Math.floor(Math.random() * data.length);
+        if (this.pendingStartOnLoad && !this.userPaused) {
+          this.pendingStartOnLoad = false;
+          const track = this.syncSelectedTrackState(initialIndex);
+          if (track) {
+            this.loadAudioSource(track, { forPlayback: true });
+            const token = ++this.switchToken;
+            void this.attemptPlayWithFadeIn(token, { retryOnAutoplayBlock: true });
+          }
+        } else {
+          this.prepareTrackSource(initialIndex);
+        }
+      }
+    } catch {
+      if (!this.disposed && !controller.signal.aborted) {
+        this.patchState({ isLoadingList: false });
+        this.flashNotice('歌单配置加载失败，请稍后刷新页面重试', 4000);
+      }
+    }
+  }
+
+  private getActiveTrackId(): string {
+    return this.audio?.getAttribute('data-track-id') ?? this.state.currentTrack?.id ?? '';
+  }
+
+  private getTargetVolume(): number {
+    return this.state.isMuted ? 0 : this.state.volume * this.duckFactor;
+  }
+
+  private flashNotice(msg: string, ms = 2600): void {
+    this.patchState({ statusNotice: msg });
+    if (this.noticeTimerId !== null) {
+      window.clearTimeout(this.noticeTimerId);
+    }
+    this.noticeTimerId = window.setTimeout(() => {
+      this.patchState({ statusNotice: null });
+      this.noticeTimerId = null;
+    }, ms);
+  }
+
+  private syncAudioMuted(): void {
+    const audio = this.audio;
+    if (!audio) return;
+    const userMuted = this.state.isMuted || (this.volumeWritable && this.state.volume <= 0.001);
+    audio.muted = userMuted || this.countdownMuted;
+  }
+
+  private clearCountdownFallbackTimer(): void {
+    if (this.countdownFallbackTimerId !== null) {
+      window.clearTimeout(this.countdownFallbackTimerId);
+      this.countdownFallbackTimerId = null;
+    }
+  }
+
+  private getIOSFadeHooks(): IOSFadeHooks {
+    return {
+      getAudio: () => this.audio,
+      getActiveTrackId: () => this.getActiveTrackId(),
+      isFadeWindowActive: () => this.countdownFadeActive,
+      isCountdownMuted: () => this.countdownMuted,
+      getFadeEndAt: () => this.countdownFadeEndAt,
+      canTakeOverDecode: () =>
+        Boolean(
+          this.audio &&
+            !this.audio.paused &&
+            this.shouldBePlaying &&
+            !this.userPaused &&
+            !this.state.isMuted,
+        ),
+      muteForCountdown: () => {
+        this.countdownMuted = true;
+        this.syncAudioMuted();
+      },
+      clearFallbackTimer: () => this.clearCountdownFallbackTimer(),
+    };
+  }
+
+  private clearCountdownFadeState(): void {
+    this.countdownFadeActive = false;
+    this.countdownFadeEndAt = null;
+    this.clearCountdownFallbackTimer();
+    this.iosFade?.stopActiveFade();
+    if (this.countdownMuted) {
+      this.countdownMuted = false;
+      this.syncAudioMuted();
+    }
+  }
+
+  private cancelFade(): void {
+    if (this.fadeRafId !== null) {
+      window.cancelAnimationFrame(this.fadeRafId);
+      this.fadeRafId = null;
+    }
+    if (this.fadeIntervalId !== null) {
+      window.clearInterval(this.fadeIntervalId);
+      this.fadeIntervalId = null;
+    }
+    this.fadeDuration = 0;
+    this.fadeTarget = null;
+    if (this.fadeResolve) {
+      const resolve = this.fadeResolve;
+      this.fadeResolve = null;
+      resolve();
+    }
+  }
+
+  private clearSkipTimer(): void {
+    if (this.skipTimerId !== null) {
+      window.clearTimeout(this.skipTimerId);
+      this.skipTimerId = null;
+    }
+  }
+
+  private fadeVolume(from: number, to: number, durationMs: number): Promise<void> {
+    this.cancelFade();
+    const audio = this.audio;
+    if (!audio || !this.volumeWritable) return Promise.resolve();
+
+    const safeFrom = Math.max(0, Math.min(1, from));
+    const safeTo = Math.max(0, Math.min(1, to));
+    if (durationMs <= 0 || Math.abs(safeFrom - safeTo) < 0.002) {
+      audio.volume = safeTo;
+      return Promise.resolve();
+    }
+
+    return new Promise((resolve) => {
+      this.fadeResolve = resolve;
+      this.fadeTarget = safeTo;
+      this.fadeDuration = durationMs;
+      const start = performance.now();
+      audio.volume = safeFrom;
+
+      const tick = () => {
+        const progress = Math.min(1, (performance.now() - start) / durationMs);
+        const eased =
+          progress < 0.5
+            ? 2 * progress * progress
+            : 1 - Math.pow(-2 * progress + 2, 2) / 2;
+        audio.volume = Math.max(0, Math.min(1, safeFrom + (safeTo - safeFrom) * eased));
+        if (progress >= 1) {
+          this.cancelFade();
+          return true;
+        }
+        return false;
+      };
+
+      const step = () => {
+        if (!tick()) {
+          this.fadeRafId = window.requestAnimationFrame(step);
+        }
+      };
+
+      this.fadeRafId = window.requestAnimationFrame(step);
+      // 后台标签页或窗口遮挡时 rAF 会暂停，用定时采样兜底推进同一时间轴
+      this.fadeIntervalId = window.setInterval(() => {
+        tick();
+      }, 100);
+    });
+  }
+
+  private clearAutoplayRecovery(): void {
+    this.pendingAutoplayRecovery = false;
+    this.cleanupAutoplayRecovery?.();
+    this.cleanupAutoplayRecovery = null;
+  }
+
+  private unlockPlaybackElement(): void {
+    const audio = this.audio;
+    if (
+      !audio ||
+      this.audioUnlocked ||
+      this.isUnlockingAudio ||
+      !audio.paused ||
+      this.shouldBePlaying ||
+      !this.userPaused
+    ) {
+      return;
+    }
+
+    this.isUnlockingAudio = true;
+    const prevMuted = audio.muted;
+    const prevTrackId = audio.getAttribute('data-track-id');
+    const prevSrc = audio.getAttribute('src');
+
+    audio.muted = true;
+    audio.removeAttribute('data-track-id');
+    audio.src = SILENT_WAV_DATA_URL;
+
+    const finishUnlock = (unlocked: boolean) => {
+      if (unlocked) this.audioUnlocked = true;
+      if (!this.isUnlockingAudio) return;
+      this.isUnlockingAudio = false;
+
+      if (this.shouldBePlaying || !this.userPaused) {
+        this.syncAudioMuted();
+        return;
+      }
+
+      audio.pause();
+      if (prevTrackId && prevSrc) {
+        audio.setAttribute('data-track-id', prevTrackId);
+        audio.src = prevSrc;
+      } else {
+        audio.removeAttribute('data-track-id');
+        audio.removeAttribute('src');
+      }
+      audio.muted = prevMuted;
+      this.syncAudioMuted();
+    };
+
+    try {
+      const playPromise = audio.play();
+      if (playPromise && typeof playPromise.then === 'function') {
+        playPromise.then(
+          () => finishUnlock(true),
+          () => finishUnlock(false),
+        );
+      } else {
+        finishUnlock(true);
+      }
+    } catch {
+      finishUnlock(false);
+    }
+  }
+
+  private pickNextIndex(fromIdx: number, direction: 1 | -1, manual: boolean): number {
+    const { nextIndex, nextShuffleBag } = pickNextTrackIndex({
+      tracks: this.state.tracks,
+      failedIds: this.state.failedTrackIds,
+      playMode: this.state.playMode,
+      shuffleBag: this.shuffleBag,
+      fromIdx,
+      direction,
+      manual,
+    });
+    this.shuffleBag = nextShuffleBag;
+    return nextIndex;
+  }
+
+  private syncSelectedTrackState(index: number): Track | null {
+    const list = this.state.tracks;
+    if (index < 0 || index >= list.length) return null;
+
+    const track = list[index];
+    this.targetTrackId = track.id;
+    if (this.shuffleBag.length > 0) {
+      this.shuffleBag = this.shuffleBag.filter((id) => id !== track.id);
+    }
+    this.pendingSeek = null;
+    this.patchState({ currentIndex: index });
+    this.setProgress(0, track.duration || 0);
+    return track;
+  }
+
+  private clearTrackFailedState(trackId: string): void {
+    if (!this.state.failedTrackIds.has(trackId)) return;
+    const nextSet = new Set(this.state.failedTrackIds);
+    nextSet.delete(trackId);
+    this.patchState({ failedTrackIds: nextSet });
+  }
+
+  private resetFailureCircuit(): void {
+    this.consecutiveFailures = 0;
+    this.lastFailedAttempt = null;
+    this.blobRetriedTrackId = null;
+  }
+
+  private abortBlobFetch(): void {
+    this.blobFetchAbort?.abort();
+    this.blobFetchAbort = null;
+  }
+
+  private revokeActiveBlobUrl(): void {
+    const prevUrl = this.activeBlobUrl;
+    this.activeBlobUrl = null;
+    this.activeBlobPlaybackTrackId = null;
+    if (prevUrl) {
+      URL.revokeObjectURL(prevUrl);
+    }
+  }
+
+  private loadAudioSource(
+    track: Track,
+    options?: { forceReload?: boolean; forPlayback?: boolean },
+  ): void {
+    const audio = this.audio;
+    if (!audio) return;
+
+    const forceReload = options?.forceReload ?? false;
+    const forPlayback = options?.forPlayback ?? false;
+    const isDifferentTrack = audio.getAttribute('data-track-id') !== track.id;
+    const needsInitForPlayback =
+      forPlayback && (audio.readyState === 0 || audio.preload === 'none');
+
+    if (forceReload || isDifferentTrack || !audio.src || audio.error || needsInitForPlayback) {
+      this.abortBlobFetch();
+      this.revokeActiveBlobUrl();
+      const nextSrc = resolveAsset(track.audio);
+      const deferPreload = !forPlayback && isIOSLikeDevice();
+      audio.setAttribute('data-track-id', track.id);
+      audio.preload = forPlayback ? 'auto' : deferPreload ? 'none' : 'metadata';
+      audio.src = nextSrc;
+      // iOS/iPadOS 在无用户手势的待命阶段不主动 load()，避免 Safari 预加载节流产生 0 时长僵尸流
+      if (!deferPreload) {
+        audio.load();
+      }
+    }
+  }
+
+  private prepareTrackSource(index: number): Track | null {
+    const track = this.syncSelectedTrackState(index);
+    if (!track) return null;
+    this.loadAudioSource(track, { forPlayback: false });
+    return track;
+  }
+
+  private async applyCountdownFade(remainingMs: number, fromVol: number): Promise<void> {
+    const audio = this.audio;
+    if (!audio) return;
+
+    if (this.volumeWritable) {
+      if (remainingMs <= 0) {
+        this.cancelFade();
+        audio.volume = 0;
+        if (audio.volume > 0.05) {
+          this.countdownMuted = true;
+          this.syncAudioMuted();
+        }
+        return;
+      }
+      await this.fadeVolume(fromVol, 0, remainingMs);
+      // 兼容 macOS AirPlay 等运行时 audio.volume 突变为只读的场景
+      if (this.countdownFadeActive && audio.volume > 0.05) {
+        this.countdownMuted = true;
+        this.syncAudioMuted();
+      }
+      return;
+    }
+
+    if (remainingMs <= 0) {
+      this.countdownMuted = true;
+      this.syncAudioMuted();
+      return;
+    }
+
+    const trackId = this.getActiveTrackId();
+    const started = trackId
+      ? Boolean(this.iosFade?.startFade(trackId, remainingMs, this.getIOSFadeHooks()))
+      : false;
+    if (!started) {
+      this.clearCountdownFallbackTimer();
+      this.countdownFallbackTimerId = window.setTimeout(() => {
+        this.countdownFallbackTimerId = null;
+        if (!this.countdownFadeActive || this.iosFade?.hasActiveFade()) return;
+        this.countdownMuted = true;
+        this.syncAudioMuted();
+      }, remainingMs);
+    }
+  }
+
+  private startTrackPlayback(track: Track, token: number, hadFailed: boolean): void {
+    const audio = this.audio;
+    if (!audio) return;
+
+    this.patchState({ isBuffering: true });
+    const isBlobReady =
+      this.activeBlobPlaybackTrackId === track.id &&
+      Boolean(this.activeBlobUrl) &&
+      !audio.error &&
+      !hadFailed;
+
+    if (this.preferBlobPlayback && !isBlobReady) {
+      this.blobRetriedTrackId = track.id;
+      void this.loadAndPlayTrackViaBlob(track, { token, retryOnAutoplayBlock: true });
+      return;
+    }
+
+    this.loadAudioSource(track, {
+      forPlayback: true,
+      forceReload: Boolean(audio.error || hadFailed),
+    });
+    void this.attemptPlayWithFadeIn(token);
+  }
+
+  private async attemptPlayWithFadeIn(
+    token: number,
+    options?: { retryOnAutoplayBlock?: boolean },
+  ): Promise<void> {
+    const audio = this.audio;
+    if (!audio || this.userPaused || !this.shouldBePlaying) return;
+
+    acquirePlaybackAudioSession(RADIO_SESSION_OWNER);
+
+    if (this.isUnlockingAudio) {
+      this.isUnlockingAudio = false;
+      this.syncAudioMuted();
+    }
+
+    this.cancelFade();
+    const startVol = audio.paused ? 0 : audio.volume;
+    if (this.volumeWritable) {
+      if (audio.paused) audio.volume = 0;
+    } else {
+      audio.volume = 1;
+    }
+
+    try {
+      this.trackPlayStartedAt = performance.now();
+      await audio.play();
+      if (this.switchToken !== token || this.userPaused || !this.shouldBePlaying) {
+        audio.pause();
+        return;
+      }
+      this.audioUnlocked = true;
+      this.clearAutoplayRecovery();
+      this.patchState({ isPlaying: true, isBuffering: false });
+
+      if (this.countdownFadeActive) {
+        const remainingMs = Math.max(0, (this.countdownFadeEndAt ?? 0) - performance.now());
+        const fromVol = startVol > 0.01 ? startVol : this.getTargetVolume();
+        await this.applyCountdownFade(remainingMs, fromVol);
+        return;
+      }
+
+      await this.fadeVolume(startVol, this.getTargetVolume(), FADE_IN_MS);
+    } catch (err) {
+      if (this.switchToken !== token) return;
+      const name = err instanceof DOMException ? err.name : '';
+      if (name === 'AbortError') return;
+
+      if (name === 'NotSupportedError' || audio.error) {
+        const failedTrackId = audio.getAttribute('data-track-id');
+        const failedTrack =
+          (failedTrackId ? this.state.tracks.find((t) => t.id === failedTrackId) : undefined) ??
+          this.state.currentTrack;
+        if (failedTrack && (!this.targetTrackId || failedTrack.id === this.targetTrackId)) {
+          this.handleTrackFailure(failedTrack);
+        }
+        return;
+      }
+
+      this.shouldBePlaying = false;
+      this.userPaused = true;
+      this.patchState({ isPlaying: false, isBuffering: false });
+      if (name === 'NotAllowedError') {
+        if (options?.retryOnAutoplayBlock) {
+          this.armAutoplayRecovery();
+        } else {
+          this.flashNotice('浏览器拦截了本次播放，请再次点击播放按钮');
+        }
+      } else {
+        this.flashNotice('播放未能启动，请再次点击播放按钮');
+      }
+    }
+  }
+
+  private armAutoplayRecovery(): void {
+    this.clearAutoplayRecovery();
+    this.pendingAutoplayRecovery = true;
+
+    const recoverPlayback = (event: Event) => {
+      if (!this.pendingAutoplayRecovery) return;
+      const target = event.target;
+      if (target instanceof Element && target.closest('[data-radio-dock="true"]')) {
+        this.clearAutoplayRecovery();
+        return;
+      }
+      this.clearAutoplayRecovery();
+      const curAudio = this.audio;
+      const curTrack = this.state.currentTrack;
+      if (!curAudio || !curTrack) return;
+      this.resetFailureCircuit();
+      this.clearTrackFailedState(curTrack.id);
+      if (
+        curAudio.getAttribute('data-track-id') !== curTrack.id ||
+        curAudio.error ||
+        !curAudio.src
+      ) {
+        this.loadAudioSource(curTrack, { forPlayback: true, forceReload: true });
+      }
+      this.userPaused = false;
+      this.shouldBePlaying = true;
+      const retryToken = ++this.switchToken;
+      this.patchState({ isBuffering: true });
+      void this.attemptPlayWithFadeIn(retryToken);
+    };
+
+    const events = ['pointerdown', 'touchstart', 'click', 'keydown'] as const;
+    events.forEach((ev) => window.addEventListener(ev, recoverPlayback, { capture: true }));
+    this.cleanupAutoplayRecovery = () => {
+      events.forEach((ev) => window.removeEventListener(ev, recoverPlayback, true));
+    };
+  }
+
+  // 通过整包 fetch -> Blob URL 绕过 Safari 流式 Range 分片或损坏缓存导致的 0 秒结束与加载异常
+  private async loadAndPlayTrackViaBlob(
+    track: Track,
+    options?: {
+      token?: number;
+      retryOnAutoplayBlock?: boolean;
+      cacheMode?: RequestCache;
+    },
+  ): Promise<void> {
+    const audio = this.audio;
+    if (!audio) return;
+
+    this.abortBlobFetch();
+    const controller = new AbortController();
+    this.blobFetchAbort = controller;
+    const token = options?.token ?? ++this.switchToken;
+
+    this.isSwitching = true;
+    this.patchState({ isBuffering: true });
+
+    try {
+      const res = await fetch(resolveAsset(track.audio), {
+        signal: controller.signal,
+        cache: options?.cacheMode ?? 'default',
+      });
+      const contentType = (res.headers.get('content-type') || '').toLowerCase();
+      if (!res.ok || contentType.includes('text/html')) {
+        throw new Error('Invalid audio response');
+      }
+      const buf = await res.arrayBuffer();
+      if (buf.byteLength <= 1024) {
+        throw new Error('Truncated audio response');
+      }
+      if (
+        controller.signal.aborted ||
+        this.switchToken !== token ||
+        this.userPaused ||
+        !this.shouldBePlaying
+      ) {
+        return;
+      }
+
+      const blobUrl = URL.createObjectURL(new Blob([buf], { type: 'audio/mpeg' }));
+      this.revokeActiveBlobUrl();
+      this.activeBlobUrl = blobUrl;
+      this.activeBlobPlaybackTrackId = track.id;
+
+      audio.setAttribute('data-track-id', track.id);
+      audio.preload = 'auto';
+      audio.src = blobUrl;
+      audio.load();
+
+      await this.attemptPlayWithFadeIn(token, {
+        retryOnAutoplayBlock: options?.retryOnAutoplayBlock ?? true,
+      });
+    } catch (err) {
+      if (controller.signal.aborted || (err instanceof DOMException && err.name === 'AbortError')) {
+        return;
+      }
+      if (this.switchToken === token && this.shouldBePlaying && !this.userPaused) {
+        this.handleTrackFailure(track, { skipBlobFallback: true });
+      }
+    } finally {
+      if (this.blobFetchAbort === controller) {
+        this.blobFetchAbort = null;
+      }
+      if (this.switchToken === token) {
+        this.isSwitching = false;
+      }
+    }
+  }
+
+  private pushHistory(index: number): void {
+    if (index < 0) return;
+    if (this.history[this.history.length - 1] === index) return;
+    this.history.push(index);
+    if (this.history.length > MAX_PLAY_HISTORY) {
+      this.history.shift();
+    }
+  }
+
+  private async loadAndPlayIndex(
+    index: number,
+    options?: {
+      skipFadeOut?: boolean;
+      recordHistory?: boolean;
+      restart?: boolean;
+      retryOnAutoplayBlock?: boolean;
+    },
+  ): Promise<void> {
+    const audio = this.audio;
+    const list = this.state.tracks;
+    if (!audio || index < 0 || index >= list.length) return;
+
+    if (this.isUnlockingAudio) {
+      this.isUnlockingAudio = false;
+      this.syncAudioMuted();
+    }
+    this.clearAutoplayRecovery();
+
+    const prevIdx = this.state.currentIndex;
+    if (options?.recordHistory !== false && prevIdx >= 0 && prevIdx !== index) {
+      this.pushHistory(prevIdx);
+    }
+
+    this.clearSkipTimer();
+    const token = ++this.switchToken;
+    this.shouldBePlaying = true;
+    this.userPaused = false;
+
+    const track = this.syncSelectedTrackState(index);
+    if (!track) return;
+    this.isSwitching = true;
+    this.patchState({ isBuffering: true });
+
+    try {
+      const isSameLoadedTrack = audio.getAttribute('data-track-id') === track.id;
+      if (!options?.skipFadeOut && this.volumeWritable && !audio.paused && audio.volume > 0.01) {
+        await this.fadeVolume(audio.volume, 0, SWITCH_FADE_OUT_MS);
+        if (this.switchToken !== token || this.userPaused) return;
+        audio.pause();
+      } else if (!audio.paused && (!options?.skipFadeOut || isSameLoadedTrack)) {
+        audio.pause();
+      }
+
+      if (options?.restart && isSameLoadedTrack) {
+        audio.currentTime = 0;
+        this.setProgress(0);
+      }
+      this.blobRetriedTrackId = null;
+      if (
+        this.preferBlobPlayback &&
+        (!isSameLoadedTrack || !this.activeBlobUrl || audio.error)
+      ) {
+        this.blobRetriedTrackId = track.id;
+        await this.loadAndPlayTrackViaBlob(track, {
+          token,
+          retryOnAutoplayBlock: options?.retryOnAutoplayBlock,
+        });
+      } else {
+        this.loadAudioSource(track, { forPlayback: true });
+        await this.attemptPlayWithFadeIn(token, {
+          retryOnAutoplayBlock: options?.retryOnAutoplayBlock,
+        });
+      }
+    } finally {
+      if (this.switchToken === token) {
+        this.isSwitching = false;
+      }
+    }
+  }
+
+  private handleTrackFailure(
+    failedTrack: Track,
+    options?: { skipBlobFallback?: boolean },
+  ): void {
+    const currentToken = this.switchToken;
+    if (
+      this.lastFailedAttempt &&
+      this.lastFailedAttempt.token === currentToken &&
+      this.lastFailedAttempt.trackId === failedTrack.id
+    ) {
+      return;
+    }
+    this.lastFailedAttempt = { token: currentToken, trackId: failedTrack.id };
+
+    if (this.userPaused || !this.shouldBePlaying) {
+      const nextSet = new Set(this.state.failedTrackIds);
+      nextSet.add(failedTrack.id);
+      this.patchState({ failedTrackIds: nextSet, isPlaying: false, isBuffering: false });
+      return;
+    }
+
+    if (!options?.skipBlobFallback && this.blobRetriedTrackId !== failedTrack.id) {
+      this.blobRetriedTrackId = failedTrack.id;
+      this.clearSkipTimer();
+      void this.loadAndPlayTrackViaBlob(failedTrack, {
+        retryOnAutoplayBlock: true,
+        cacheMode: 'reload',
+      });
+      return;
+    }
+
+    const nextSet = new Set(this.state.failedTrackIds);
+    nextSet.add(failedTrack.id);
+    this.patchState({ failedTrackIds: nextSet, isPlaying: false, isBuffering: false });
+
+    this.consecutiveFailures += 1;
+
+    const allFailed = this.state.tracks.length > 0 && nextSet.size >= this.state.tracks.length;
+    const circuitBroken = this.consecutiveFailures >= MAX_CONSECUTIVE_FAILURES;
+
+    if (allFailed || circuitBroken) {
+      this.clearSkipTimer();
+      this.shouldBePlaying = false;
+      this.userPaused = true;
+      this.flashNotice(
+        allFailed
+          ? '当前音频暂无法加载，请检查网络后刷新重试'
+          : '当前网络或浏览器暂无法加载音频，已暂停自动切歌，请稍后重试',
+        CIRCUIT_BREAK_NOTICE_MS,
+      );
+      return;
+    }
+
+    this.flashNotice(`《${failedTrack.title}》加载失败，2.5 秒后自动切换下一首`, ERROR_SKIP_DELAY_MS);
+    this.clearSkipTimer();
+    this.skipTimerId = window.setTimeout(() => {
+      this.skipTimerId = null;
+      if (this.userPaused || !this.shouldBePlaying) return;
+      const nextIdx = this.pickNextIndex(this.state.currentIndex, 1, true);
+      if (nextIdx >= 0) {
+        void this.loadAndPlayIndex(nextIdx, { skipFadeOut: true });
+      }
+    }, ERROR_SKIP_DELAY_MS);
+  }
+
+  // --- 对外 Actions ---
+
+  public setDrawerOpen(open: boolean): void {
+    this.patchState({ isDrawerOpen: open });
+    if (open && this.audio) {
+      const dur =
+        Number.isFinite(this.audio.duration) && this.audio.duration > 0
+          ? this.audio.duration
+          : this.progress.duration;
+      this.setProgress(this.audio.currentTime || 0, dur);
+    }
+  }
+
+  public preloadTrackById(trackId: string): void {
+    if (this.preloadedTrackIds.has(trackId)) return;
+    const track = this.state.tracks.find((item) => item.id === trackId);
+    if (!track) return;
+
+    this.preloadedTrackIds.add(trackId);
+    void fetch(resolveAsset(track.audio))
+      .then((res) => (res.ok ? res.blob() : null))
+      .catch(() => {
+        this.preloadedTrackIds.delete(trackId);
+      });
+  }
+
+  public prepareFadeOut(fromUserGesture = false): void {
+    if (fromUserGesture) {
+      this.unlockPlaybackElement();
+    }
+    if (this.volumeWritable) return;
+    const trackId = this.getActiveTrackId();
+    const track = trackId ? this.state.tracks.find((item) => item.id === trackId) : undefined;
+    this.iosFade?.prepare(fromUserGesture, track, this.getIOSFadeHooks());
+  }
+
+  public releaseFadeOutResources(): void {
+    this.iosFade?.release();
+  }
+
+  public startPlayback(): void {
+    const audio = this.audio;
+    if (!audio) return;
+    if (this.shouldBePlaying && !this.userPaused && !audio.paused) return;
+
+    this.clearAutoplayRecovery();
+    this.clearCountdownFadeState();
+    this.clearSkipTimer();
+    this.resetFailureCircuit();
+    this.userPaused = false;
+    this.shouldBePlaying = true;
+
+    if (this.state.tracks.length === 0) {
+      this.pendingStartOnLoad = true;
+      return;
+    }
+
+    const targetTrack =
+      this.state.currentIndex < 0
+        ? this.syncSelectedTrackState(Math.floor(Math.random() * this.state.tracks.length))
+        : this.state.currentTrack;
+    if (!targetTrack) return;
+
+    const hadFailed = this.state.failedTrackIds.has(targetTrack.id);
+    if (hadFailed) this.clearTrackFailedState(targetTrack.id);
+
+    const token = ++this.switchToken;
+    this.startTrackPlayback(targetTrack, token, hadFailed);
+  }
+
+  public togglePlay(): void {
+    const audio = this.audio;
+    if (!audio || this.state.tracks.length === 0) return;
+
+    this.clearAutoplayRecovery();
+    this.clearCountdownFadeState();
+    this.clearSkipTimer();
+    const token = ++this.switchToken;
+
+    if (this.shouldBePlaying) {
+      this.abortBlobFetch();
+      this.userPaused = true;
+      this.shouldBePlaying = false;
+      this.patchState({ isPlaying: false, isBuffering: false });
+
+      if (this.volumeWritable && !audio.paused && audio.volume > 0.01) {
+        void this.fadeVolume(audio.volume, 0, FADE_OUT_MS).then(() => {
+          if (this.switchToken === token) {
+            audio.pause();
+          }
+        });
+      } else {
+        this.cancelFade();
+        audio.pause();
+      }
+      return;
+    }
+
+    if (this.state.currentIndex < 0) {
+      this.resetFailureCircuit();
+      void this.loadAndPlayIndex(0, { skipFadeOut: true });
+      return;
+    }
+
+    this.resetFailureCircuit();
+    const curTrack = this.state.currentTrack;
+    if (!curTrack) return;
+    const hadFailed = this.state.failedTrackIds.has(curTrack.id);
+    if (hadFailed) this.clearTrackFailedState(curTrack.id);
+
+    this.userPaused = false;
+    this.shouldBePlaying = true;
+    this.startTrackPlayback(curTrack, token, hadFailed);
+  }
+
+  public playTrackById(trackId: string): void {
+    const idx = this.state.tracks.findIndex((t) => t.id === trackId);
+    if (idx < 0) return;
+
+    this.clearAutoplayRecovery();
+    this.clearCountdownFadeState();
+    this.queuedNextTrackId = null;
+
+    if (idx === this.state.currentIndex && this.targetTrackId === trackId) {
+      this.togglePlay();
+      return;
+    }
+
+    if (this.state.failedTrackIds.has(trackId)) {
+      this.clearTrackFailedState(trackId);
+    }
+
+    this.resetFailureCircuit();
+    void this.loadAndPlayIndex(idx);
+  }
+
+  public fadeOutForDuration(durationMs: number): void {
+    const audio = this.audio;
+    if (!audio) return;
+
+    const safeDurationMs = Math.max(0, durationMs);
+    this.countdownFadeActive = true;
+    this.countdownFadeEndAt = performance.now() + safeDurationMs;
+    this.clearCountdownFallbackTimer();
+    this.iosFade?.stopActiveFade();
+
+    if (this.userPaused || !this.shouldBePlaying || this.state.isMuted || audio.paused) {
+      return;
+    }
+
+    void this.applyCountdownFade(safeDurationMs, audio.volume);
+  }
+
+  public restoreVolume(): void {
+    this.clearAutoplayRecovery();
+    this.clearCountdownFadeState();
+    const audio = this.audio;
+    if (
+      !audio ||
+      audio.paused ||
+      !this.volumeWritable ||
+      !this.shouldBePlaying ||
+      this.userPaused
+    ) {
+      return;
+    }
+    void this.fadeVolume(audio.volume, this.getTargetVolume(), FADE_IN_MS);
+  }
+
+  public playTrackSequence(trackId: string, nextTrackId: string): void {
+    this.clearAutoplayRecovery();
+    this.clearCountdownFadeState();
+    this.resetFailureCircuit();
+
+    if (this.state.failedTrackIds.has(trackId) || this.state.failedTrackIds.has(nextTrackId)) {
+      const nextSet = new Set(this.state.failedTrackIds);
+      nextSet.delete(trackId);
+      nextSet.delete(nextTrackId);
+      this.patchState({ failedTrackIds: nextSet });
+    }
+    if (this.state.tracks.length === 0) {
+      this.queuedNextTrackId = nextTrackId;
+      this.pendingTrackId = trackId;
+      this.pendingStartOnLoad = true;
+      this.userPaused = false;
+      this.shouldBePlaying = true;
+      return;
+    }
+    const firstIdx = this.state.tracks.findIndex((track) => track.id === trackId);
+    if (firstIdx < 0) return;
+    this.queuedNextTrackId = nextTrackId;
+    const restart = this.audio?.getAttribute('data-track-id') === trackId;
+    void this.loadAndPlayIndex(firstIdx, {
+      restart,
+      skipFadeOut: true,
+      retryOnAutoplayBlock: true,
+    });
+  }
+
+  public ensureTrackPlaying(trackId: string, options?: { onceKey?: string }): void {
+    const audio = this.audio;
+    if (!audio) return;
+
+    const onceKey = options?.onceKey;
+    if (onceKey && this.onceTriggerKeys.has(onceKey)) return;
+
+    this.clearCountdownFadeState();
+
+    if (this.state.tracks.length === 0) {
+      if (onceKey) this.onceTriggerKeys.add(onceKey);
+      this.pendingTrackId = trackId;
+      this.pendingStartOnLoad = true;
+      this.userPaused = false;
+      this.shouldBePlaying = true;
+      return;
+    }
+
+    const idx = this.state.tracks.findIndex((t) => t.id === trackId);
+    if (idx < 0) return;
+
+    if (onceKey) this.onceTriggerKeys.add(onceKey);
+
+    if (
+      this.shouldBePlaying &&
+      !this.userPaused &&
+      this.targetTrackId === trackId &&
+      (!audio.paused || this.state.isBuffering)
+    ) {
+      return;
+    }
+
+    const isSameTrackLoaded =
+      idx === this.state.currentIndex && audio.getAttribute('data-track-id') === trackId;
+
+    if (isSameTrackLoaded) {
+      this.clearSkipTimer();
+      this.resetFailureCircuit();
+      const hadFailed = this.state.failedTrackIds.has(trackId);
+      if (hadFailed) this.clearTrackFailedState(trackId);
+
+      const curTrack = this.state.tracks[idx];
+      this.userPaused = false;
+      this.shouldBePlaying = true;
+      const token = ++this.switchToken;
+      this.startTrackPlayback(curTrack, token, hadFailed);
+      return;
+    }
+
+    if (this.state.failedTrackIds.has(trackId)) {
+      this.clearTrackFailedState(trackId);
+    }
+
+    this.resetFailureCircuit();
+    this.queuedNextTrackId = null;
+    void this.loadAndPlayIndex(idx);
+  }
+
+  public nextTrack(): void {
+    const nextIdx = this.pickNextIndex(this.state.currentIndex, 1, true);
+    if (nextIdx < 0) return;
+
+    this.clearCountdownFadeState();
+    this.queuedNextTrackId = null;
+
+    if (this.userPaused || !this.shouldBePlaying) {
+      if (this.state.currentIndex >= 0 && this.state.currentIndex !== nextIdx) {
+        this.pushHistory(this.state.currentIndex);
+      }
+      this.cancelFade();
+      this.audio?.pause();
+      this.prepareTrackSource(nextIdx);
+      return;
+    }
+    this.resetFailureCircuit();
+    void this.loadAndPlayIndex(nextIdx);
+  }
+
+  public prevTrack(): void {
+    const audio = this.audio;
+    this.clearCountdownFadeState();
+    if (audio && audio.currentTime > 3) {
+      audio.currentTime = 0;
+      this.setProgress(0);
+      return;
+    }
+
+    this.queuedNextTrackId = null;
+
+    let prevIdx = -1;
+    if (this.state.playMode === 'shuffle') {
+      while (this.history.length > 0) {
+        const candidate = this.history.pop();
+        if (
+          candidate !== undefined &&
+          candidate >= 0 &&
+          candidate < this.state.tracks.length &&
+          candidate !== this.state.currentIndex
+        ) {
+          prevIdx = candidate;
+          break;
+        }
+      }
+    }
+    if (prevIdx < 0) {
+      prevIdx = this.pickNextIndex(this.state.currentIndex, -1, true);
+    }
+    if (prevIdx < 0) return;
+
+    if (this.userPaused || !this.shouldBePlaying) {
+      this.cancelFade();
+      this.audio?.pause();
+      this.prepareTrackSource(prevIdx);
+      return;
+    }
+    this.resetFailureCircuit();
+    void this.loadAndPlayIndex(prevIdx, { recordHistory: false });
+  }
+
+  public seekTo(time: number): void {
+    const audio = this.audio;
+    if (!audio) return;
+    const curTrack = this.state.currentTrack;
+    if (curTrack && (audio.getAttribute('data-track-id') !== curTrack.id || audio.preload === 'none')) {
+      this.loadAudioSource(curTrack, { forPlayback: true });
+    }
+    const maxDur =
+      Number.isFinite(audio.duration) && audio.duration > 0
+        ? audio.duration
+        : this.progress.duration;
+    const clamped = Math.max(0, Math.min(maxDur || 0, time));
+    this.lastUserSeekAt = performance.now();
+    this.setProgress(clamped);
+    if (audio.readyState >= 1) {
+      this.pendingSeek = null;
+      audio.currentTime = clamped;
+    } else {
+      this.pendingSeek = clamped;
+    }
+  }
+
+  public setVolume(vol: number): void {
+    this.clearCountdownFadeState();
+    const clamped = Math.max(0, Math.min(1, vol));
+    if (clamped > 0.01) {
+      this.lastNonZeroVolume = clamped;
+    }
+    const nextMuted = clamped > 0 && this.state.isMuted ? false : this.state.isMuted;
+    this.patchState({ volume: clamped, isMuted: nextMuted });
+
+    const audio = this.audio;
+    if (audio) {
+      this.syncAudioMuted();
+      if (this.volumeWritable && !audio.paused && this.shouldBePlaying && !this.userPaused) {
+        this.cancelFade();
+        audio.volume = clamped * this.duckFactor;
+      }
+    }
+  }
+
+  public toggleMute(): void {
+    this.clearCountdownFadeState();
+    const isEffectivelyMuted =
+      this.state.isMuted || (this.volumeWritable && this.state.volume <= 0.001);
+    const nextMuted = !isEffectivelyMuted;
+    let nextVol = this.state.volume;
+
+    if (!nextMuted && nextVol <= 0.001) {
+      nextVol = this.lastNonZeroVolume > 0.01 ? this.lastNonZeroVolume : DEFAULT_VOLUME;
+    }
+
+    this.patchState({ volume: nextVol, isMuted: nextMuted });
+    const audio = this.audio;
+    if (audio) {
+      this.syncAudioMuted();
+      if (this.volumeWritable && !audio.paused && this.shouldBePlaying && !this.userPaused) {
+        this.cancelFade();
+        audio.volume = nextMuted ? 0 : nextVol * this.duckFactor;
+      }
+    }
+  }
+
+  // 桌宠语音播放期间临时压低背景音乐，播完后平滑恢复
+  public setDucking(active: boolean): void {
+    if (this.duckActive === active) return;
+    this.duckActive = active;
+    this.duckFactor = active ? 0.35 : 1;
+
+    if (!this.volumeWritable || this.countdownFadeActive) return;
+    const audio = this.audio;
+    if (!audio || audio.paused || this.state.isMuted || !this.shouldBePlaying || this.userPaused) {
+      return;
+    }
+    const target = this.state.volume * this.duckFactor;
+    void this.fadeVolume(audio.volume, target, active ? 80 : 320);
+  }
+
+  public cyclePlayMode(): void {
+    const order: PlayMode[] = ['list', 'shuffle', 'repeat-one'];
+    const labels: Record<PlayMode, string> = {
+      list: '列表循环',
+      shuffle: '随机漫游',
+      'repeat-one': '单曲循环',
+    };
+    const next = order[(order.indexOf(this.state.playMode) + 1) % order.length];
+    if (next === 'shuffle') {
+      this.shuffleBag = [];
+    }
+    this.patchState({ playMode: next });
+    this.flashNotice(`播放模式：${labels[next]}`, 1800);
+  }
+}
