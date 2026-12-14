@@ -1,4 +1,6 @@
 import { resolveAsset } from './assets';
+import { shuffleWithoutRepeat } from './random';
+import { sharedAudio } from './sharedAudio';
 
 const INTRO_CLIP = 'audio/phoebe/wa-feibijiubi.mp3';
 
@@ -26,42 +28,17 @@ const ALL_CLIPS: readonly string[] = [
 
 const VOICE_CACHE_NAME = 'phoebe-voice-v1';
 const PRELOAD_CONCURRENCY = 4;
-const WEB_AUDIO_GAIN = 1;
 
 export interface PlayVoiceOptions {
   cooldownMs?: number;
   onSpeakingChange?: (speaking: boolean) => void;
 }
 
-function decodeAudioBuffer(ctx: AudioContext, data: ArrayBuffer): Promise<AudioBuffer> {
-  return new Promise((resolve, reject) => {
-    const maybePromise = ctx.decodeAudioData(data, resolve, reject);
-    if (maybePromise && typeof maybePromise.then === 'function') {
-      maybePromise.then(resolve, reject);
-    }
-  });
-}
-
-function shuffleIndices(length: number, avoidFirst: number): number[] {
-  const arr = Array.from({ length }, (_, i) => i);
-  for (let i = arr.length - 1; i > 0; i -= 1) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [arr[i], arr[j]] = [arr[j], arr[i]];
-  }
-  if (arr.length > 1 && arr[0] === avoidFirst) {
-    const swapIdx = 1 + Math.floor(Math.random() * (arr.length - 1));
-    [arr[0], arr[swapIdx]] = [arr[swapIdx], arr[0]];
-  }
-  return arr;
-}
-
 class PhoebeVoicePlayer {
   private randomQueue: number[] = [];
   private lastRandomIndex = -1;
-  private ctx: AudioContext | null = null;
+  private boundCtx: AudioContext | null = null;
   private gainNode: GainNode | null = null;
-  private rawBufferCache = new Map<string, ArrayBuffer>();
-  private byteLoadingPromises = new Map<string, Promise<ArrayBuffer | null>>();
   private bufferCache = new Map<string, AudioBuffer>();
   private loadingPromises = new Map<string, Promise<AudioBuffer | null>>();
   private preloadingStarted = false;
@@ -72,76 +49,45 @@ class PhoebeVoicePlayer {
   private isSpeaking = false;
   private playToken = 0;
   private lastPlayedAt = 0;
-  private idleSuspendTimer: number | null = null;
 
-  private clearIdleSuspend() {
-    if (this.idleSuspendTimer !== null) {
-      window.clearTimeout(this.idleSuspendTimer);
-      this.idleSuspendTimer = null;
-    }
+  constructor() {
+    sharedAudio.onContextChange((nextCtx) => {
+      if (this.boundCtx === nextCtx) return;
+      this.detachGraph();
+      if (nextCtx) {
+        this.bindContext(nextCtx);
+      }
+    });
   }
 
-  private scheduleIdleSuspend() {
-    this.clearIdleSuspend();
-    if (!this.ctx || typeof window === 'undefined') return;
-    this.idleSuspendTimer = window.setTimeout(() => {
-      this.idleSuspendTimer = null;
-      if (!this.activeSource && this.ctx && this.ctx.state === 'running') {
-        void this.ctx.suspend().catch(() => {});
-      }
-    }, 12000);
-  }
-
-  private ensureAudioContext(): AudioContext | null {
-    if (typeof window === 'undefined') return null;
-    if (this.ctx) {
-      const state = String(this.ctx.state);
-      if (state === 'closed') {
-        this.ctx = null;
-        this.gainNode = null;
-        this.bufferCache.clear();
-        this.loadingPromises.clear();
-      } else {
-        if (state === 'suspended' || state === 'interrupted') {
-          void this.ctx.resume().catch(() => {});
-        }
-        return this.ctx;
-      }
-    }
-
-    const AudioCtx =
-      window.AudioContext ||
-      (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-    if (!AudioCtx) return null;
-
+  private detachGraph(): void {
     try {
-      const ctx = new AudioCtx();
-      const gain = ctx.createGain();
-      gain.gain.value = WEB_AUDIO_GAIN;
-      gain.connect(ctx.destination);
+      this.gainNode?.disconnect();
+    } catch {
+      // 忽略已断开的节点
+    }
+    this.boundCtx = null;
+    this.gainNode = null;
+    this.bufferCache.clear();
+    this.loadingPromises.clear();
+  }
 
-      this.ctx = ctx;
+  private bindContext(ctx: AudioContext): GainNode | null {
+    if (this.boundCtx === ctx && this.gainNode) {
+      return this.gainNode;
+    }
+    this.detachGraph();
+    try {
+      const gain = ctx.createGain();
+      gain.gain.value = 1;
+      gain.connect(ctx.destination);
+      this.boundCtx = ctx;
       this.gainNode = gain;
       this.decodePreloadedBytes(ctx);
-      return ctx;
+      return gain;
     } catch {
       return null;
     }
-  }
-
-  private async openVoiceCache(): Promise<Cache | null> {
-    if (typeof window === 'undefined' || !('caches' in window)) return null;
-    try {
-      return await window.caches.open(VOICE_CACHE_NAME);
-    } catch {
-      return null;
-    }
-  }
-
-  private isValidAudioResponse(resp: Response): boolean {
-    if (!resp.ok) return false;
-    const contentType = resp.headers.get('content-type')?.toLowerCase() ?? '';
-    return !contentType.includes('text/html');
   }
 
   private canPlayNow(options?: PlayVoiceOptions): boolean {
@@ -151,45 +97,6 @@ class PhoebeVoicePlayer {
     return now - this.lastPlayedAt >= cooldownMs;
   }
 
-  private fetchBytes(url: string): Promise<ArrayBuffer | null> {
-    const raw = this.rawBufferCache.get(url);
-    if (raw) return Promise.resolve(raw);
-
-    const pending = this.byteLoadingPromises.get(url);
-    if (pending) return pending;
-
-    const promise = (async () => {
-      try {
-        const cache = await this.openVoiceCache();
-        const cachedResp = await cache?.match(url);
-        if (cachedResp) {
-          if (this.isValidAudioResponse(cachedResp)) {
-            const buf = await cachedResp.arrayBuffer();
-            this.rawBufferCache.set(url, buf);
-            return buf;
-          }
-          void cache?.delete(url).catch(() => {});
-        }
-
-        const resp = await fetch(url);
-        if (!this.isValidAudioResponse(resp)) return null;
-        if (cache) {
-          void cache.put(url, resp.clone()).catch(() => {});
-        }
-        const buf = await resp.arrayBuffer();
-        this.rawBufferCache.set(url, buf);
-        return buf;
-      } catch {
-        return null;
-      } finally {
-        this.byteLoadingPromises.delete(url);
-      }
-    })();
-
-    this.byteLoadingPromises.set(url, promise);
-    return promise;
-  }
-
   private loadBuffer(ctx: AudioContext, url: string): Promise<AudioBuffer | null> {
     const cached = this.bufferCache.get(url);
     if (cached) return Promise.resolve(cached);
@@ -197,37 +104,32 @@ class PhoebeVoicePlayer {
     const pending = this.loadingPromises.get(url);
     if (pending) return pending;
 
-    const promise = this.fetchBytes(url)
-      .then((buf) => (buf ? decodeAudioBuffer(ctx, buf.slice(0)) : null))
+    const promise = sharedAudio
+      .decodeUrl(ctx, url, { cacheName: VOICE_CACHE_NAME, keepRawBytes: false })
       .then((decoded) => {
-        if (decoded) {
+        if (decoded && this.boundCtx === ctx) {
           this.bufferCache.set(url, decoded);
-          this.rawBufferCache.delete(url);
         }
-        this.loadingPromises.delete(url);
         return decoded;
       })
-      .catch(() => {
-        this.rawBufferCache.delete(url);
+      .finally(() => {
         this.loadingPromises.delete(url);
-        void this.openVoiceCache().then((cache) => cache?.delete(url)).catch(() => {});
-        return null;
       });
 
     this.loadingPromises.set(url, promise);
     return promise;
   }
 
-  private decodePreloadedBytes(ctx: AudioContext) {
+  private decodePreloadedBytes(ctx: AudioContext): void {
     for (const path of ALL_CLIPS) {
       const url = resolveAsset(path);
-      if (!this.bufferCache.has(url) && this.rawBufferCache.has(url)) {
+      if (!this.bufferCache.has(url) && sharedAudio.getCachedRawBytes(url)) {
         void this.loadBuffer(ctx, url);
       }
     }
   }
 
-  public preloadAll() {
+  public preloadAll(): void {
     if (typeof window === 'undefined' || this.preloadingStarted) return;
     this.preloadingStarted = true;
 
@@ -236,13 +138,13 @@ class PhoebeVoicePlayer {
 
     const worker = async () => {
       while (cursor < urls.length) {
-        const url = urls[cursor];
-        cursor += 1;
+        const url = urls[cursor++];
         if (this.bufferCache.has(url)) continue;
-        if (this.ctx) {
-          await this.loadBuffer(this.ctx, url);
+        const ctx = sharedAudio.getContext();
+        if (ctx && this.boundCtx === ctx) {
+          await this.loadBuffer(ctx, url);
         } else {
-          await this.fetchBytes(url);
+          await sharedAudio.fetchRawBytes(url, { cacheName: VOICE_CACHE_NAME });
         }
       }
     };
@@ -253,7 +155,7 @@ class PhoebeVoicePlayer {
     }
   }
 
-  private stopActiveNodes() {
+  private stopActiveNodes(): void {
     if (this.activeSource) {
       this.activeSource.onended = null;
       try {
@@ -273,18 +175,13 @@ class PhoebeVoicePlayer {
     }
   }
 
-  private finishFallbackAudio(audio: HTMLAudioElement, token: number) {
+  private finishPlayback(token: number): void {
     if (this.playToken !== token) return;
-    audio.onended = null;
-    audio.onerror = null;
-    if (this.activeFallbackAudio === audio) {
-      this.activeFallbackAudio = null;
-    }
     this.isSpeaking = false;
     this.speakingCb?.(false);
   }
 
-  private playWithFallback(url: string, token: number) {
+  private playWithFallback(url: string, token: number): void {
     let audio = this.fallbackAudioCache.get(url);
     if (!audio) {
       audio = new Audio(url);
@@ -292,71 +189,59 @@ class PhoebeVoicePlayer {
       this.fallbackAudioCache.set(url, audio);
     }
 
+    const done = () => {
+      if (this.playToken !== token) return;
+      audio.onended = null;
+      audio.onerror = null;
+      if (this.activeFallbackAudio === audio) {
+        this.activeFallbackAudio = null;
+      }
+      this.finishPlayback(token);
+    };
+
     audio.volume = 1;
     audio.currentTime = 0;
-    audio.onended = () => this.finishFallbackAudio(audio, token);
-    audio.onerror = () => this.finishFallbackAudio(audio, token);
+    audio.onended = done;
+    audio.onerror = done;
     this.activeFallbackAudio = audio;
     this.speakingCb?.(true);
-    audio.play().catch(() => {
-      this.finishFallbackAudio(audio, token);
-    });
+    audio.play().catch(done);
   }
 
-  private playPath(path: string, options?: PlayVoiceOptions) {
+  private playPath(path: string, options?: PlayVoiceOptions): void {
     if (!this.canPlayNow(options)) return;
     this.lastPlayedAt = performance.now();
     this.isSpeaking = true;
 
-    this.clearIdleSuspend();
     const token = ++this.playToken;
     const url = resolveAsset(path);
     this.speakingCb = options?.onSpeakingChange ?? this.speakingCb;
     this.stopActiveNodes();
 
-    const ctx = this.ensureAudioContext();
-    if (!ctx || !this.gainNode) {
+    const ctx = sharedAudio.ensureContext({ fromUserGesture: true });
+    const gain = ctx ? this.bindContext(ctx) : null;
+    if (!ctx || !gain) {
       this.playWithFallback(url, token);
       return;
     }
 
     const startBuffer = async (buffer: AudioBuffer) => {
       if (this.playToken !== token) return;
-      if (!this.ctx || !this.gainNode) {
-        this.isSpeaking = false;
-        this.speakingCb?.(false);
-        return;
-      }
-      const audioCtx = this.ctx;
-      // AudioContext 休眠或被 iOS 后台中断后必须确认恢复为 running 再启动节点，防止挂起态下 onended 永不触发导致背景音一直被压低
-      const ctxState = String(audioCtx.state);
-      if (ctxState === 'suspended' || ctxState === 'interrupted') {
-        try {
-          await audioCtx.resume();
-        } catch {
-          // 策略拦截交由下方状态判断回退
-        }
-        if (this.playToken !== token) return;
-        if (this.ctx !== audioCtx || !this.gainNode) {
-          this.isSpeaking = false;
-          this.speakingCb?.(false);
-          return;
-        }
-      }
-      if (audioCtx.state !== 'running') {
+      // AudioContext 休眠或被 iOS 后台中断后必须确认恢复为 running 再启动节点，防止 onended 永不触发导致背景音一直被压低
+      const running = await sharedAudio.resume(ctx);
+      if (this.playToken !== token) return;
+      if (!running || this.boundCtx !== ctx || !this.gainNode) {
         this.playWithFallback(url, token);
         return;
       }
 
-      const source = audioCtx.createBufferSource();
+      const source = ctx.createBufferSource();
       source.buffer = buffer;
       source.connect(this.gainNode);
       source.onended = () => {
         if (this.playToken === token) {
           this.activeSource = null;
-          this.isSpeaking = false;
-          this.speakingCb?.(false);
-          this.scheduleIdleSuspend();
+          this.finishPlayback(token);
         }
       };
       this.activeSource = source;
@@ -364,13 +249,9 @@ class PhoebeVoicePlayer {
       try {
         source.start(0);
       } catch {
-        if (this.playToken === token) {
-          source.onended = null;
-          this.activeSource = null;
-          this.isSpeaking = false;
-          this.speakingCb?.(false);
-          this.scheduleIdleSuspend();
-        }
+        source.onended = null;
+        this.activeSource = null;
+        this.finishPlayback(token);
       }
     };
 
@@ -390,7 +271,7 @@ class PhoebeVoicePlayer {
     });
   }
 
-  public playIntro(options?: Omit<PlayVoiceOptions, 'cooldownMs'>) {
+  public playIntro(options?: Omit<PlayVoiceOptions, 'cooldownMs'>): void {
     const playOpts: PlayVoiceOptions = { ...options, cooldownMs: 0 };
     if (!this.canPlayNow(playOpts)) return;
     // 同步记为最近播放项，避免刚播完出场句后下一次随机立刻连续重复
@@ -399,22 +280,25 @@ class PhoebeVoicePlayer {
     this.playPath(INTRO_CLIP, playOpts);
   }
 
-  public playRandom(options?: PlayVoiceOptions) {
+  public playRandom(options?: PlayVoiceOptions): void {
     if (!this.canPlayNow(options)) return;
     if (this.randomQueue.length === 0) {
-      this.randomQueue = shuffleIndices(RANDOM_CLIPS.length, this.lastRandomIndex);
+      const indices = Array.from({ length: RANDOM_CLIPS.length }, (_, i) => i);
+      this.randomQueue = shuffleWithoutRepeat(
+        indices,
+        this.lastRandomIndex >= 0 ? this.lastRandomIndex : undefined,
+      );
     }
     const nextIdx = this.randomQueue.shift() ?? 0;
     this.lastRandomIndex = nextIdx;
     this.playPath(RANDOM_CLIPS[nextIdx], options);
   }
 
-  public stop() {
+  public stop(): void {
     this.playToken += 1;
     this.stopActiveNodes();
     this.isSpeaking = false;
     this.speakingCb?.(false);
-    this.scheduleIdleSuspend();
   }
 }
 
