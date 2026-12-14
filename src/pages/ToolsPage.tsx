@@ -15,6 +15,12 @@ interface ToolCardItem {
 
 const TOOL_CARDS: ToolCardItem[] = [
   {
+    id: 'ambient-noise',
+    to: '/tools/ambient-noise',
+    title: '氛围白噪音',
+    subtitle: 'Ambient Soundscape',
+  },
+  {
     id: 'new-year-2027',
     to: '/tools/new-year-2027',
     title: '2027 新年倒计时',

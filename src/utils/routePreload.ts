@@ -60,6 +60,9 @@ const newYearStarfieldEntry = createPreloadablePage(() =>
 const newYearCountdownPageEntry = createPreloadablePage(() =>
   import('../pages/NewYearCountdownPage').then((m) => ({ default: m.NewYearCountdownPage })),
 );
+const ambientNoisePageEntry = createPreloadablePage(() =>
+  import('../pages/AmbientNoisePage').then((m) => ({ default: m.AmbientNoisePage })),
+);
 const aboutPageEntry = createPreloadablePage(() =>
   import('../pages/AboutPage').then((m) => ({ default: m.AboutPage })),
 );
@@ -69,6 +72,7 @@ export const LivePage = livePageEntry.Component;
 export const ToolsPage = toolsPageEntry.Component;
 export const NewYearCountdownPage = newYearCountdownPageEntry.Component;
 export const NewYearStarfield = newYearStarfieldEntry.Component;
+export const AmbientNoisePage = ambientNoisePageEntry.Component;
 export const AboutPage = aboutPageEntry.Component;
 
 const ROUTE_ENTRIES: Record<string, PreloadablePage> = {
@@ -76,6 +80,7 @@ const ROUTE_ENTRIES: Record<string, PreloadablePage> = {
   '/live': livePageEntry,
   '/tools': toolsPageEntry,
   '/tools/new-year-2027': newYearCountdownPageEntry,
+  '/tools/ambient-noise': ambientNoisePageEntry,
   '/about': aboutPageEntry,
 };
 

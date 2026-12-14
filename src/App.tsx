@@ -9,6 +9,7 @@ import { RadioProvider, useRadioActions } from './context/RadioContext';
 import { type GatePhase, HomePage } from './pages/HomePage';
 import {
   AboutPage,
+  AmbientNoisePage,
   LivePage,
   MusicPage,
   NewYearCountdownPage,
@@ -116,6 +117,7 @@ const AppShell: React.FC = () => {
                 <Route path="/shows" element={<Navigate to="/live" replace />} />
                 <Route path="/tools" element={<ToolsPage />} />
                 <Route path="/tools/new-year-2027" element={<NewYearCountdownPage />} />
+                <Route path="/tools/ambient-noise" element={<AmbientNoisePage />} />
                 <Route path="/gallery" element={<Navigate to="/tools" replace />} />
                 <Route path="/about" element={<AboutPage />} />
                 <Route path="*" element={<Navigate to="/" replace />} />

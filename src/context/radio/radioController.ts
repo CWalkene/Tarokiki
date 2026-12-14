@@ -131,7 +131,7 @@ export class RadioPlayerController {
     this.actions = {
       setDrawerOpen: (open) => this.setDrawerOpen(open),
       startPlayback: () => this.startPlayback(),
-      togglePlay: () => this.togglePlay(),
+      togglePlay: (fadeOutMs) => this.togglePlay(fadeOutMs),
       playTrackById: (trackId) => this.playTrackById(trackId),
       prepareFadeOut: (fromUserGesture) => this.prepareFadeOut(fromUserGesture),
       preloadTrackById: (trackId) => this.preloadTrackById(trackId),
@@ -1307,7 +1307,7 @@ export class RadioPlayerController {
     this.startTrackPlayback(targetTrack, token, hadFailed);
   }
 
-  public togglePlay(): void {
+  public togglePlay(fadeOutMs = FADE_OUT_MS): void {
     const audio = this.audio;
     if (!audio || this.state.tracks.length === 0) return;
 
@@ -1323,7 +1323,7 @@ export class RadioPlayerController {
       this.patchState({ isPlaying: false, isBuffering: false });
 
       if (this.volumeWritable && !audio.paused && audio.volume > 0.01) {
-        void this.fadeVolume(audio.volume, 0, FADE_OUT_MS).then(() => {
+        void this.fadeVolume(audio.volume, 0, fadeOutMs).then(() => {
           if (this.switchToken === token) {
             audio.pause();
           }

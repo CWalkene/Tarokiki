@@ -14,7 +14,7 @@ export const MAX_PLAY_HISTORY = 50;
 export interface RadioActionsValue {
   setDrawerOpen: (open: boolean) => void;
   startPlayback: () => void;
-  togglePlay: () => void;
+  togglePlay: (fadeOutMs?: number) => void;
   playTrackById: (trackId: string) => void;
   prepareFadeOut: (fromUserGesture?: boolean) => void;
   preloadTrackById: (trackId: string) => void;

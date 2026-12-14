@@ -6,7 +6,7 @@ import { ARTIST_LINKS } from '../data/siteData';
 import { preloadConcertBackdrop } from '../utils/concertBackdrop';
 import { scheduleIdleTask } from '../utils/idle';
 import { isRouteReady, preloadNonLiveRoutes, preloadRoute } from '../utils/routePreload';
-import { isLiveRoute, isNewYearCountdownRoute } from '../utils/routeTheme';
+import { isAmbientNoiseRoute, isLiveRoute, isNewYearCountdownRoute } from '../utils/routeTheme';
 import { forceScrollToTop } from '../utils/scroll';
 import { StarSparkle } from './EditorialOrnaments';
 
@@ -63,7 +63,8 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
 
   const isLivePage = isLiveRoute(pathname);
   const isCountdownPage = isNewYearCountdownRoute(pathname);
-  const isFullScreenToolPage = isCountdownPage;
+  const isAmbientPage = isAmbientNoiseRoute(pathname);
+  const isFullScreenToolPage = isCountdownPage || isAmbientPage;
 
   const activeIndex = NAV_ITEMS.findIndex((item) =>
     item.to === '/' ? pathname === '/' : pathname === item.to || pathname.startsWith(`${item.to}/`),
@@ -273,7 +274,9 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
     const burstId = Date.now();
     const doc = document as DocumentWithViewTransition;
     const isToConcert = direction === 'to-concert';
-    const isToTools = isNewYearCountdownRoute(targetTo);
+    const isToCountdown = isNewYearCountdownRoute(targetTo);
+    const isToAmbient = isAmbientNoiseRoute(targetTo);
+    const isToTools = isToCountdown || isToAmbient;
     const transitionTheme = isToConcert ? 'concert' : isToTools ? 'tools' : 'cream';
     clearPortalTimers();
 
@@ -288,7 +291,8 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
         try {
           transition = doc.startViewTransition(() => {
             document.documentElement.classList.toggle('theme-concert', isToConcert);
-            document.documentElement.classList.toggle('theme-tools', !isToConcert && isToTools);
+            document.documentElement.classList.toggle('theme-tools', !isToConcert && isToCountdown);
+            document.documentElement.classList.toggle('theme-ambient', !isToConcert && isToAmbient);
             forceScrollToTop();
             flushSync(() => {
               setHoverPill((prev) =>

@@ -8,12 +8,13 @@ import {
   subscribeConcertBackdropReady,
 } from '../utils/concertBackdrop';
 import { NewYearStarfield } from '../utils/routePreload';
-import { isLiveRoute, isNewYearCountdownRoute } from '../utils/routeTheme';
+import { isAmbientNoiseRoute, isLiveRoute, isNewYearCountdownRoute } from '../utils/routeTheme';
 
 export const DreamyBackdrop: React.FC = () => {
   const { pathname } = useLocation();
   const isLivePage = isLiveRoute(pathname);
   const isDarkToolPage = isNewYearCountdownRoute(pathname);
+  const isAmbientPage = isAmbientNoiseRoute(pathname);
   const [concertMounted, setConcertMounted] = useState(
     () => isLivePage || isConcertBackdropReady(),
   );
@@ -22,9 +23,16 @@ export const DreamyBackdrop: React.FC = () => {
   useLayoutEffect(() => {
     document.documentElement.classList.toggle('theme-concert', isLivePage);
     document.documentElement.classList.toggle('theme-tools', isDarkToolPage);
+    document.documentElement.classList.toggle('theme-ambient', isAmbientPage);
     const themeColorMeta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
     if (themeColorMeta) {
-      themeColorMeta.content = isLivePage ? '#030714' : isDarkToolPage ? '#030208' : '#fff7f2';
+      themeColorMeta.content = isLivePage
+        ? '#030714'
+        : isDarkToolPage
+          ? '#030208'
+          : isAmbientPage
+            ? '#0a090d'
+            : '#fff7f2';
     }
     if (isLivePage) {
       setConcertMounted(true);
@@ -33,8 +41,9 @@ export const DreamyBackdrop: React.FC = () => {
     return () => {
       document.documentElement.classList.remove('theme-concert');
       document.documentElement.classList.remove('theme-tools');
+      document.documentElement.classList.remove('theme-ambient');
     };
-  }, [isLivePage, isDarkToolPage]);
+  }, [isLivePage, isDarkToolPage, isAmbientPage]);
 
   useEffect(() => {
     if (concertMounted) return;
@@ -49,7 +58,7 @@ export const DreamyBackdrop: React.FC = () => {
       <div
         aria-hidden="true"
         className={`pointer-events-none fixed inset-0 z-0 overflow-hidden bg-[var(--color-cream)] [contain:strict] ${
-          isLivePage || isDarkToolPage ? 'invisible' : 'visible'
+          isLivePage || isDarkToolPage || isAmbientPage ? 'invisible' : 'visible'
         }`}
         style={{
           backgroundImage: [
