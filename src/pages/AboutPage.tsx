@@ -110,8 +110,8 @@ export const AboutPage: React.FC = () => {
         <h2 className="font-display mt-1 text-3xl font-medium text-[var(--color-ink)]">时间线</h2>
 
         <ol className="relative mt-8 space-y-6 border-l border-[var(--color-line)] pl-7">
-          {MILESTONES.map((item, idx) => (
-            <li key={idx} className="relative">
+          {MILESTONES.map((item) => (
+            <li key={`${item.date}-${item.title}`} className="relative">
               <span
                 aria-hidden="true"
                 className="absolute top-1.5 -left-[2.15rem] h-3 w-3 rounded-full border-2 border-white bg-[var(--color-rose)] shadow-sm"

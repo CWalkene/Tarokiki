@@ -1,6 +1,7 @@
 import React, { Suspense, lazy, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { DreamyBackdrop } from './components/DreamyBackdrop';
+import { ErrorBoundary } from './components/ErrorBoundary';
 import { Layout } from './components/Layout';
 import { OpeningGate } from './components/OpeningGate';
 import { RadioDock } from './components/RadioDock';
@@ -106,19 +107,21 @@ const AppShell: React.FC = () => {
         inert={!showSiteShell}
       >
         <Layout>
-          <Suspense fallback={<div className="min-h-[60dvh]" />}>
-            <Routes>
-              <Route path="/" element={<HomePage gatePhase={gatePhase} />} />
-              <Route path="/music" element={<MusicPage />} />
-              <Route path="/live" element={<LivePage />} />
-              <Route path="/shows" element={<Navigate to="/live" replace />} />
-              <Route path="/tools" element={<ToolsPage />} />
-              <Route path="/tools/new-year-2027" element={<NewYearCountdownPage />} />
-              <Route path="/gallery" element={<Navigate to="/tools" replace />} />
-              <Route path="/about" element={<AboutPage />} />
-              <Route path="*" element={<Navigate to="/" replace />} />
-            </Routes>
-          </Suspense>
+          <ErrorBoundary resetKey={pathname}>
+            <Suspense fallback={<div className="min-h-[60dvh]" />}>
+              <Routes>
+                <Route path="/" element={<HomePage gatePhase={gatePhase} />} />
+                <Route path="/music" element={<MusicPage />} />
+                <Route path="/live" element={<LivePage />} />
+                <Route path="/shows" element={<Navigate to="/live" replace />} />
+                <Route path="/tools" element={<ToolsPage />} />
+                <Route path="/tools/new-year-2027" element={<NewYearCountdownPage />} />
+                <Route path="/gallery" element={<Navigate to="/tools" replace />} />
+                <Route path="/about" element={<AboutPage />} />
+                <Route path="*" element={<Navigate to="/" replace />} />
+              </Routes>
+            </Suspense>
+          </ErrorBoundary>
         </Layout>
         <RadioDock />
         {gatePhase === 'entered' && (

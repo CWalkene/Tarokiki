@@ -4,7 +4,9 @@ import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { useRadioActions } from '../context/RadioContext';
 import { ARTIST_LINKS } from '../data/siteData';
 import { preloadConcertBackdrop } from '../utils/concertBackdrop';
+import { scheduleIdleTask } from '../utils/idle';
 import { isRouteReady, preloadNonLiveRoutes, preloadRoute } from '../utils/routePreload';
+import { isLiveRoute, isNewYearCountdownRoute } from '../utils/routeTheme';
 import { forceScrollToTop } from '../utils/scroll';
 import { StarSparkle } from './EditorialOrnaments';
 
@@ -59,9 +61,8 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
   const portalNavTimerRef = useRef<number | null>(null);
   const portalTimerRef = useRef<number | null>(null);
 
-  const isLivePage = pathname === '/live' || pathname.startsWith('/live/');
-  const isCountdownPage =
-    pathname === '/tools/new-year-2027' || pathname.startsWith('/tools/new-year-2027/');
+  const isLivePage = isLiveRoute(pathname);
+  const isCountdownPage = isNewYearCountdownRoute(pathname);
   const isFullScreenToolPage = isCountdownPage;
 
   const activeIndex = NAV_ITEMS.findIndex((item) =>
@@ -151,16 +152,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
   // 在演出页空闲时预热其余栏目分包，保证点击其他页面胶囊扩散时同步渲染无空白帧
   useEffect(() => {
     if (!isLivePage) return;
-    const win = window as Window & {
-      requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
-      cancelIdleCallback?: (id: number) => void;
-    };
-    if (typeof win.requestIdleCallback === 'function') {
-      const idleId = win.requestIdleCallback(preloadNonLiveRoutes, { timeout: 1500 });
-      return () => win.cancelIdleCallback?.(idleId);
-    }
-    const timer = window.setTimeout(preloadNonLiveRoutes, 600);
-    return () => window.clearTimeout(timer);
+    return scheduleIdleTask(preloadNonLiveRoutes, { timeout: 1500, fallbackDelayMs: 600 });
   }, [isLivePage]);
 
   const clearPortalTimers = useCallback(() => {
@@ -281,7 +273,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
     const burstId = Date.now();
     const doc = document as DocumentWithViewTransition;
     const isToConcert = direction === 'to-concert';
-    const isToTools = targetTo === '/tools/new-year-2027' || targetTo.startsWith('/tools/new-year-2027/');
+    const isToTools = isNewYearCountdownRoute(targetTo);
     const transitionTheme = isToConcert ? 'concert' : isToTools ? 'tools' : 'cream';
     clearPortalTimers();
 
@@ -500,7 +492,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
     const targetTo = link?.dataset.portalTo;
     if (!link || !targetTo) return;
 
-    const isTargetLive = targetTo === '/live' || targetTo.startsWith('/live/');
+    const isTargetLive = isLiveRoute(targetTo);
     if (isTargetLive && !isCountdownPage) {
       ensureTrackPlaying('brand-new-sky', { onceKey: 'live-page-theme' });
     }

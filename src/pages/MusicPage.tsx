@@ -48,7 +48,7 @@ export const MusicPage: React.FC = () => {
         </h1>
 
         {/* 柔和分类胶囊 */}
-        <div className="mt-8 flex flex-wrap gap-2.5" role="tablist" aria-label="声乐档案分类">
+        <div className="mt-8 flex flex-wrap gap-2.5" role="group" aria-label="声乐档案分类">
           {FILTERS.map((f) => {
             const count = categoryCounts[f.value];
             const selected = activeCategory === f.value;
@@ -56,8 +56,7 @@ export const MusicPage: React.FC = () => {
               <button
                 key={f.value}
                 type="button"
-                role="tab"
-                aria-selected={selected}
+                aria-pressed={selected}
                 onClick={() => setActiveCategory(f.value)}
                 className={`rounded-full px-5 py-2 text-xs font-semibold transition-all sm:text-sm ${
                   selected

@@ -8,11 +8,12 @@ import {
   subscribeConcertBackdropReady,
 } from '../utils/concertBackdrop';
 import { NewYearStarfield } from '../utils/routePreload';
+import { isLiveRoute, isNewYearCountdownRoute } from '../utils/routeTheme';
 
 export const DreamyBackdrop: React.FC = () => {
   const { pathname } = useLocation();
-  const isLivePage = pathname === '/live' || pathname.startsWith('/live/');
-  const isDarkToolPage = pathname === '/tools/new-year-2027' || pathname.startsWith('/tools/new-year-2027/');
+  const isLivePage = isLiveRoute(pathname);
+  const isDarkToolPage = isNewYearCountdownRoute(pathname);
   const [concertMounted, setConcertMounted] = useState(
     () => isLivePage || isConcertBackdropReady(),
   );

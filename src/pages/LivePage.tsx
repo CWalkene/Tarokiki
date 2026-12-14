@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useLocation } from 'react-router-dom';
 import {
   ArrowDown,
@@ -86,9 +86,7 @@ export const LivePage: React.FC = () => {
   const baseDelay = fromPortal ? 440 : 0;
 
   const [lightbox, setLightbox] = useState<LightboxState>(null);
-  const lightboxRef = useRef<HTMLDivElement | null>(null);
-  const closeButtonRef = useRef<HTMLButtonElement | null>(null);
-  const triggerElementRef = useRef<HTMLElement | null>(null);
+  const dialogRef = useRef<HTMLDialogElement | null>(null);
   const touchStartRef = useRef<{ x: number; y: number } | null>(null);
   const activeSlides =
     lightbox === null
@@ -122,63 +120,26 @@ export const LivePage: React.FC = () => {
     ensureTrackPlaying(THEME_TRACK_ID, { onceKey: LIVE_THEME_ONCE_KEY });
   }, [ensureTrackPlaying, fromCountdown]);
 
-  useEffect(() => {
-    if (!isLightboxOpen) return;
-    triggerElementRef.current =
-      document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    const prevRootOverflow = document.documentElement.style.overflow;
-    const prevOverflow = document.body.style.overflow;
-    document.documentElement.style.overflow = 'hidden';
-    document.body.style.overflow = 'hidden';
-
-    const focusRaf = window.requestAnimationFrame(() => {
-      closeButtonRef.current?.focus();
-    });
-
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        setLightbox(null);
-      } else if (event.key === 'ArrowLeft') {
-        showPrev();
-      } else if (event.key === 'ArrowRight') {
-        showNext();
-      } else if (event.key === 'Tab' && lightboxRef.current) {
-        const focusables = Array.from(
-          lightboxRef.current.querySelectorAll<HTMLElement>(
-            'button:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])',
-          ),
-        );
-        if (focusables.length === 0) return;
-        const first = focusables[0];
-        const last = focusables[focusables.length - 1];
-        if (event.shiftKey && document.activeElement === first) {
-          event.preventDefault();
-          last.focus();
-        } else if (!event.shiftKey && document.activeElement === last) {
-          event.preventDefault();
-          first.focus();
-        }
+  useLayoutEffect(() => {
+    const dialog = dialogRef.current;
+    if (!isLightboxOpen || !dialog) return;
+    if (!dialog.open) {
+      dialog.showModal();
+    }
+    return () => {
+      if (dialog.open) {
+        dialog.close();
       }
     };
+  }, [isLightboxOpen]);
 
-    window.addEventListener('keydown', handleKeyDown);
-    return () => {
-      window.cancelAnimationFrame(focusRaf);
-      document.documentElement.style.overflow = prevRootOverflow;
-      document.body.style.overflow = prevOverflow;
-      window.removeEventListener('keydown', handleKeyDown);
-      triggerElementRef.current?.focus();
-      triggerElementRef.current = null;
-    };
-  }, [isLightboxOpen, showNext, showPrev]);
-
-  const handleTouchStart = (event: React.TouchEvent<HTMLDivElement>) => {
+  const handleTouchStart = (event: React.TouchEvent<HTMLDialogElement>) => {
     if (event.touches.length !== 1) return;
     const touch = event.touches[0];
     touchStartRef.current = { x: touch.clientX, y: touch.clientY };
   };
 
-  const handleTouchEnd = (event: React.TouchEvent<HTMLDivElement>) => {
+  const handleTouchEnd = (event: React.TouchEvent<HTMLDialogElement>) => {
     const start = touchStartRef.current;
     touchStartRef.current = null;
     if (!start || event.changedTouches.length !== 1 || totalSlides <= 1) return;
@@ -507,21 +468,28 @@ export const LivePage: React.FC = () => {
         )}
       </section>
 
-      {/* 巡演剧照与照片墙原图灯箱 */}
+      {/* 巡演剧照与照片墙原图灯箱（原生 dialog 提供 Top Layer、Esc 关闭与焦点陷阱） */}
       {activeSlide && lightbox !== null && (
-        <div
-          ref={lightboxRef}
-          role="dialog"
-          aria-modal="true"
+        <dialog
+          ref={dialogRef}
           aria-label={`${activeSlide.alt} 原图`}
-          onClick={() => setLightbox(null)}
+          onClose={() => setLightbox(null)}
+          onClick={(e) => {
+            if (e.target === e.currentTarget) {
+              setLightbox(null);
+            }
+          }}
+          onKeyDown={(e) => {
+            if (e.key === 'ArrowLeft') showPrev();
+            else if (e.key === 'ArrowRight') showNext();
+          }}
           onTouchStart={handleTouchStart}
           onTouchEnd={handleTouchEnd}
-          className="fixed inset-0 z-[60] flex touch-none overscroll-none flex-col items-center justify-center bg-[#03091a]/88 p-4 pt-[calc(1rem+env(safe-area-inset-top,0px))] pb-[calc(1rem+env(safe-area-inset-bottom,0px))] backdrop-blur-md sm:p-8"
+          className="live-lightbox fixed inset-0 m-0 hidden h-dvh max-h-none w-screen max-w-none touch-none overscroll-none flex-col items-center justify-center border-0 bg-[#03091a]/88 p-4 pt-[calc(1rem+env(safe-area-inset-top,0px))] pb-[calc(1rem+env(safe-area-inset-bottom,0px))] backdrop-blur-md backdrop:bg-transparent open:flex sm:p-8"
         >
           <button
-            ref={closeButtonRef}
             type="button"
+            autoFocus
             onClick={() => setLightbox(null)}
             aria-label="关闭原图"
             className="fixed top-[calc(1rem+env(safe-area-inset-top,0px))] right-[calc(1rem+env(safe-area-inset-right,0px))] z-20 flex h-11 w-11 items-center justify-center rounded-full border border-[#9fd4ff]/35 bg-[#0a1d42]/85 text-[#e8f4ff] shadow-lg backdrop-blur-md transition-transform hover:border-[#b8e2ff]/70 hover:bg-[#13326b] active:scale-90 sm:top-6 sm:right-6"
@@ -533,10 +501,7 @@ export const LivePage: React.FC = () => {
             <>
               <button
                 type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  showPrev();
-                }}
+                onClick={showPrev}
                 aria-label="上一张"
                 className="fixed top-1/2 left-[calc(0.75rem+env(safe-area-inset-left,0px))] z-20 flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-full border border-[#9fd4ff]/35 bg-[#0a1d42]/85 text-[#e8f4ff] shadow-lg backdrop-blur-md transition-transform hover:border-[#b8e2ff]/70 hover:bg-[#13326b] active:scale-90 sm:left-6"
               >
@@ -544,10 +509,7 @@ export const LivePage: React.FC = () => {
               </button>
               <button
                 type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  showNext();
-                }}
+                onClick={showNext}
                 aria-label="下一张"
                 className="fixed top-1/2 right-[calc(0.75rem+env(safe-area-inset-right,0px))] z-20 flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-full border border-[#9fd4ff]/35 bg-[#0a1d42]/85 text-[#e8f4ff] shadow-lg backdrop-blur-md transition-transform hover:border-[#b8e2ff]/70 hover:bg-[#13326b] active:scale-90 sm:right-6"
               >
@@ -556,10 +518,7 @@ export const LivePage: React.FC = () => {
             </>
           )}
 
-          <div
-            onClick={(e) => e.stopPropagation()}
-            className="relative flex max-h-[80dvh] max-w-[92vw] items-center justify-center overflow-hidden rounded-2xl border border-[#9fd4ff]/25 bg-[#040c1f] shadow-2xl sm:rounded-3xl"
-          >
+          <div className="relative flex max-h-[80dvh] max-w-[92vw] items-center justify-center overflow-hidden rounded-2xl border border-[#9fd4ff]/25 bg-[#040c1f] shadow-2xl sm:rounded-3xl">
             <img
               key={`${lightbox.group}-${activeSlide.id}`}
               src={resolveAsset(activeSlide.originalSrc)}
@@ -569,10 +528,7 @@ export const LivePage: React.FC = () => {
             />
           </div>
 
-          <div
-            onClick={(e) => e.stopPropagation()}
-            className="mt-4 flex flex-wrap items-center justify-center gap-x-3 gap-y-1.5 rounded-full border border-[#9fd4ff]/25 bg-[#0a1d42]/82 px-4 py-1.5 text-xs text-[#d8ecff] shadow backdrop-blur-md"
-          >
+          <div className="mt-4 flex flex-wrap items-center justify-center gap-x-3 gap-y-1.5 rounded-full border border-[#9fd4ff]/25 bg-[#0a1d42]/82 px-4 py-1.5 text-xs text-[#d8ecff] shadow backdrop-blur-md">
             <span className="font-mono text-[#8ed0ff] tabular-nums">
               {lightbox.index + 1} / {totalSlides}
             </span>
@@ -604,7 +560,7 @@ export const LivePage: React.FC = () => {
               <ExternalLink className="h-3 w-3" />
             </a>
           </div>
-        </div>
+        </dialog>
       )}
     </div>
   );
