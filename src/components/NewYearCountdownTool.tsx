@@ -33,6 +33,7 @@ const RESUME_SYNC_MIN_INTERVAL_MS = 60_000;
 const SLEEP_DRIFT_THRESHOLD_MS = 1_500;
 const COLD_RTT_RETRY_THRESHOLD_MS = 100;
 const INITIAL_SYNC_RETRY_MS = 10_000;
+const RECOVERY_SYNC_RETRY_MS = 2_500;
 const COUNTDOWN_START_TRACK_ID = 'a-small-miracle';
 const COUNTDOWN_NEXT_TRACK_ID = 'unwavering-startorch-cn';
 
@@ -169,7 +170,10 @@ export const NewYearCountdownTool: React.FC = () => {
   useEffect(() => {
     let disposed = false;
     let syncing = false;
+    let activeSyncMode: SyncMode | null = null;
     let syncLocked = false;
+    let pendingRecovery = false;
+    let nextRecoveryRetryAt = 0;
     let currentSample: NetworkClockSample | null = null;
     let nextWindowSyncAt = 0;
     let lastInitialAttemptAt = 0;
@@ -237,7 +241,7 @@ export const NewYearCountdownTool: React.FC = () => {
 
     const applySample = (
       sample: NetworkClockSample,
-      options?: { clearUnavailable?: boolean; lockIfClose?: boolean },
+      options?: { clearUnavailable?: boolean; clearRecovery?: boolean; lockIfClose?: boolean },
     ) => {
       currentSample = sample;
       clockOffsetRef.current = sample.offsetMs;
@@ -246,6 +250,11 @@ export const NewYearCountdownTool: React.FC = () => {
 
       if (options?.clearUnavailable) {
         setClockUnavailable(false);
+      }
+
+      if (options?.clearRecovery) {
+        pendingRecovery = false;
+        nextRecoveryRetryAt = 0;
       }
 
       if (options?.lockIfClose) {
@@ -261,12 +270,34 @@ export const NewYearCountdownTool: React.FC = () => {
       scheduleNextTick();
     };
 
+    const requestRecovery = (immediate = false) => {
+      pendingRecovery = true;
+      syncLocked = false;
+      if (immediate) {
+        nextRecoveryRetryAt = 0;
+      }
+      if (disposed || previewOffsetRef.current !== null || clockOffsetRef.current === null) {
+        return;
+      }
+      if (syncing) {
+        // 中断休眠前挂起的非补救请求，让其 finally 立即接力发起 recovery
+        if (activeSyncMode !== 'recovery') {
+          activeAbortController?.abort();
+        }
+        return;
+      }
+      if (immediate || performance.now() >= nextRecoveryRetryAt) {
+        void syncClock('recovery');
+      }
+    };
+
     const syncClock = async (mode: SyncMode) => {
       if (syncing || disposed) return;
       if ((mode === 'window' || mode === 'resume' || mode === 'manual') && syncLocked) return;
       if (mode !== 'initial' && previewOffsetRef.current !== null) return;
 
       syncing = true;
+      activeSyncMode = mode;
       if (mode === 'initial') {
         lastInitialAttemptAt = performance.now();
       }
@@ -343,7 +374,7 @@ export const NewYearCountdownTool: React.FC = () => {
 
         if (mode === 'initial') {
           if (previewOffsetRef.current !== null && currentSample !== null) return;
-          applySample(best, { clearUnavailable: true, lockIfClose: true });
+          applySample(best, { clearUnavailable: true, clearRecovery: true, lockIfClose: true });
           return;
         }
 
@@ -352,7 +383,7 @@ export const NewYearCountdownTool: React.FC = () => {
 
         const forceAdopt = mode === 'manual' || mode === 'recovery';
         if (shouldAdoptClockSample(currentSample, best, forceAdopt)) {
-          applySample(best, { lockIfClose: true });
+          applySample(best, { clearRecovery: forceAdopt, lockIfClose: true });
         }
         if (mode === 'window') {
           scheduleNextWindowSync(performance.now());
@@ -362,12 +393,25 @@ export const NewYearCountdownTool: React.FC = () => {
           setClockUnavailable(true);
         } else if (!disposed && mode === 'window') {
           scheduleNextWindowSync(performance.now());
+        } else if (!disposed && mode === 'recovery') {
+          pendingRecovery = true;
+          nextRecoveryRetryAt = performance.now() + RECOVERY_SYNC_RETRY_MS;
         }
       } finally {
         if (activeAbortController === controller) {
           activeAbortController = null;
         }
+        activeSyncMode = null;
         syncing = false;
+        if (
+          !disposed &&
+          pendingRecovery &&
+          previewOffsetRef.current === null &&
+          clockOffsetRef.current !== null &&
+          performance.now() >= nextRecoveryRetryAt
+        ) {
+          void syncClock('recovery');
+        }
       }
     };
 
@@ -386,9 +430,16 @@ export const NewYearCountdownTool: React.FC = () => {
         return;
       }
 
-      if (sleepDrifted && previewOffsetRef.current === null && !syncing) {
-        syncLocked = false;
-        void syncClock('recovery');
+      if (sleepDrifted) {
+        requestRecovery(true);
+        scheduleNextTick();
+        return;
+      }
+
+      if (pendingRecovery) {
+        if (previewOffsetRef.current === null) {
+          requestRecovery(false);
+        }
         scheduleNextTick();
         return;
       }
@@ -427,9 +478,8 @@ export const NewYearCountdownTool: React.FC = () => {
         return;
       }
 
-      if (sleepDrifted && previewOffsetRef.current === null) {
-        syncLocked = false;
-        if (!syncing) void syncClock('recovery');
+      if (sleepDrifted || pendingRecovery) {
+        requestRecovery(true);
         scheduleNextTick();
         return;
       }
@@ -456,8 +506,12 @@ export const NewYearCountdownTool: React.FC = () => {
     };
 
     const handleOnline = () => {
-      if (clockOffsetRef.current === null && !syncing) {
-        void syncClock('initial');
+      if (clockOffsetRef.current === null) {
+        if (!syncing) void syncClock('initial');
+        return;
+      }
+      if (pendingRecovery) {
+        requestRecovery(true);
       }
     };
 

@@ -4,23 +4,27 @@ export const TIME_API_405_HEADERS = {
 };
 
 export function isAllowedTimeMethod(method) {
-  return method === 'GET' || method === 'HEAD';
+  const normalized = typeof method === 'string' ? method.toUpperCase() : '';
+  return normalized === 'GET' || normalized === 'HEAD';
 }
 
 export function getTimeApiHeaders(now) {
   return {
     'Content-Type': 'application/json; charset=utf-8',
     'Cache-Control': 'no-store, no-cache, must-revalidate, max-age=0',
+    'CDN-Cache-Control': 'no-store',
     Pragma: 'no-cache',
+    Expires: '0',
     'X-Server-Time-Ms': String(now),
   };
 }
 
 export function createServerTimeResponse(method) {
+  const normalized = typeof method === 'string' ? method.toUpperCase() : 'GET';
   const now = Date.now();
   const headers = getTimeApiHeaders(now);
 
-  if (method === 'HEAD') {
+  if (normalized === 'HEAD') {
     return new Response(null, { status: 200, headers });
   }
 

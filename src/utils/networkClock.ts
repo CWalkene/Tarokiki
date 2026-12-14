@@ -5,6 +5,8 @@ const DEFAULT_INITIAL_TIMEOUT_MS = 4_000;
 const DEFAULT_FOLLOWUP_TIMEOUT_MS = 800;
 const DEFAULT_MAX_PROBES = 4;
 const DEFAULT_PROBE_GAP_MS = 180;
+const DATE_FALLBACK_TOTAL_BUDGET_MS = 3_600;
+const DATE_FALLBACK_PER_REQUEST_MAX_MS = 1_500;
 
 export interface NetworkClockSample {
   offsetMs: number;
@@ -131,31 +133,53 @@ async function fetchDateHeaderSample(
   parentSignal: AbortSignal,
   timeoutMs: number,
 ): Promise<NetworkClockSample | null> {
+  const deadline = performance.now() + Math.min(timeoutMs, DATE_FALLBACK_TOTAL_BUDGET_MS);
+
   for (const url of [resolveAsset('favicon.png'), resolveAsset('404.html')]) {
     for (const method of ['HEAD', 'GET'] as const) {
       if (parentSignal.aborted) throw createAbortError();
 
-      const { signal, cleanup } = createTimedSignal(parentSignal, timeoutMs);
+      const remainingBudgetMs = Math.floor(deadline - performance.now());
+      if (remainingBudgetMs < 200) return null;
+
+      const reqTimeoutMs = Math.min(remainingBudgetMs, DATE_FALLBACK_PER_REQUEST_MAX_MS);
+      const { signal, cleanup } = createTimedSignal(parentSignal, reqTimeoutMs);
       const t0 = performance.now();
+      let shouldSkipGetForUrl = false;
       try {
         const response = await fetch(url, { method, cache: 'no-store', signal });
         const t1 = performance.now();
         const dateHeader = response.headers.get('Date');
+        const ageRaw = response.headers.get('Age');
+        void response.body?.cancel();
+
         const serverDateMs = dateHeader ? Date.parse(dateHeader) : Number.NaN;
-        if (Number.isFinite(serverDateMs)) {
-          // HTTP Date 分辨率为 1 秒，取该秒区间中点减小系统性偏差
+        const parsedAgeSec = ageRaw !== null && ageRaw.trim() !== '' ? Number(ageRaw) : 0;
+        const ageMs =
+          Number.isFinite(parsedAgeSec) && parsedAgeSec > 0 ? parsedAgeSec * 1000 : 0;
+        const adjustedServerMs = serverDateMs + ageMs;
+
+        if (Number.isFinite(adjustedServerMs) && adjustedServerMs >= MIN_VALID_EPOCH_MS) {
+          // HTTP Date 分辨率为 1 秒，结合 Age 补偿边缘缓存耗时并取秒区间中点
           return {
-            offsetMs: serverDateMs + 500 - (t0 + t1) / 2,
+            offsetMs: adjustedServerMs + 500 - (t0 + t1) / 2,
             rttMs: Math.max(0, t1 - t0),
             syncedAt: t1,
             source: 'date',
           };
+        }
+
+        // HEAD 已正常响应但未暴露有效 Date 头时，跳过同资源 GET 避免无效等待
+        if (method === 'HEAD' && response.status !== 405 && response.status !== 501) {
+          shouldSkipGetForUrl = true;
         }
       } catch {
         if (parentSignal.aborted) throw createAbortError();
       } finally {
         cleanup();
       }
+
+      if (shouldSkipGetForUrl) break;
     }
   }
 

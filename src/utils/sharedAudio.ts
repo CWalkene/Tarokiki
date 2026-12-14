@@ -19,7 +19,6 @@ type RunningListener = (ctx: AudioContext) => void;
 class SharedAudioManager {
   private ctx: AudioContext | null = null;
   private primedCtx: AudioContext | null = null;
-  private ctxCreatedAt = 0;
   private contextFrozen = false;
   private freezeCheckTimer: number | null = null;
   private stateChangeListener: (() => void) | null = null;
@@ -103,7 +102,6 @@ class SharedAudioManager {
     this.bindVisibility();
     this.detachContext(true);
     this.ctx = ctx;
-    this.ctxCreatedAt = performance.now();
     this.contextFrozen = false;
 
     const onStateChange = () => {
@@ -152,11 +150,9 @@ class SharedAudioManager {
     let ctx = this.getContext();
     if (ctx) {
       const state = String(ctx.state);
-      const staleSuspended =
-        fromUserGesture &&
-        state === 'suspended' &&
-        (recreateIfSuspended || performance.now() - this.ctxCreatedAt > 140);
-      if (state === 'interrupted' || this.contextFrozen || staleSuspended) {
+      const shouldRecreateSuspended =
+        fromUserGesture && state === 'suspended' && recreateIfSuspended;
+      if (state === 'interrupted' || this.contextFrozen || shouldRecreateSuspended) {
         ctx = this.createContext();
       }
     } else {
@@ -166,7 +162,18 @@ class SharedAudioManager {
     if (!ctx) return null;
 
     if (ctx.state !== 'running') {
-      void this.resume(ctx);
+      const targetCtx = ctx;
+      void this.resume(targetCtx).then((running) => {
+        if (
+          !running &&
+          fromUserGesture &&
+          this.ctx === targetCtx &&
+          typeof document !== 'undefined' &&
+          document.visibilityState === 'visible'
+        ) {
+          this.contextFrozen = true;
+        }
+      });
       if (fromUserGesture) {
         playSilentUnlockBuffer(ctx);
       }
@@ -253,13 +260,14 @@ class SharedAudioManager {
     options?: { cacheName?: string; signal?: AbortSignal; storeInMemory?: boolean },
   ): Promise<ArrayBuffer | null> {
     const storeInMemory = options?.storeInMemory ?? true;
-    if (storeInMemory) {
-      const cached = this.rawCache.get(url);
-      if (cached) return Promise.resolve(cached);
+    const cached = this.rawCache.get(url);
+    if (cached) return Promise.resolve(cached);
+    if (storeInMemory && !options?.signal) {
       const pending = this.rawPending.get(url);
       if (pending) return pending;
     }
 
+    const shouldTrackPending = storeInMemory && !options?.signal;
     const promise = (async () => {
       try {
         const cache = await this.openCache(options?.cacheName);
@@ -286,15 +294,16 @@ class SharedAudioManager {
         return buf;
       } catch {
         return null;
-      } finally {
-        if (storeInMemory) {
-          this.rawPending.delete(url);
-        }
       }
     })();
 
-    if (storeInMemory) {
+    if (shouldTrackPending) {
       this.rawPending.set(url, promise);
+      void promise.finally(() => {
+        if (this.rawPending.get(url) === promise) {
+          this.rawPending.delete(url);
+        }
+      });
     }
     return promise;
   }
@@ -331,7 +340,9 @@ class SharedAudioManager {
       }
       return decoded;
     } catch {
-      this.evictRawBytes(url, options?.cacheName);
+      if (this.ctx === ctx && String(ctx.state) !== 'closed') {
+        this.evictRawBytes(url, options?.cacheName);
+      }
       return null;
     }
   }

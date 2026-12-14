@@ -1246,7 +1246,9 @@ export function createFireworksEngine(deps: FireworksEngineDeps): FireworksEngin
     soundEngineRef.current?.unlockFromUserGesture();
   };
   const handleCommittedGestureUnlock = () => {
-    soundEngineRef.current?.unlockFromUserGesture({ recreateIfSuspended: true });
+    soundEngineRef.current?.unlockFromUserGesture({
+      recreateIfSuspended: activeRef.current,
+    });
   };
   window.addEventListener('pointerdown', handlePointerDown, true);
   window.addEventListener('touchend', handleSoftGestureUnlock, true);

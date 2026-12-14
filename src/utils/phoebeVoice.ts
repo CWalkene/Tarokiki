@@ -61,6 +61,25 @@ class PhoebeVoicePlayer {
   }
 
   private detachGraph(): void {
+    if (this.activeSource) {
+      this.activeSource.onended = null;
+      try {
+        this.activeSource.stop();
+      } catch {
+        // 已自然结束的节点无需处理
+      }
+      try {
+        this.activeSource.disconnect();
+      } catch {
+        // 忽略已断开的节点
+      }
+      this.activeSource = null;
+    }
+    if (this.isSpeaking && !this.activeFallbackAudio) {
+      this.playToken += 1;
+      this.isSpeaking = false;
+      this.speakingCb?.(false);
+    }
     try {
       this.gainNode?.disconnect();
     } catch {
@@ -113,7 +132,9 @@ class PhoebeVoicePlayer {
         return decoded;
       })
       .finally(() => {
-        this.loadingPromises.delete(url);
+        if (this.loadingPromises.get(url) === promise) {
+          this.loadingPromises.delete(url);
+        }
       });
 
     this.loadingPromises.set(url, promise);
@@ -211,15 +232,16 @@ class PhoebeVoicePlayer {
   private playPath(path: string, options?: PlayVoiceOptions): void {
     if (!this.canPlayNow(options)) return;
     this.lastPlayedAt = performance.now();
-    this.isSpeaking = true;
-
-    const token = ++this.playToken;
-    const url = resolveAsset(path);
     this.speakingCb = options?.onSpeakingChange ?? this.speakingCb;
     this.stopActiveNodes();
 
+    // 先确保共享上下文就绪，避免同步触发 onContextChange -> detachGraph 误清理本次播放状态
     const ctx = sharedAudio.ensureContext({ fromUserGesture: true });
     const gain = ctx ? this.bindContext(ctx) : null;
+
+    this.isSpeaking = true;
+    const token = ++this.playToken;
+    const url = resolveAsset(path);
     if (!ctx || !gain) {
       this.playWithFallback(url, token);
       return;

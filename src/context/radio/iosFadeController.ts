@@ -35,6 +35,9 @@ export class IOSFadeController {
       if (this.bufferCache && this.bufferCache.ctx !== nextCtx) {
         this.bufferCache = null;
       }
+      this.abortController?.abort();
+      this.abortController = null;
+      this.loadingTrackId = null;
       this.stopActiveFade();
     });
   }
