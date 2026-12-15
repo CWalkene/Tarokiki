@@ -4,12 +4,14 @@ import { DreamyBackdrop } from './components/DreamyBackdrop';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { Layout } from './components/Layout';
 import { OpeningGate } from './components/OpeningGate';
+import { PomodoroTabSync } from './components/PomodoroTabSync';
 import { RadioDock } from './components/RadioDock';
 import { RadioProvider, useRadioActions } from './context/RadioContext';
 import { type GatePhase, HomePage } from './pages/HomePage';
 import {
   AboutPage,
   AmbientNoisePage,
+  FeibaPomodoroPage,
   LivePage,
   MusicPage,
   NewYearCountdownPage,
@@ -118,6 +120,7 @@ const AppShell: React.FC = () => {
                 <Route path="/tools" element={<ToolsPage />} />
                 <Route path="/tools/new-year-2027" element={<NewYearCountdownPage />} />
                 <Route path="/tools/ambient-noise" element={<AmbientNoisePage />} />
+                <Route path="/tools/feiba-pomodoro" element={<FeibaPomodoroPage />} />
                 <Route path="/gallery" element={<Navigate to="/tools" replace />} />
                 <Route path="/about" element={<AboutPage />} />
                 <Route path="*" element={<Navigate to="/" replace />} />
@@ -126,6 +129,7 @@ const AppShell: React.FC = () => {
           </ErrorBoundary>
         </Layout>
         <RadioDock />
+        <PomodoroTabSync />
         {gatePhase === 'entered' && (
           <Suspense fallback={null}>
             <PhoebePet ready />

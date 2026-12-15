@@ -116,7 +116,35 @@ export interface TranslationDictionary {
         title: string;
         subtitle: string;
       };
+      feibaPomodoro: {
+        title: string;
+        subtitle: string;
+      };
     };
+  };
+  pomodoro: {
+    eyebrow: string;
+    title: string;
+    sectionAriaLabel: string;
+    shoutBubble: string;
+    pokeBubble: string;
+    statusIdle: string;
+    statusDragging: (minutes: number) => string;
+    statusRunning: string;
+    statusPaused: string;
+    statusRinging: string;
+    dialAriaLabel: string;
+    dialValueText: (minutes: number) => string;
+    phoebeAriaRinging: string;
+    presetsAriaLabel: string;
+    presetMinutes: (minutes: number) => string;
+    start: string;
+    pause: string;
+    resume: string;
+    reset: string;
+    acknowledge: string;
+    tabTitleRunning: (time: string) => string;
+    tabTitleRinging: string;
   };
   ambient: {
     eyebrow: string;
@@ -353,7 +381,35 @@ export const TRANSLATIONS: Record<Locale, TranslationDictionary> = {
           title: '氛围白噪音',
           subtitle: 'Ambient Soundscape',
         },
+        feibaPomodoro: {
+          title: '菲八番茄钟',
+          subtitle: 'Feiba Pomodoro',
+        },
       },
+    },
+    pomodoro: {
+      eyebrow: 'Feiba Pomodoro',
+      title: '菲八番茄钟',
+      sectionAriaLabel: '菲八番茄钟计时器',
+      shoutBubble: '菲八！！',
+      pokeBubble: '菲八！',
+      statusIdle: '顺时针转动大菲比设定时长，轻点她会喊菲八',
+      statusDragging: (minutes) => `正在拧菲比发条 · ${minutes} 分钟`,
+      statusRunning: '菲比正在缓缓转回零点，陪你专注中…',
+      statusPaused: '暂时停住啦，继续转动大菲比也能重新调时',
+      statusRinging: '转回零点啦！菲八——！',
+      dialAriaLabel: '旋转大菲比设定番茄时长（0 到 180 分钟），轻点可互动',
+      dialValueText: (minutes) => `${minutes} 分钟`,
+      phoebeAriaRinging: '点一下大菲比停止提醒',
+      presetsAriaLabel: '常用番茄时长',
+      presetMinutes: (minutes) => `${minutes} 分钟`,
+      start: '开始专注',
+      pause: '暂停',
+      resume: '继续专注',
+      reset: '重置',
+      acknowledge: '收到啦！',
+      tabTitleRunning: (time) => `${time} · 菲八番茄钟`,
+      tabTitleRinging: '菲八！！时间到！',
     },
     ambient: {
       eyebrow: 'Ambient Soundscape · 氛围白噪音',
@@ -612,7 +668,35 @@ export const TRANSLATIONS: Record<Locale, TranslationDictionary> = {
           title: 'Ambient Soundscape',
           subtitle: 'Focus & Unwind',
         },
+        feibaPomodoro: {
+          title: 'Feiba Pomodoro',
+          subtitle: 'Focus with Phoebe',
+        },
       },
+    },
+    pomodoro: {
+      eyebrow: 'Feiba Pomodoro',
+      title: 'Feiba Pomodoro',
+      sectionAriaLabel: 'Feiba Pomodoro timer',
+      shoutBubble: 'Feiba!!',
+      pokeBubble: 'Feiba!',
+      statusIdle: 'Spin Phoebe clockwise from zero to set time · Tap for a Feiba',
+      statusDragging: (minutes) => `Winding Phoebe · ${minutes} min`,
+      statusRunning: 'Phoebe is unwinding back to zero with you…',
+      statusPaused: 'Paused — spin Phoebe to adjust or hit resume',
+      statusRinging: 'Back to zero! Feiba——!',
+      dialAriaLabel: 'Rotate Phoebe to set focus duration from 0 to 180 minutes, or tap to interact',
+      dialValueText: (minutes) => `${minutes} minutes`,
+      phoebeAriaRinging: 'Tap Phoebe to stop the alarm',
+      presetsAriaLabel: 'Quick presets',
+      presetMinutes: (minutes) => `${minutes}m`,
+      start: 'Start Focus',
+      pause: 'Pause',
+      resume: 'Resume',
+      reset: 'Reset',
+      acknowledge: 'Got it!',
+      tabTitleRunning: (time) => `${time} · Feiba Pomodoro`,
+      tabTitleRinging: 'Feiba!! Time is up!',
     },
     ambient: {
       eyebrow: 'Ambient Soundscape',

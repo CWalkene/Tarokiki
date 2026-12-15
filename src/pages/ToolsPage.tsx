@@ -13,6 +13,7 @@ interface ToolCardItem {
   title: string;
   subtitle: string;
   pinned?: boolean;
+  usePortalTransition?: boolean;
 }
 
 export const ToolsPage: React.FC = () => {
@@ -27,12 +28,20 @@ export const ToolsPage: React.FC = () => {
         title: t.tools.cards.newYear.title,
         subtitle: t.tools.cards.newYear.subtitle,
         pinned: true,
+        usePortalTransition: true,
       },
       {
         id: 'ambient-noise',
         to: '/tools/ambient-noise',
         title: t.tools.cards.ambientNoise.title,
         subtitle: t.tools.cards.ambientNoise.subtitle,
+        usePortalTransition: true,
+      },
+      {
+        id: 'feiba-pomodoro',
+        to: '/tools/feiba-pomodoro',
+        title: t.tools.cards.feibaPomodoro.title,
+        subtitle: t.tools.cards.feibaPomodoro.subtitle,
       },
     ],
     [t],
@@ -59,7 +68,7 @@ export const ToolsPage: React.FC = () => {
           <Link
             key={tool.id}
             to={tool.to}
-            data-portal-to={tool.to}
+            data-portal-to={tool.usePortalTransition ? tool.to : undefined}
             onClick={() => {
               if (tool.id === 'new-year-2027') {
                 warmUpFireworkAudioFromUserGesture();
