@@ -1,6 +1,7 @@
-import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
+import { useLocale } from '../context/LocaleContext';
 import { useRadioActions } from '../context/RadioContext';
 import { ARTIST_LINKS } from '../data/siteData';
 import { ambientNoiseEngine } from '../utils/ambientNoiseAudio';
@@ -10,14 +11,15 @@ import { isRouteReady, preloadNonLiveRoutes, preloadRoute } from '../utils/route
 import { isAmbientNoiseRoute, isLiveRoute, isNewYearCountdownRoute } from '../utils/routeTheme';
 import { forceScrollToTop } from '../utils/scroll';
 import { StarSparkle } from './EditorialOrnaments';
+import { LanguageToggle } from './LanguageToggle';
 
-const NAV_ITEMS = [
-  { to: '/', label: '首页' },
-  { to: '/music', label: '音乐' },
-  { to: '/live', label: '演出' },
-  { to: '/tools', label: '工具' },
-  { to: '/about', label: '关于' },
-];
+const NAV_ROUTES = [
+  { to: '/', key: 'home' },
+  { to: '/music', key: 'music' },
+  { to: '/live', key: 'live' },
+  { to: '/tools', key: 'tools' },
+  { to: '/about', key: 'about' },
+] as const;
 
 interface PillMetrics {
   left: number;
@@ -49,6 +51,12 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
   const { pathname } = useLocation();
   const navigate = useNavigate();
   const { ensureTrackPlaying } = useRadioActions();
+  const { locale, isEn, t } = useLocale();
+
+  const navItems = useMemo(
+    () => NAV_ROUTES.map((item) => ({ to: item.to, label: t.nav[item.key] })),
+    [t],
+  );
 
   const desktopNavRef = useRef<HTMLElement | null>(null);
   const desktopItemRefs = useRef<(HTMLAnchorElement | null)[]>([]);
@@ -67,7 +75,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
   const isAmbientPage = isAmbientNoiseRoute(pathname);
   const isFullScreenToolPage = isCountdownPage || isAmbientPage;
 
-  const activeIndex = NAV_ITEMS.findIndex((item) =>
+  const activeIndex = NAV_ROUTES.findIndex((item) =>
     item.to === '/' ? pathname === '/' : pathname === item.to || pathname.startsWith(`${item.to}/`),
   );
 
@@ -126,7 +134,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
 
   useLayoutEffect(() => {
     syncActivePills(!portalNavigatingRef.current);
-  }, [syncActivePills]);
+  }, [syncActivePills, locale]);
 
   useEffect(() => {
     if (typeof ResizeObserver === 'undefined') return;
@@ -218,7 +226,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
   }, []);
 
   const handleNavEnter = (index: number) => {
-    const item = NAV_ITEMS[index];
+    const item = navItems[index];
     if (item?.to === '/live') {
       preloadConcertBackdrop();
       void preloadRoute('/live');
@@ -431,7 +439,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
     }
     if (!isPlainPrimaryClick(e) || (!isLivePage && !isFullScreenToolPage)) return;
 
-    const targetItem = NAV_ITEMS[index];
+    const targetItem = navItems[index];
     if (!targetItem) return;
 
     const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -532,7 +540,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
         href="#main-content"
         className="sr-only focus:not-sr-only focus:fixed focus:top-4 focus:left-4 focus:z-[60] focus:rounded-full focus:bg-white focus:px-4 focus:py-2 focus:text-sm focus:font-semibold focus:text-[var(--color-ink)] focus:shadow-lg"
       >
-        跳转到主要内容
+        {t.common.skipToContent}
       </a>
 
       {/* 移动端轻盈刊头（随页面自然滚出，零吸顶高度冗余） */}
@@ -543,7 +551,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
         <div className="mx-auto flex max-w-[460px] items-center justify-between px-2">
           <Link
             to="/"
-            aria-label="Tarokiki — 首页"
+            aria-label={t.common.homeAriaLabel}
             onClick={(e) => handleStandardNavClick(0, e, true)}
             className="group flex items-center gap-2"
           >
@@ -552,7 +560,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
               Tarokiki
             </span>
           </Link>
-          <span className="script text-base text-[var(--color-rose)]">Vocal Archive</span>
+          <LanguageToggle compact />
         </div>
       </div>
 
@@ -563,7 +571,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
       >
         <nav
           data-primary-nav="true"
-          aria-label="主导航"
+          aria-label={t.common.primaryNavAriaLabel}
           className="glass-card mx-auto max-w-[460px] rounded-full p-1"
         >
           <div ref={mobileNavRef} className="relative grid grid-cols-5 items-center">
@@ -576,7 +584,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
                 opacity: mobileActivePill.visible ? 1 : 0,
               }}
             />
-            {NAV_ITEMS.map((item, index) => {
+            {navItems.map((item, index) => {
               const isLiveItem = item.to === '/live';
               return (
                 <NavLink
@@ -624,7 +632,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
           <div className="glass-card flex h-[68px] items-center justify-between gap-6 rounded-full px-8">
             <Link
               to="/"
-              aria-label="Tarokiki — 首页"
+              aria-label={t.common.homeAriaLabel}
               onClick={(e) => handleStandardNavClick(0, e, true)}
               className="group flex items-center gap-2.5"
             >
@@ -638,7 +646,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
             <nav
               ref={desktopNavRef}
               data-primary-nav="true"
-              aria-label="主导航"
+              aria-label={t.common.primaryNavAriaLabel}
               onMouseLeave={handleNavLeave}
               onBlur={(e) => {
                 if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
@@ -665,7 +673,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
                   opacity: desktopActivePill.visible ? 1 : 0,
                 }}
               />
-              {NAV_ITEMS.map((item, index) => {
+              {navItems.map((item, index) => {
                 const isLiveItem = item.to === '/live';
                 return (
                   <NavLink
@@ -707,7 +715,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
             </nav>
 
             <div className="flex items-center">
-              <span className="script text-base text-[var(--color-rose)]">Vocal Archive</span>
+              <LanguageToggle />
             </div>
           </div>
         </div>
@@ -741,13 +749,37 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
                   <StarSparkle size={18} className="text-[var(--color-rose)]" />
                   <p className="font-display text-dream text-2xl font-semibold">Tarokiki</p>
                 </div>
-                <p className="font-handwriting-cn mt-4 whitespace-nowrap text-[clamp(0.92rem,4.35vw,1.95rem)] leading-relaxed tracking-[0.02em] text-[var(--color-ink)] md:text-[1.95rem] lg:text-[2.6rem]">
-                  德才兼备芋头琦，你看又唱暖人心
+                <p
+                  className={
+                    isEn
+                      ? 'font-script mt-4 max-w-2xl text-[clamp(1.22rem,4.6vw,1.9rem)] leading-[1.38] tracking-[0.015em] text-[var(--color-ink)] md:text-[1.9rem] lg:text-[2.2rem]'
+                      : 'font-handwriting-cn mt-4 whitespace-nowrap text-[clamp(0.92rem,4.35vw,1.95rem)] leading-relaxed tracking-[0.02em] text-[var(--color-ink)] md:text-[1.95rem] lg:text-[2.6rem]'
+                  }
+                >
+                  {isEn ? (
+                    <>
+                      <span className="block">
+                        {t.motto.part1Prefix}
+                        {t.motto.part1Highlight}
+                        {t.motto.part1Suffix}
+                        {t.motto.separator.trimEnd()}
+                      </span>
+                      <span className="block">
+                        {t.motto.part2Prefix}
+                        {t.motto.part2Highlight}
+                        {t.motto.part2Suffix}
+                      </span>
+                    </>
+                  ) : (
+                    t.motto.fullLine
+                  )}
                 </p>
               </div>
 
               <div className="shrink-0">
-                <p className="script mb-4 text-lg text-[var(--color-rose)]">外部收听导航</p>
+                <p className="script mb-4 text-lg text-[var(--color-rose)]">
+                  {t.footer.listenElsewhere}
+                </p>
                 <ul className="space-y-2.5">
                   <li>
                     <a
@@ -756,7 +788,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
                       rel="noopener noreferrer"
                       className="font-body link-soft text-sm font-medium text-[var(--color-ink-soft)] transition-colors hover:text-[var(--color-rose-deep)]"
                     >
-                      Bilibili 个人空间
+                      {t.footer.bilibiliProfile}
                     </a>
                   </li>
                   <li>
@@ -766,7 +798,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
                       rel="noopener noreferrer"
                       className="font-body link-soft text-sm font-medium text-[var(--color-ink-soft)] transition-colors hover:text-[var(--color-rose-deep)]"
                     >
-                      QQ 音乐艺人页
+                      {t.footer.qqmusicArtist}
                     </a>
                   </li>
                   <li>
@@ -776,7 +808,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
                       rel="noopener noreferrer"
                       className="font-body link-soft text-sm font-medium text-[var(--color-ink-soft)] transition-colors hover:text-[var(--color-rose-deep)]"
                     >
-                      网易云音乐艺人页
+                      {t.footer.neteaseArtist}
                     </a>
                   </li>
                 </ul>

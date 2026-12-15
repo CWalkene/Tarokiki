@@ -1,4 +1,5 @@
 import React from 'react';
+import { useLocale } from '../context/LocaleContext';
 
 interface IconProps {
   size?: number;
@@ -159,51 +160,65 @@ export const TarokikiWordmark: React.FC<TarokikiWordmarkProps> = ({
   </span>
 );
 
-export const PoeticMotto: React.FC<{ className?: string }> = ({ className = '' }) => (
-  <div className={`inline-flex max-w-full flex-col items-center ${className}`}>
-    <div className="inline-flex max-w-full items-center justify-center px-0 py-1.5 sm:px-4">
-      <p className="font-editorial-cn flex flex-nowrap items-baseline justify-center whitespace-nowrap text-[clamp(0.78rem,3.6vw,1.125rem)] tracking-[0.06em] text-[var(--color-ink)] sm:text-2xl sm:tracking-[0.14em] md:text-[1.75rem]">
-        <span
-          aria-hidden="true"
-          className="mr-0.5 text-[1.08em] leading-none font-normal text-[var(--color-rose)] select-none"
-        >
-          「
-        </span>
-        <span>
-          德才兼备
-          <span className="relative inline-block px-0.5 font-semibold text-[#5b3d6e]">
-            <span
-              aria-hidden="true"
-              className="absolute inset-x-0 bottom-0.5 -z-10 h-2.5 rounded-full bg-gradient-to-r from-[var(--color-rose-soft)]/75 via-[var(--color-blush)] to-[var(--color-gold)]/45"
-            />
-            芋头琦
-          </span>
-        </span>
-        <span className="mx-0.5 text-[var(--color-rose)]">，</span>
-        <span>
-          你看又唱
-          <span className="relative inline-block px-0.5 font-semibold text-[#6b4260]">
-            <span
-              aria-hidden="true"
-              className="absolute inset-x-0 bottom-0.5 -z-10 h-2.5 rounded-full bg-gradient-to-r from-[var(--color-gold)]/40 via-[var(--color-rose-soft)]/70 to-[var(--color-violet-soft)]/60"
-            />
-            暖人心
-          </span>
-        </span>
-        <span
-          aria-hidden="true"
-          className="ml-0.5 text-[1.08em] leading-none font-normal text-[var(--color-rose)] select-none"
-        >
-          」
-        </span>
-      </p>
-    </div>
+export const PoeticMotto: React.FC<{ className?: string }> = ({ className = '' }) => {
+  const { isEn, t } = useLocale();
+  const { motto } = t;
 
-    {/* 极细星芒装饰底线 */}
-    <div className="mt-1.5 flex items-center gap-2.5 opacity-80" aria-hidden="true">
-      <span className="h-px w-10 bg-gradient-to-r from-transparent to-[var(--color-rose-soft)] sm:w-14" />
-      <StarSparkle size={9} className="text-[var(--color-rose)]" />
-      <span className="h-px w-10 bg-gradient-to-l from-transparent to-[var(--color-rose-soft)] sm:w-14" />
+  return (
+    <div className={`inline-flex max-w-full flex-col items-center ${className}`}>
+      <div className="inline-flex max-w-full items-center justify-center px-0 py-1.5 sm:px-4">
+        <p
+          className={
+            isEn
+              ? 'font-display max-w-[92vw] text-center text-[clamp(0.96rem,3.6vw,1.3rem)] leading-relaxed tracking-[0.015em] text-[var(--color-ink)] italic sm:max-w-2xl sm:text-[1.4rem] md:max-w-3xl md:text-[1.6rem]'
+              : 'font-editorial-cn flex flex-nowrap items-baseline justify-center whitespace-nowrap text-[clamp(0.78rem,3.6vw,1.125rem)] tracking-[0.06em] text-[var(--color-ink)] sm:text-2xl sm:tracking-[0.14em] md:text-[1.75rem]'
+          }
+        >
+          <span>
+            <span
+              aria-hidden="true"
+              className="mr-0.5 text-[1.08em] leading-none font-normal text-[var(--color-rose)] select-none"
+            >
+              {motto.openQuote}
+            </span>
+            {motto.part1Prefix}
+            <span className="relative inline-block whitespace-nowrap px-0.5 font-semibold not-italic text-[#5b3d6e]">
+              <span
+                aria-hidden="true"
+                className="absolute inset-x-0 bottom-0.5 -z-10 h-2.5 rounded-full bg-gradient-to-r from-[var(--color-rose-soft)]/75 via-[var(--color-blush)] to-[var(--color-gold)]/45"
+              />
+              {motto.part1Highlight}
+            </span>
+            {motto.part1Suffix}
+            <span className="mx-0.5 text-[var(--color-rose)]">{motto.separator}</span>
+          </span>
+          {isEn && <br />}
+          <span>
+            {motto.part2Prefix}
+            <span className="relative inline-block whitespace-nowrap px-0.5 font-semibold text-[#6b4260]">
+              <span
+                aria-hidden="true"
+                className="absolute inset-x-0 bottom-0.5 -z-10 h-2.5 rounded-full bg-gradient-to-r from-[var(--color-gold)]/40 via-[var(--color-rose-soft)]/70 to-[var(--color-violet-soft)]/60"
+              />
+              {motto.part2Highlight}
+            </span>
+            {motto.part2Suffix}
+            <span
+              aria-hidden="true"
+              className="ml-0.5 text-[1.08em] leading-none font-normal text-[var(--color-rose)] select-none"
+            >
+              {motto.closeQuote}
+            </span>
+          </span>
+        </p>
+      </div>
+
+      {/* 极细星芒装饰底线 */}
+      <div className="mt-1.5 flex items-center gap-2.5 opacity-80" aria-hidden="true">
+        <span className="h-px w-10 bg-gradient-to-r from-transparent to-[var(--color-rose-soft)] sm:w-14" />
+        <StarSparkle size={9} className="text-[var(--color-rose)]" />
+        <span className="h-px w-10 bg-gradient-to-l from-transparent to-[var(--color-rose-soft)] sm:w-14" />
+      </div>
     </div>
-  </div>
-);
+  );
+};

@@ -7,6 +7,8 @@ import {
   StarSparkle,
   TarokikiWordmark,
 } from './EditorialOrnaments';
+import { LanguageToggle } from './LanguageToggle';
+import { useLocale } from '../context/LocaleContext';
 import { forceScrollToTop } from '../utils/scroll';
 
 interface OpeningGateProps {
@@ -39,6 +41,7 @@ function computeFlipDelta(sourceEl: HTMLElement | null, targetSelector: string):
 }
 
 export const OpeningGate: React.FC<OpeningGateProps> = ({ onStartMorph, onMorphComplete }) => {
+  const { t } = useLocale();
   const [isMorphing, setIsMorphing] = useState(false);
   const [eyebrowDelta, setEyebrowDelta] = useState<FlipDelta | null>(null);
   const [wordmarkDelta, setWordmarkDelta] = useState<FlipDelta | null>(null);
@@ -150,6 +153,15 @@ export const OpeningGate: React.FC<OpeningGateProps> = ({ onStartMorph, onMorphC
         />
       </div>
 
+      {/* 开门页右上角轻盈语言切换胶囊 */}
+      <div
+        className={`fixed top-[calc(1rem+env(safe-area-inset-top,0px))] right-[calc(1.25rem+env(safe-area-inset-right,0px))] z-20 transition-opacity duration-350 sm:top-[calc(1.5rem+env(safe-area-inset-top,0px))] sm:right-[calc(2rem+env(safe-area-inset-right,0px))] ${
+          isMorphing ? 'pointer-events-none opacity-0' : 'opacity-100'
+        }`}
+      >
+        <LanguageToggle />
+      </div>
+
       {/* 共享复用主体元素 */}
       <div className="relative z-10 flex max-w-4xl flex-col items-center">
         {/* 共享眉标 */}
@@ -194,7 +206,7 @@ export const OpeningGate: React.FC<OpeningGateProps> = ({ onStartMorph, onMorphC
               className="gate-cta-pulse group inline-flex cursor-pointer items-center gap-2.5 rounded-full bg-gradient-to-r from-[var(--color-rose)] via-[var(--color-violet)] to-[var(--color-sky)] bg-[length:200%_100%] bg-left px-9 py-4 text-sm font-semibold tracking-wider text-white transition-all duration-300 hover:-translate-y-0.5 hover:bg-right active:scale-95 sm:px-11 sm:py-4 sm:text-base"
             >
               <Music2 className="h-4 w-4 transition-transform group-hover:rotate-12" />
-              <span>点击进入</span>
+              <span>{t.gate.enterCta}</span>
               <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-1" />
             </button>
           </div>

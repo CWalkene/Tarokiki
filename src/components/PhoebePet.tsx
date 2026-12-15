@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { X } from 'lucide-react';
 import { useLocation } from 'react-router-dom';
+import { useLocale } from '../context/LocaleContext';
 import { useRadioActions } from '../context/RadioContext';
 import { useAnimatedMount, useDismissableLayer } from '../hooks/useOverlay';
 import { resolveAsset } from '../utils/assets';
@@ -48,6 +49,7 @@ interface PhoebePetProps {
 
 export const PhoebePet: React.FC<PhoebePetProps> = ({ ready = true }) => {
   const { pathname } = useLocation();
+  const { t } = useLocale();
   const { setDucking } = useRadioActions();
   const [phase, setPhase] = useState<PetPhase>('hidden');
   const [isDragging, setIsDragging] = useState(false);
@@ -1241,7 +1243,7 @@ export const PhoebePet: React.FC<PhoebePetProps> = ({ ready = true }) => {
       className={`pointer-events-none overflow-hidden ${
         isPeeking ? 'absolute z-30' : isActive ? 'fixed inset-0 z-[45]' : 'fixed inset-0 z-30'
       } ${isVisible ? 'opacity-100' : 'opacity-0'}`}
-      aria-label="菲比啾比桌宠"
+      aria-label={t.phoebe.layerAria}
     >
       <div
         ref={safeAreaProbeRef}
@@ -1278,11 +1280,7 @@ export const PhoebePet: React.FC<PhoebePetProps> = ({ ready = true }) => {
           ref={bodyRef}
           role="button"
           tabIndex={isVisible && !isDismissing ? 0 : -1}
-          aria-label={
-            isPeeking
-              ? '点一下把菲比啾比叫出来'
-              : '菲比啾比，可拖拽或点击互动，右键或长按可移除'
-          }
+          aria-label={isPeeking ? t.phoebe.peekingAria : t.phoebe.activeAria}
           aria-haspopup={isActive ? 'menu' : undefined}
           aria-expanded={isActive ? menuVisible : undefined}
           onMouseEnter={() => {
@@ -1333,7 +1331,7 @@ export const PhoebePet: React.FC<PhoebePetProps> = ({ ready = true }) => {
           >
             <img
               src={resolveAsset('images/phoebe-chibi.webp')}
-              alt="菲比啾比"
+              alt={t.phoebe.imgAlt}
               draggable={false}
               decoding="async"
               className="pointer-events-none h-full w-full object-contain drop-shadow-[0_3px_6px_rgba(61,42,77,0.16)]"
@@ -1350,7 +1348,7 @@ export const PhoebePet: React.FC<PhoebePetProps> = ({ ready = true }) => {
           <div
             ref={menuPanelRef}
             role="menu"
-            aria-label="菲比啾比操作"
+            aria-label={t.phoebe.menuAria}
             data-open={menuVisible ? 'true' : 'false'}
             data-placement={menuPlacement}
             onPointerDown={(e) => e.stopPropagation()}
@@ -1365,7 +1363,7 @@ export const PhoebePet: React.FC<PhoebePetProps> = ({ ready = true }) => {
                 className="font-body flex h-9 cursor-pointer items-center gap-1.5 rounded-full px-3.5 text-[13px] font-medium whitespace-nowrap text-[var(--color-ink)] transition-colors duration-150 hover:bg-[var(--color-blush)] hover:text-[var(--color-rose-deep)] active:scale-95"
               >
                 <X className="h-3.5 w-3.5 shrink-0 text-[var(--color-rose-deep)]" aria-hidden="true" />
-                <span>移除菲比</span>
+                <span>{t.phoebe.dismissLabel}</span>
               </button>
             </div>
           </div>

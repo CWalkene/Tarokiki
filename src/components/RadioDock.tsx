@@ -13,8 +13,10 @@ import {
   VolumeX,
   X,
 } from 'lucide-react';
+import { useLocale } from '../context/LocaleContext';
 import { useRadio, useRadioProgress } from '../context/RadioContext';
 import { useAnimatedMount, useDismissableLayer } from '../hooks/useOverlay';
+import { localizeTrack } from '../i18n/trackTranslations';
 import { formatTime, resolveAsset } from '../utils/assets';
 import { StarSparkle } from './EditorialOrnaments';
 
@@ -69,8 +71,9 @@ const PlayPauseGlyph: React.FC<{ isPlaying: boolean; sizeClass: string }> = ({
 const RadioProgressBar: React.FC<{
   trackId: string | null;
   fallbackDuration: number;
+  ariaLabel: string;
   onSeek: (time: number) => void;
-}> = ({ trackId, fallbackDuration, onSeek }) => {
+}> = ({ trackId, fallbackDuration, ariaLabel, onSeek }) => {
   const { currentTime, duration } = useRadioProgress();
   const [scrubTime, setScrubTime] = useState<number | null>(null);
   const scrubTimeRef = useRef<number | null>(null);
@@ -120,7 +123,7 @@ const RadioProgressBar: React.FC<{
           step={0.1}
           value={clampedTime}
           data-scrubbing={isScrubbing ? 'true' : 'false'}
-          aria-label="播放进度"
+          aria-label={ariaLabel}
           onPointerDown={(e) => {
             try {
               e.currentTarget.setPointerCapture(e.pointerId);
@@ -165,8 +168,9 @@ const RadioProgressBar: React.FC<{
 const RadioVolumeSlider: React.FC<{
   volume: number;
   isMuted: boolean;
+  ariaLabel: string;
   onChange: (vol: number) => void;
-}> = ({ volume, isMuted, onChange }) => {
+}> = ({ volume, isMuted, ariaLabel, onChange }) => {
   const effectiveVolume = isMuted ? 0 : volume;
   const percent = Math.min(100, Math.max(0, effectiveVolume * 100));
 
@@ -184,7 +188,7 @@ const RadioVolumeSlider: React.FC<{
         max={1}
         step={0.02}
         value={effectiveVolume}
-        aria-label="音量"
+        aria-label={ariaLabel}
         onPointerDown={(event) => {
           event.currentTarget.dataset.pointerAdjusting = 'true';
         }}
@@ -210,9 +214,10 @@ const RadioVolumeSlider: React.FC<{
 };
 
 export const RadioDock: React.FC = () => {
+  const { locale, t } = useLocale();
   const {
     tracks,
-    currentTrack,
+    currentTrack: rawCurrentTrack,
     isPlaying,
     isBuffering,
     volume,
@@ -256,6 +261,7 @@ export const RadioDock: React.FC = () => {
     { exitMs: NOTICE_EXIT_MS },
   );
 
+  const currentTrack = rawCurrentTrack ? localizeTrack(rawCurrentTrack, locale) : null;
   const effectiveExpanded = isExpanded || isDrawerOpen;
 
   const titleSeparator =
@@ -264,7 +270,7 @@ export const RadioDock: React.FC = () => {
       : ' · ';
   const displayTitle = currentTrack
     ? `${currentTrack.title}${currentTrack.subtitle ? `${titleSeparator}${currentTrack.subtitle}` : ''}`
-    : '背景音乐载入中…';
+    : t.radio.loadingBgm;
 
   const clearCollapseTimer = useCallback(() => {
     if (collapseTimerRef.current !== null) {
@@ -413,14 +419,13 @@ export const RadioDock: React.FC = () => {
     };
   }, [displayTitle, effectiveExpanded]);
 
-  const modeLabel =
-    playMode === 'list' ? '列表循环' : playMode === 'shuffle' ? '随机漫游' : '单曲循环';
+  const modeLabel = t.radio.modes[playMode];
   const isEffectivelyMuted = isMuted || (isVolumeControllable && volume <= 0.001);
   const mainOrbLabel = !effectiveExpanded
-    ? '展开 BGM 控制或播放暂停'
+    ? t.radio.orbExpandAria
     : isPlaying
-      ? '暂停播放'
-      : '开始播放';
+      ? t.radio.orbPauseAria
+      : t.radio.orbPlayAria;
 
   return (
     <div
@@ -448,7 +453,7 @@ export const RadioDock: React.FC = () => {
       {panelMounted && (
         <aside
           role="region"
-          aria-label="背景音乐播放列表"
+          aria-label={t.radio.playlistRegionAria}
           data-open={panelVisible ? 'true' : 'false'}
           className={`radio-popover-panel glass-card-strong flex max-h-[min(66dvh,520px)] w-[min(calc(100vw-1.5rem),376px)] flex-col overflow-hidden rounded-[1.75rem] ${
             panelVisible ? 'pointer-events-auto' : 'pointer-events-none'
@@ -463,17 +468,17 @@ export const RadioDock: React.FC = () => {
                 </p>
                 <p className="mt-0.5 text-[11px] text-[var(--color-ink-soft)]">
                   {isPlaying
-                    ? '轻柔放送中 · 切换页面不断播'
+                    ? t.radio.statusPlaying
                     : isBuffering
-                      ? '正在缓冲音频…'
-                      : '已暂停 · 点击右下主控球即可聆听'}
+                      ? t.radio.statusBuffering
+                      : t.radio.statusPaused}
                 </p>
               </div>
             </div>
             <button
               type="button"
               onClick={() => setDrawerOpen(false)}
-              aria-label="收起播放列表"
+              aria-label={t.radio.closePlaylistAria}
               className="flex h-9 w-9 items-center justify-center rounded-full text-[var(--color-ink-soft)] transition-all duration-200 hover:bg-[var(--color-blush)] hover:text-[var(--color-ink)] active:scale-90 sm:h-7 sm:w-7"
             >
               <X className="h-4 w-4" />
@@ -495,13 +500,14 @@ export const RadioDock: React.FC = () => {
                 </span>
               </div>
             ) : (
-              <p className="text-xs text-[var(--color-ink-soft)]">正在载入歌单…</p>
+              <p className="text-xs text-[var(--color-ink-soft)]">{t.radio.loadingPlaylist}</p>
             )}
 
             {/* 可拖动进度条（独立订阅播放进度，面板关闭时零重渲染） */}
             <RadioProgressBar
               trackId={currentTrack?.id ?? null}
               fallbackDuration={currentTrack?.duration || 0}
+              ariaLabel={t.radio.progressAria}
               onSeek={seekTo}
             />
 
@@ -510,8 +516,8 @@ export const RadioDock: React.FC = () => {
               <button
                 type="button"
                 onClick={cyclePlayMode}
-                title={`播放模式：${modeLabel}`}
-                aria-label={`切换播放模式，当前${modeLabel}`}
+                title={t.radio.playModeTitle(modeLabel)}
+                aria-label={t.radio.playModeAria(modeLabel)}
                 className="flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs text-[var(--color-ink-soft)] transition-all duration-200 hover:bg-[var(--color-blush)]/75 hover:text-[var(--color-ink)] active:scale-95"
               >
                 {playMode === 'list' && <Repeat className="h-3.5 w-3.5" />}
@@ -523,18 +529,18 @@ export const RadioDock: React.FC = () => {
               <button
                 type="button"
                 onClick={prevTrack}
-                aria-label="上一首"
+                aria-label={t.radio.prevTrack}
                 className="flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] text-[var(--color-ink-soft)] transition-all duration-200 hover:bg-[var(--color-blush)]/75 hover:text-[var(--color-ink)] active:scale-95 sm:hidden"
               >
                 <SkipBack className="h-3.5 w-3.5" />
-                <span>上一首</span>
+                <span>{t.radio.prevTrack}</span>
               </button>
 
               <div className="flex items-center gap-1.5">
                 <button
                   type="button"
                   onClick={toggleMute}
-                  aria-label={isEffectivelyMuted ? '取消静音' : '静音'}
+                  aria-label={isEffectivelyMuted ? t.radio.unmuteAria : t.radio.muteAria}
                   className="flex h-9 w-9 items-center justify-center rounded-full text-[var(--color-ink-soft)] transition-all duration-200 hover:bg-[var(--color-blush)]/75 hover:text-[var(--color-ink)] active:scale-90 sm:h-7 sm:w-7"
                 >
                   {isEffectivelyMuted ? (
@@ -544,7 +550,12 @@ export const RadioDock: React.FC = () => {
                   )}
                 </button>
                 {isVolumeControllable && (
-                  <RadioVolumeSlider volume={volume} isMuted={isMuted} onChange={setVolume} />
+                  <RadioVolumeSlider
+                    volume={volume}
+                    isMuted={isMuted}
+                    ariaLabel={t.radio.volumeAria}
+                    onChange={setVolume}
+                  />
                 )}
               </div>
             </div>
@@ -553,11 +564,12 @@ export const RadioDock: React.FC = () => {
           {/* 曲目列表 */}
           <div className="flex-1 touch-pan-y overflow-y-auto overscroll-contain px-2.5 py-2">
             <div className="mb-1 flex items-center justify-between px-2.5 text-[11px] text-[var(--color-ink-mute)]">
-              <span>曲目列表（共 {tracks.length} 首）</span>
-              <span>点击即播</span>
+              <span>{t.radio.trackListHeader(tracks.length)}</span>
+              <span>{t.radio.clickToPlay}</span>
             </div>
             <ul className="space-y-0.5">
-              {tracks.map((track) => {
+              {tracks.map((rawTrack) => {
+                const track = localizeTrack(rawTrack, locale);
                 const isActive = currentTrack?.id === track.id;
                 const hasFailed = failedTrackIds.has(track.id);
                 return (
@@ -615,7 +627,7 @@ export const RadioDock: React.FC = () => {
 
           {/* 版权说明 */}
           <div className="border-t border-[var(--color-line)] bg-[var(--color-cream)]/80 px-4 py-2 text-center text-[11px] text-[var(--color-ink-soft)]">
-            音乐版权归原作者及版权方所有
+            {t.radio.copyrightNotice}
           </div>
         </aside>
       )}
@@ -647,7 +659,7 @@ export const RadioDock: React.FC = () => {
                   tabIndex={effectiveExpanded ? 0 : -1}
                   onClick={() => setDrawerOpen(!isDrawerOpen)}
                   aria-expanded={isDrawerOpen}
-                  title={isDrawerOpen ? '收起播放列表' : '展开悬浮播放列表'}
+                  title={isDrawerOpen ? t.radio.closePlaylistTitle : t.radio.openPlaylistTitle}
                   className={`group ml-0.5 flex min-w-0 items-center gap-2 rounded-full py-1 pr-2 pl-1 text-left transition-colors active:scale-[0.98] ${
                     isDrawerOpen
                       ? 'bg-[var(--color-blush)]/80'
@@ -704,7 +716,7 @@ export const RadioDock: React.FC = () => {
                   type="button"
                   tabIndex={effectiveExpanded ? 0 : -1}
                   onClick={prevTrack}
-                  aria-label="上一首"
+                  aria-label={t.radio.prevTrack}
                   className="hidden h-8 w-8 shrink-0 items-center justify-center rounded-full text-[var(--color-ink-soft)] transition-all duration-200 hover:bg-[var(--color-blush)] hover:text-[var(--color-ink)] active:scale-90 sm:flex"
                 >
                   <SkipBack className="h-3.5 w-3.5" />
@@ -714,7 +726,7 @@ export const RadioDock: React.FC = () => {
                   type="button"
                   tabIndex={effectiveExpanded ? 0 : -1}
                   onClick={nextTrack}
-                  aria-label="下一首"
+                  aria-label={t.radio.nextTrack}
                   className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-[var(--color-ink-soft)] transition-all duration-200 hover:bg-[var(--color-blush)] hover:text-[var(--color-ink)] active:scale-90 sm:h-8 sm:w-8"
                 >
                   <SkipForward className="h-3.5 w-3.5" />
@@ -724,7 +736,7 @@ export const RadioDock: React.FC = () => {
                   type="button"
                   tabIndex={effectiveExpanded ? 0 : -1}
                   onClick={() => setDrawerOpen(!isDrawerOpen)}
-                  aria-label={isDrawerOpen ? '收起播放列表' : '打开播放列表'}
+                  aria-label={isDrawerOpen ? t.radio.closePlaylistAria : t.radio.openPlaylistAria}
                   aria-expanded={isDrawerOpen}
                   className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full transition-all duration-200 active:scale-90 sm:h-8 sm:w-8 ${
                     isDrawerOpen

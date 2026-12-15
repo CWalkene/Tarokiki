@@ -1,5 +1,6 @@
 import React from 'react';
 import { Pause, Play } from 'lucide-react';
+import { useLocale } from '../context/LocaleContext';
 import type { Track } from '../types/music';
 import { formatTime, resolveAsset } from '../utils/assets';
 import { StarSparkle } from './EditorialOrnaments';
@@ -14,6 +15,7 @@ interface TrackCardProps {
 
 export const TrackCard: React.FC<TrackCardProps> = React.memo(
   ({ track, isCurrent, isPlaying, onTogglePlay }) => {
+    const { t } = useLocale();
     const isActivePlaying = isCurrent && isPlaying;
 
   return (
@@ -42,7 +44,11 @@ export const TrackCard: React.FC<TrackCardProps> = React.memo(
           <button
             type="button"
             onClick={() => onTogglePlay(track.id)}
-            aria-label={isActivePlaying ? `暂停 ${track.title}` : `作为背景音乐播放 ${track.title}`}
+            aria-label={
+              isActivePlaying
+                ? t.music.pauseTrackAria(track.title)
+                : t.music.playBgmAria(track.title)
+            }
             className="relative h-24 w-24 shrink-0 overflow-hidden rounded-2xl border-2 border-white shadow-md transition-transform duration-300 group-hover:scale-[1.04] md:mt-3 md:h-32 md:w-32"
           >
             <img
@@ -110,12 +116,12 @@ export const TrackCard: React.FC<TrackCardProps> = React.memo(
               {isActivePlaying ? (
                 <>
                   <Pause className="h-3 w-3 fill-current" />
-                  正在播放
+                  {t.music.nowPlaying}
                 </>
               ) : (
                 <>
                   <Play className="h-3 w-3 fill-current" />
-                  站内播放 · {formatTime(track.duration)}
+                  {t.music.playInSite(formatTime(track.duration))}
                 </>
               )}
             </button>
@@ -125,14 +131,20 @@ export const TrackCard: React.FC<TrackCardProps> = React.memo(
             <p className="mt-3 flex flex-wrap items-baseline gap-x-4 gap-y-1 text-sm leading-relaxed text-[var(--color-ink-soft)] md:text-[15px]">
               {track.credits.map((item) => (
                 <span key={`${item.role}-${item.name}`}>
-                  <span className="text-[var(--color-ink-mute)]">{item.role}：</span>
+                  <span className="text-[var(--color-ink-mute)]">
+                    {item.role}
+                    {t.music.creditColon}
+                  </span>
                   <span>{item.name}</span>
                 </span>
               ))}
             </p>
           ) : (
             <p className="mt-3 text-sm leading-relaxed text-[var(--color-ink-soft)] md:text-[15px]">
-              <span className="text-[var(--color-ink-mute)]">演唱：</span>
+              <span className="text-[var(--color-ink-mute)]">
+                {t.music.vocalsFallbackRole}
+                {t.music.creditColon}
+              </span>
               <span>{track.artist}</span>
             </p>
           )}
