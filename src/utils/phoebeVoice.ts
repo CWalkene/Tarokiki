@@ -4,6 +4,14 @@ import { sharedAudio } from './sharedAudio';
 
 const INTRO_CLIP = 'audio/phoebe/wa-feibijiubi.mp3';
 
+const FEIBA_CLIPS: readonly string[] = [
+  'audio/phoebe/feiba-01.mp3',
+  'audio/phoebe/feiba-02.mp3',
+  'audio/phoebe/feiba-03.mp3',
+  'audio/phoebe/feiba-04.mp3',
+  'audio/phoebe/feiba-05.mp3',
+];
+
 const RANDOM_CLIPS: readonly string[] = [
   'audio/phoebe/wa-feibijiubi.mp3',
   'audio/phoebe/feibibi-01.mp3',
@@ -14,11 +22,7 @@ const RANDOM_CLIPS: readonly string[] = [
   'audio/phoebe/feibibi-06.mp3',
   'audio/phoebe/feibibi-07.mp3',
   'audio/phoebe/feibibi-08.mp3',
-  'audio/phoebe/feiba-01.mp3',
-  'audio/phoebe/feiba-02.mp3',
-  'audio/phoebe/feiba-03.mp3',
-  'audio/phoebe/feiba-04.mp3',
-  'audio/phoebe/feiba-05.mp3',
+  ...FEIBA_CLIPS,
 ];
 
 const ALL_CLIPS: readonly string[] = [
@@ -31,12 +35,16 @@ const PRELOAD_CONCURRENCY = 4;
 
 export interface PlayVoiceOptions {
   cooldownMs?: number;
+  force?: boolean;
+  fromUserGesture?: boolean;
   onSpeakingChange?: (speaking: boolean) => void;
 }
 
 class PhoebeVoicePlayer {
   private randomQueue: number[] = [];
   private lastRandomIndex = -1;
+  private feibaQueue: number[] = [];
+  private lastFeibaIndex = -1;
   private boundCtx: AudioContext | null = null;
   private gainNode: GainNode | null = null;
   private bufferCache = new Map<string, AudioBuffer>();
@@ -110,7 +118,9 @@ class PhoebeVoicePlayer {
   }
 
   private canPlayNow(options?: PlayVoiceOptions): boolean {
-    if (typeof window === 'undefined' || this.isSpeaking) return false;
+    if (typeof window === 'undefined') return false;
+    if (options?.force) return true;
+    if (this.isSpeaking) return false;
     const now = performance.now();
     const cooldownMs = options?.cooldownMs ?? 240;
     return now - this.lastPlayedAt >= cooldownMs;
@@ -236,7 +246,9 @@ class PhoebeVoicePlayer {
     this.stopActiveNodes();
 
     // 先确保共享上下文就绪，避免同步触发 onContextChange -> detachGraph 误清理本次播放状态
-    const ctx = sharedAudio.ensureContext({ fromUserGesture: true });
+    const ctx = sharedAudio.ensureContext({
+      fromUserGesture: options?.fromUserGesture ?? true,
+    });
     const gain = ctx ? this.bindContext(ctx) : null;
 
     this.isSpeaking = true;
@@ -314,6 +326,43 @@ class PhoebeVoicePlayer {
     const nextIdx = this.randomQueue.shift() ?? 0;
     this.lastRandomIndex = nextIdx;
     this.playPath(RANDOM_CLIPS[nextIdx], options);
+  }
+
+  public preloadFeiba(): void {
+    if (typeof window === 'undefined') return;
+    const ctx = sharedAudio.getContext();
+    for (const path of FEIBA_CLIPS) {
+      const url = resolveAsset(path);
+      if (this.bufferCache.has(url)) continue;
+      if (ctx && this.boundCtx === ctx) {
+        void this.loadBuffer(ctx, url);
+      } else {
+        void sharedAudio.fetchRawBytes(url, { cacheName: VOICE_CACHE_NAME });
+      }
+    }
+  }
+
+  public warmUpFromUserGesture(): void {
+    if (typeof window === 'undefined') return;
+    const ctx = sharedAudio.ensureContext({ fromUserGesture: true });
+    if (ctx) {
+      this.bindContext(ctx);
+    }
+    this.preloadFeiba();
+  }
+
+  public playFeiba(options?: PlayVoiceOptions): void {
+    if (!this.canPlayNow(options)) return;
+    if (this.feibaQueue.length === 0) {
+      const indices = Array.from({ length: FEIBA_CLIPS.length }, (_, i) => i);
+      this.feibaQueue = shuffleWithoutRepeat(
+        indices,
+        this.lastFeibaIndex >= 0 ? this.lastFeibaIndex : undefined,
+      );
+    }
+    const nextIdx = this.feibaQueue.shift() ?? 0;
+    this.lastFeibaIndex = nextIdx;
+    this.playPath(FEIBA_CLIPS[nextIdx], options);
   }
 
   public stop(): void {
