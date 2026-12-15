@@ -1,0 +1,76 @@
+/* 进制转换：轻量化静态暗夜棱镜网格、卡片与自定义进制滑块 */
+
+.radix-mono {
+  font-family:
+    ui-monospace, "JetBrains Mono", "Cascadia Code", "SFMono-Regular", Menlo, Monaco, Consolas,
+    "Liberation Mono", monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+.radix-grid-bg {
+  background-image:
+    linear-gradient(rgba(197, 165, 223, 0.05) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(197, 165, 223, 0.05) 1px, transparent 1px);
+  background-size: 36px 36px;
+  mask-image: radial-gradient(ellipse 88% 72% at 50% 24%, #000 32%, transparent 100%);
+  -webkit-mask-image: radial-gradient(ellipse 88% 72% at 50% 24%, #000 32%, transparent 100%);
+}
+
+.radix-card {
+  position: relative;
+  transition:
+    border-color 0.2s ease,
+    box-shadow 0.2s ease;
+}
+
+/* 屏蔽全局 :focus-visible 在输入槽内部叠加的额外外框，仅保留外层容器聚焦高亮 */
+.radix-source-input:focus,
+.radix-source-input:focus-visible {
+  outline: none;
+  box-shadow: none;
+}
+
+/* 自定义进制滑块 */
+.radix-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 6px;
+  border-radius: 9999px;
+  background: linear-gradient(
+    90deg,
+    rgba(103, 232, 249, 0.38),
+    rgba(197, 165, 223, 0.48),
+    rgba(239, 177, 201, 0.54)
+  );
+  outline: none;
+}
+
+.radix-slider:focus-visible {
+  outline: none;
+}
+
+.radix-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 18px;
+  height: 18px;
+  border-radius: 9999px;
+  background: radial-gradient(circle at 35% 35%, #ffffff, #efb1c9 72%);
+  border: 2px solid rgba(255, 255, 255, 0.85);
+  box-shadow:
+    0 0 10px rgba(239, 177, 201, 0.7),
+    0 2px 6px rgba(0, 0, 0, 0.45);
+  cursor: pointer;
+}
+
+.radix-slider::-moz-range-thumb {
+  width: 18px;
+  height: 18px;
+  border-radius: 9999px;
+  background: radial-gradient(circle at 35% 35%, #ffffff, #efb1c9 72%);
+  border: 2px solid rgba(255, 255, 255, 0.85);
+  box-shadow:
+    0 0 10px rgba(239, 177, 201, 0.7),
+    0 2px 6px rgba(0, 0, 0, 0.45);
+  cursor: pointer;
+}

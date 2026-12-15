@@ -120,7 +120,38 @@ export interface TranslationDictionary {
         title: string;
         subtitle: string;
       };
+      radixLab: {
+        title: string;
+        subtitle: string;
+      };
     };
+  };
+  radix: {
+    eyebrow: string;
+    title: string;
+    subtitle: string;
+    sectionAriaLabel: string;
+    inputLabel: string;
+    sourceBaseLabel: string;
+    customBaseLabel: string;
+    customBaseShort: (base: number) => string;
+    clear: string;
+    negate: string;
+    copied: string;
+    copy: string;
+    activeSource: string;
+    bitCount: (bits: number) => string;
+    digitCount: (digits: number) => string;
+    truncatedHint: string;
+    autoDetectedPrefix: (base: number) => string;
+    bases: {
+      bin: { name: string; tag: string };
+      oct: { name: string; tag: string };
+      dec: { name: string; tag: string };
+      hex: { name: string; tag: string };
+      custom: { name: string; tag: string };
+    };
+    colorSwatchHint: string;
   };
   pomodoro: {
     eyebrow: string;
@@ -385,7 +416,38 @@ export const TRANSLATIONS: Record<Locale, TranslationDictionary> = {
           title: '菲八番茄钟',
           subtitle: 'Feiba Pomodoro',
         },
+        radixLab: {
+          title: '进制转换',
+          subtitle: 'Radix Converter',
+        },
       },
+    },
+    radix: {
+      eyebrow: 'Radix Converter · 进制转换',
+      title: '进制转换',
+      subtitle: '支持 2–36 任意进制超大整数与小数实时互转，自动识别常见前缀并一键复制。',
+      sectionAriaLabel: '进制转换工作台',
+      inputLabel: '源数值输入',
+      sourceBaseLabel: '源进制',
+      customBaseLabel: '自定义进制',
+      customBaseShort: (base) => `${base} 进制`,
+      clear: '清空',
+      negate: '正负切换',
+      copied: '已复制',
+      copy: '复制',
+      activeSource: '当前源',
+      bitCount: (bits) => `${bits} bit`,
+      digitCount: (digits) => `${digits} 位`,
+      truncatedHint: '小数已精确截断至 12 位',
+      autoDetectedPrefix: (base) => `已自动识别前缀并切换至 ${base} 进制`,
+      bases: {
+        bin: { name: '二进制', tag: 'BIN · BASE 2' },
+        oct: { name: '八进制', tag: 'OCT · BASE 8' },
+        dec: { name: '十进制', tag: 'DEC · BASE 10' },
+        hex: { name: '十六进制', tag: 'HEX · BASE 16' },
+        custom: { name: '自定义进制', tag: 'CUSTOM' },
+      },
+      colorSwatchHint: '6 位 RGB 色值彩蛋',
     },
     pomodoro: {
       eyebrow: 'Feiba Pomodoro',
@@ -672,7 +734,39 @@ export const TRANSLATIONS: Record<Locale, TranslationDictionary> = {
           title: 'Feiba Pomodoro',
           subtitle: 'Focus with Phoebe',
         },
+        radixLab: {
+          title: 'Radix Converter',
+          subtitle: 'Base 2–36 Converter',
+        },
       },
+    },
+    radix: {
+      eyebrow: 'Radix Converter',
+      title: 'Radix Converter',
+      subtitle:
+        'Arbitrary Base 2–36 precision converter with BigInt & fractions, automatic prefix detection, and instant copy.',
+      sectionAriaLabel: 'Radix converter workspace',
+      inputLabel: 'Source Value',
+      sourceBaseLabel: 'Source Base',
+      customBaseLabel: 'Custom Base',
+      customBaseShort: (base) => `Base ${base}`,
+      clear: 'Clear',
+      negate: 'Toggle Sign',
+      copied: 'Copied',
+      copy: 'Copy',
+      activeSource: 'Source',
+      bitCount: (bits) => `${bits} bit`,
+      digitCount: (digits) => `${digits} digits`,
+      truncatedHint: 'Fraction rounded to 12 digits',
+      autoDetectedPrefix: (base) => `Detected prefix and switched to Base ${base}`,
+      bases: {
+        bin: { name: 'Binary', tag: 'BIN · BASE 2' },
+        oct: { name: 'Octal', tag: 'OCT · BASE 8' },
+        dec: { name: 'Decimal', tag: 'DEC · BASE 10' },
+        hex: { name: 'Hexadecimal', tag: 'HEX · BASE 16' },
+        custom: { name: 'Custom Radix', tag: 'CUSTOM' },
+      },
+      colorSwatchHint: '6-digit RGB Hex Easter Egg',
     },
     pomodoro: {
       eyebrow: 'Feiba Pomodoro',

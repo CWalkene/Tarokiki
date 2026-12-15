@@ -9,7 +9,7 @@ import { preloadConcertBackdrop } from '../utils/concertBackdrop';
 import { scheduleIdleTask } from '../utils/idle';
 import { isRouteReady, preloadNonLiveRoutes, preloadRoute } from '../utils/routePreload';
 import {
-  isAmbientNoiseRoute,
+  isAmbientDarkRoute,
   isLiveRoute,
   isNewYearCountdownRoute,
   isPomodoroRoute,
@@ -77,7 +77,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
 
   const isLivePage = isLiveRoute(pathname);
   const isCountdownPage = isNewYearCountdownRoute(pathname);
-  const isAmbientPage = isAmbientNoiseRoute(pathname);
+  const isAmbientPage = isAmbientDarkRoute(pathname);
   const isPomodoroPage = isPomodoroRoute(pathname);
   const isFullScreenToolPage = isCountdownPage || isAmbientPage;
   const isFocusedToolLayout = isFullScreenToolPage || isPomodoroPage;
@@ -291,7 +291,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
     const doc = document as DocumentWithViewTransition;
     const isToConcert = direction === 'to-concert';
     const isToCountdown = isNewYearCountdownRoute(targetTo);
-    const isToAmbient = isAmbientNoiseRoute(targetTo);
+    const isToAmbient = isAmbientDarkRoute(targetTo);
     const isToTools = isToCountdown || isToAmbient;
     const transitionTheme = isToConcert ? 'concert' : isToTools ? 'tools' : 'cream';
     clearPortalTimers();

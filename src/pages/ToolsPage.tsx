@@ -43,6 +43,13 @@ export const ToolsPage: React.FC = () => {
         title: t.tools.cards.feibaPomodoro.title,
         subtitle: t.tools.cards.feibaPomodoro.subtitle,
       },
+      {
+        id: 'radix-lab',
+        to: '/tools/radix-lab',
+        title: t.tools.cards.radixLab.title,
+        subtitle: t.tools.cards.radixLab.subtitle,
+        usePortalTransition: true,
+      },
     ],
     [t],
   );

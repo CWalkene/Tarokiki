@@ -8,7 +8,7 @@ import {
   subscribeConcertBackdropReady,
 } from '../utils/concertBackdrop';
 import { NewYearStarfield } from '../utils/routePreload';
-import { isAmbientNoiseRoute, isLiveRoute, isNewYearCountdownRoute } from '../utils/routeTheme';
+import { isAmbientDarkRoute, isLiveRoute, isNewYearCountdownRoute } from '../utils/routeTheme';
 
 const DEFAULT_THEME_COLOR = '#fff7f2';
 
@@ -30,7 +30,7 @@ export const DreamyBackdrop: React.FC = () => {
   const { pathname } = useLocation();
   const isLivePage = isLiveRoute(pathname);
   const isDarkToolPage = isNewYearCountdownRoute(pathname);
-  const isAmbientPage = isAmbientNoiseRoute(pathname);
+  const isAmbientPage = isAmbientDarkRoute(pathname);
   const [concertMounted, setConcertMounted] = useState(
     () => isLivePage || isConcertBackdropReady(),
   );

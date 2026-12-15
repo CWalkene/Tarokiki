@@ -15,6 +15,7 @@ import {
   LivePage,
   MusicPage,
   NewYearCountdownPage,
+  RadixLabPage,
   ToolsPage,
 } from './utils/routePreload';
 import { forceScrollToTop } from './utils/scroll';
@@ -121,6 +122,7 @@ const AppShell: React.FC = () => {
                 <Route path="/tools/new-year-2027" element={<NewYearCountdownPage />} />
                 <Route path="/tools/ambient-noise" element={<AmbientNoisePage />} />
                 <Route path="/tools/feiba-pomodoro" element={<FeibaPomodoroPage />} />
+                <Route path="/tools/radix-lab" element={<RadixLabPage />} />
                 <Route path="/gallery" element={<Navigate to="/tools" replace />} />
                 <Route path="/about" element={<AboutPage />} />
                 <Route path="*" element={<Navigate to="/" replace />} />
