@@ -32,20 +32,7 @@ function detectInitialLocale(): Locale {
     // 忽略受限环境下的存储访问异常
   }
 
-  try {
-    const candidates =
-      navigator.languages && navigator.languages.length > 0
-        ? navigator.languages
-        : [navigator.language];
-    for (const lang of candidates) {
-      const normalized = normalizeLocale(lang);
-      if (normalized) return normalized;
-    }
-  } catch {
-    // 忽略 navigator 访问异常
-  }
-
-  return 'en';
+  return 'zh';
 }
 
 let currentLocale: Locale = detectInitialLocale();
