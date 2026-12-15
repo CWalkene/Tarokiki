@@ -9,7 +9,9 @@ import {
   TarokikiWordmark,
 } from '../components/EditorialOrnaments';
 import { PlatformBadges } from '../components/PlatformBadges';
+import { useLocale } from '../context/LocaleContext';
 import { useRadioActions, useRadioPlayback } from '../context/RadioContext';
+import { localizeTrack } from '../i18n/trackTranslations';
 import { resolveAsset } from '../utils/assets';
 
 export type GatePhase = 'idle' | 'morphing' | 'entered';
@@ -19,9 +21,11 @@ interface HomePageProps {
 }
 
 export const HomePage: React.FC<HomePageProps> = ({ gatePhase = 'entered' }) => {
+  const { locale, t } = useLocale();
   const { tracks, currentTrack, isPlaying } = useRadioPlayback();
   const { playTrackById } = useRadioActions();
-  const featured = tracks.find((t) => t.featured) ?? tracks[0];
+  const rawFeatured = tracks.find((t) => t.featured) ?? tracks[0];
+  const featured = rawFeatured ? localizeTrack(rawFeatured, locale) : undefined;
   const isFeaturedPlaying = Boolean(featured && currentTrack?.id === featured.id && isPlaying);
   const hideSharedDuringMorph = gatePhase !== 'entered';
 
@@ -110,7 +114,7 @@ export const HomePage: React.FC<HomePageProps> = ({ gatePhase = 'entered' }) => 
                   size={13}
                   className="twinkle text-[#8fd0ff] drop-shadow-[0_0_6px_rgba(126,196,255,0.85)]"
                 />
-                <span>演出</span>
+                <span>{t.home.liveCta}</span>
                 <ArrowUpRight className="h-4 w-4 transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
               </span>
             </Link>
@@ -119,7 +123,7 @@ export const HomePage: React.FC<HomePageProps> = ({ gatePhase = 'entered' }) => 
               to="/about"
               className="inline-flex items-center gap-2 rounded-full bg-white/75 px-7 py-3.5 text-sm font-semibold text-[var(--color-ink)] transition-all hover:bg-white hover:shadow-[0_8px_20px_-10px_rgba(184,154,196,0.45)]"
             >
-              关于 Tarokiki
+              {t.home.aboutCta}
             </Link>
           </div>
         </div>
@@ -129,7 +133,9 @@ export const HomePage: React.FC<HomePageProps> = ({ gatePhase = 'entered' }) => 
       {featured && (
         <section className="fade-up mt-20 grid items-center gap-10 md:mt-32 md:grid-cols-12 md:gap-12">
           <div className="md:col-span-5">
-            <p className="script mb-3 text-2xl text-[var(--color-rose)]">Featured Track</p>
+            <p className="script mb-3 text-2xl text-[var(--color-rose)]">
+              {t.home.featuredTrackLabel}
+            </p>
             <h2 className="font-display text-4xl leading-tight font-medium text-[var(--color-ink)] md:text-6xl">
               {featured.title}
             </h2>
@@ -150,7 +156,11 @@ export const HomePage: React.FC<HomePageProps> = ({ gatePhase = 'entered' }) => 
               <button
                 type="button"
                 onClick={() => playTrackById(featured.id)}
-                aria-label={isFeaturedPlaying ? `暂停 ${featured.title}` : `播放 ${featured.title}`}
+                aria-label={
+                  isFeaturedPlaying
+                    ? t.home.pauseTrackAria(featured.title)
+                    : t.home.playTrackAria(featured.title)
+                }
                 className="group relative h-28 w-28 shrink-0 overflow-hidden rounded-2xl border-2 border-white shadow-md transition-transform duration-300 hover:scale-[1.03] sm:h-32 sm:w-32"
               >
                 <img
@@ -211,12 +221,12 @@ export const HomePage: React.FC<HomePageProps> = ({ gatePhase = 'entered' }) => 
                     {isFeaturedPlaying ? (
                       <>
                         <Pause className="h-3 w-3 fill-current" />
-                        BGM 播放中
+                        {t.home.bgmPlaying}
                       </>
                     ) : (
                       <>
                         <Play className="h-3 w-3 fill-current" />
-                        设为背景 BGM
+                        {t.home.setAsBgm}
                       </>
                     )}
                   </button>
@@ -232,7 +242,7 @@ export const HomePage: React.FC<HomePageProps> = ({ gatePhase = 'entered' }) => 
               to="/music"
               className="link-soft mt-6 inline-flex items-center gap-1.5 text-sm font-medium text-[var(--color-rose-deep)] transition-colors hover:text-[var(--color-ink)]"
             >
-              <span>查看全部 {tracks.length} 首作品</span>
+              <span>{t.home.viewAllTracks(tracks.length)}</span>
               <ArrowUpRight className="h-3.5 w-3.5" />
             </Link>
           </div>
@@ -256,8 +266,8 @@ export const HomePage: React.FC<HomePageProps> = ({ gatePhase = 'entered' }) => 
           />
 
           <blockquote>
-            <p className="font-display mx-auto max-w-3xl text-3xl leading-[1.35] text-[var(--color-ink)] italic md:text-5xl">
-              “哈哈哈哈哈哈哈哈哈哈”
+            <p className="font-display mx-auto max-w-3xl text-[clamp(1.35rem,6.4vw,1.875rem)] leading-[1.35] text-[var(--color-ink)] italic md:text-5xl">
+              {t.home.closingQuote}
             </p>
             <footer className="script mt-8 text-2xl text-[var(--color-rose)]">— Tarokiki</footer>
           </blockquote>

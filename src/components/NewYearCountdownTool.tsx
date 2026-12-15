@@ -17,6 +17,7 @@ import {
   shouldAdoptClockSample,
   type NetworkClockSample,
 } from '../utils/networkClock';
+import { useLocale } from '../context/LocaleContext';
 import { useRadioActions, useRadioPlayback } from '../context/RadioContext';
 
 // 按访客设备所在本地时区的 2027-01-01 00:00:00 触发跨年
@@ -136,6 +137,7 @@ const ColonSeparator: React.FC<{ sizeClass: string }> = ({ sizeClass }) => (
 );
 
 export const NewYearCountdownTool: React.FC = () => {
+  const { isEn, t } = useLocale();
   const fireworksRef = useRef<FireworksCanvasHandle | null>(null);
   const clockOffsetRef = useRef<number | null>(null);
   const previewOffsetRef = useRef<number | null>(null);
@@ -803,7 +805,7 @@ export const NewYearCountdownTool: React.FC = () => {
       />
 
       <section
-        aria-label="2027 新年倒计时"
+        aria-label={t.countdown.sectionAriaLabel}
         className="relative z-10 flex flex-1 flex-col items-center justify-center py-6 text-center"
       >
         <div
@@ -813,16 +815,20 @@ export const NewYearCountdownTool: React.FC = () => {
           {/* 主标题（保持大字号渲染，跨年时纯 GPU 缩小，避免逐帧重排与发糊） */}
           <div className="ny-header-scale">
             <p className="script text-2xl text-[var(--color-rose)] sm:text-3xl">
-              {isNewYear ? 'Welcome to 2027' : 'Counting down to 2027'}
+              {isNewYear ? t.countdown.welcomeEyebrow : t.countdown.countingEyebrow}
             </p>
             <h1
-              className={`font-handwriting-cn page-title mt-2 text-4xl font-normal tracking-[0.04em] sm:text-5xl md:text-6xl ${
+              className={`${
+                isEn
+                  ? 'font-display font-medium tracking-[0.02em]'
+                  : 'font-handwriting-cn font-normal tracking-[0.04em]'
+              } page-title mt-2 text-4xl sm:text-5xl md:text-6xl ${
                 isNewYear
                   ? 'bg-gradient-to-r from-[#fff6fa] via-[#f7c8db] to-[#f5d39b] bg-clip-text text-transparent'
                   : 'text-[var(--color-ink)]'
               }`}
             >
-              {isNewYear ? '2027年已过去' : '距离 2027 年还有'}
+              {isNewYear ? t.countdown.elapsedTitle : t.countdown.remainingTitle}
             </h1>
           </div>
 
@@ -833,7 +839,7 @@ export const NewYearCountdownTool: React.FC = () => {
           >
             <RollingSegment
               value={displayHours}
-              ariaUnit="小时"
+              ariaUnit={t.countdown.unitHours}
               direction={isNewYear ? 'up' : 'down'}
               sizeClass={clockSizeClass}
               digitColorClass={digitColorClass}
@@ -841,7 +847,7 @@ export const NewYearCountdownTool: React.FC = () => {
             <ColonSeparator sizeClass={colonSizeClass} />
             <RollingSegment
               value={displayMinutes}
-              ariaUnit="分钟"
+              ariaUnit={t.countdown.unitMinutes}
               direction={isNewYear ? 'up' : 'down'}
               sizeClass={clockSizeClass}
               digitColorClass={digitColorClass}
@@ -849,7 +855,7 @@ export const NewYearCountdownTool: React.FC = () => {
             <ColonSeparator sizeClass={colonSizeClass} />
             <RollingSegment
               value={displaySeconds}
-              ariaUnit="秒"
+              ariaUnit={t.countdown.unitSeconds}
               direction={isNewYear ? 'up' : 'down'}
               sizeClass={clockSizeClass}
               digitColorClass={digitColorClass}
@@ -859,14 +865,14 @@ export const NewYearCountdownTool: React.FC = () => {
           <div className="ny-footer-lift flex flex-col items-center">
             {!clockReady && (
               <p role="status" className="font-body mt-4 text-xs text-[var(--color-ink-mute)]">
-                {clockUnavailable ? '暂时无法校准网络时间，请检查网络连接' : '正在校准网络时间…'}
+                {clockUnavailable ? t.countdown.clockUnavailable : t.countdown.clockSyncing}
               </p>
             )}
 
             {isFireworkShow && (
               <div className="mt-4 flex flex-col items-center gap-3 sm:mt-5">
                 <p className="font-body text-xs tracking-wide text-[#f5eaf2]/70">
-                  点击夜空任意处即可点亮专属烟花
+                  {t.countdown.skyTapHint}
                 </p>
                 {fireworkShowMode === 'replay' && (
                   <button
@@ -875,7 +881,7 @@ export const NewYearCountdownTool: React.FC = () => {
                     className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-white/18 bg-white/[0.08] px-4 py-1.5 text-xs font-medium text-[var(--color-ink-soft)] backdrop-blur-md transition-all hover:border-white/30 hover:text-[var(--color-ink)] active:scale-95"
                   >
                     <RotateCcw className="h-3.5 w-3.5" />
-                    <span>返回正计时</span>
+                    <span>{t.countdown.backToClock}</span>
                   </button>
                 )}
               </div>
@@ -889,7 +895,7 @@ export const NewYearCountdownTool: React.FC = () => {
                   className="inline-flex cursor-pointer items-center gap-2 rounded-full border border-[#f5d39b]/45 bg-gradient-to-r from-[var(--color-rose)]/22 to-[var(--color-violet)]/22 px-5 py-2.5 text-sm font-medium text-[#fff4fa] shadow-[0_0_24px_-8px_rgba(239,177,201,0.5)] backdrop-blur-md transition-all hover:scale-[1.03] hover:border-[#f5d39b]/75 active:scale-95"
                 >
                   <Sparkles className="h-4 w-4 text-[var(--color-gold)]" />
-                  <span>重温烟花秀</span>
+                  <span>{t.countdown.replayShow}</span>
                 </button>
               </div>
             )}
@@ -900,147 +906,147 @@ export const NewYearCountdownTool: React.FC = () => {
                   isFireworkShow ? 'mt-4 sm:mt-5' : 'mt-8 gap-2.5 sm:mt-10'
                 }`}
               >
-          {isFireworkShow ? (
-            <>
-              <button
-                type="button"
-                onClick={handleLaunchSalvo}
-                className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-[#f5d39b]/45 bg-gradient-to-r from-[var(--color-rose)]/28 to-[var(--color-violet)]/28 px-4 py-2 text-xs font-medium text-[#fff4fa] shadow-[0_0_24px_-8px_rgba(239,177,201,0.55)] transition-all hover:scale-[1.03] hover:border-[#f5d39b]/70 active:scale-95"
-              >
-                <Sparkles className="h-3.5 w-3.5 text-[var(--color-gold)]" />
-                <span>齐射烟花</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={handleLaunchPhoebe}
-                className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-[#c89eff]/45 bg-[#8e5ce8]/16 px-3.5 py-2 text-xs font-medium text-[#f4ebff] backdrop-blur-md transition-all hover:scale-[1.03] hover:border-[#c89eff]/75 hover:bg-[#8e5ce8]/25 active:scale-95"
-              >
-                <Sparkles className="h-3.5 w-3.5 text-[#d4b2ff]" />
-                <span>发射菲比</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={handlePlayFireworkMessages}
-                className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-[#ff6b86]/40 bg-[#ff3b5c]/14 px-3.5 py-2 text-xs font-medium text-[#ffe6ec] backdrop-blur-md transition-all hover:scale-[1.03] hover:border-[#ff6b86]/70 hover:bg-[#ff3b5c]/22 active:scale-95"
-              >
-                <Heart className="h-3.5 w-3.5 text-[#ff5270]" />
-                <span>重播文字烟花</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setFireworksPaused((p) => !p)}
-                className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-white/15 bg-white/[0.06] px-3.5 py-2 text-xs font-medium text-[var(--color-ink-soft)] backdrop-blur-md transition-all hover:border-white/28 hover:text-[var(--color-ink)] active:scale-95"
-              >
-                {fireworksPaused ? (
+                {isFireworkShow ? (
                   <>
-                    <Play className="h-3.5 w-3.5" />
-                    <span>继续自动燃放</span>
+                    <button
+                      type="button"
+                      onClick={handleLaunchSalvo}
+                      className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-[#f5d39b]/45 bg-gradient-to-r from-[var(--color-rose)]/28 to-[var(--color-violet)]/28 px-4 py-2 text-xs font-medium text-[#fff4fa] shadow-[0_0_24px_-8px_rgba(239,177,201,0.55)] transition-all hover:scale-[1.03] hover:border-[#f5d39b]/70 active:scale-95"
+                    >
+                      <Sparkles className="h-3.5 w-3.5 text-[var(--color-gold)]" />
+                      <span>{t.countdown.debug.launchSalvo}</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={handleLaunchPhoebe}
+                      className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-[#c89eff]/45 bg-[#8e5ce8]/16 px-3.5 py-2 text-xs font-medium text-[#f4ebff] backdrop-blur-md transition-all hover:scale-[1.03] hover:border-[#c89eff]/75 hover:bg-[#8e5ce8]/25 active:scale-95"
+                    >
+                      <Sparkles className="h-3.5 w-3.5 text-[#d4b2ff]" />
+                      <span>{t.countdown.debug.launchPhoebe}</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={handlePlayFireworkMessages}
+                      className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-[#ff6b86]/40 bg-[#ff3b5c]/14 px-3.5 py-2 text-xs font-medium text-[#ffe6ec] backdrop-blur-md transition-all hover:scale-[1.03] hover:border-[#ff6b86]/70 hover:bg-[#ff3b5c]/22 active:scale-95"
+                    >
+                      <Heart className="h-3.5 w-3.5 text-[#ff5270]" />
+                      <span>{t.countdown.debug.replayMessages}</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => setFireworksPaused((p) => !p)}
+                      className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-white/15 bg-white/[0.06] px-3.5 py-2 text-xs font-medium text-[var(--color-ink-soft)] backdrop-blur-md transition-all hover:border-white/28 hover:text-[var(--color-ink)] active:scale-95"
+                    >
+                      {fireworksPaused ? (
+                        <>
+                          <Play className="h-3.5 w-3.5" />
+                          <span>{t.countdown.debug.resumeAuto}</span>
+                        </>
+                      ) : (
+                        <>
+                          <Pause className="h-3.5 w-3.5" />
+                          <span>{t.countdown.debug.pauseAuto}</span>
+                        </>
+                      )}
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={handleToggleSound}
+                      aria-pressed={soundEnabled}
+                      className={`inline-flex cursor-pointer items-center gap-1.5 rounded-full border px-3.5 py-2 text-xs font-medium backdrop-blur-md transition-all active:scale-95 ${
+                        soundEnabled
+                          ? 'border-[var(--color-rose)]/50 bg-[var(--color-rose)]/18 text-[#ffe6f0]'
+                          : 'border-white/15 bg-white/[0.06] text-[var(--color-ink-soft)] hover:border-white/28 hover:text-[var(--color-ink)]'
+                      }`}
+                    >
+                      {soundEnabled ? (
+                        <Volume2 className="h-3.5 w-3.5" />
+                      ) : (
+                        <VolumeX className="h-3.5 w-3.5" />
+                      )}
+                      <span>{t.countdown.debug.soundLabel(soundEnabled)}</span>
+                    </button>
+
+                    {isPreviewMode && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={startPreviewCountdown}
+                          className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-white/15 bg-white/[0.06] px-3.5 py-2 text-xs font-medium text-[var(--color-ink-soft)] backdrop-blur-md transition-all hover:border-white/28 hover:text-[var(--color-ink)] active:scale-95"
+                        >
+                          <Wand2 className="h-3.5 w-3.5" />
+                          <span>{t.countdown.debug.replayPreview}</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={restoreRealTime}
+                          className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-white/20 bg-white/[0.1] px-3.5 py-2 text-xs font-medium text-[var(--color-ink)] backdrop-blur-md transition-all hover:border-[var(--color-rose)]/50 active:scale-95"
+                        >
+                          <RotateCcw className="h-3.5 w-3.5" />
+                          <span>{t.countdown.debug.restoreRealCountdown}</span>
+                        </button>
+                      </>
+                    )}
                   </>
                 ) : (
                   <>
-                    <Pause className="h-3.5 w-3.5" />
-                    <span>暂停自动燃放</span>
+                    <button
+                      type="button"
+                      disabled={!clockReady}
+                      onClick={startPreviewCountdown}
+                      className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-[var(--color-rose)]/38 bg-gradient-to-r from-[var(--color-rose)]/18 to-[var(--color-violet)]/18 px-4 py-2 text-xs font-medium text-[#ffe9f2] backdrop-blur-md transition-all hover:border-[var(--color-rose)]/62 hover:from-[var(--color-rose)]/26 hover:to-[var(--color-violet)]/26 active:scale-95 disabled:cursor-not-allowed disabled:opacity-45"
+                    >
+                      <Wand2 className="h-3.5 w-3.5" />
+                      <span>{t.countdown.debug.previewFinale}</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={handleToggleSound}
+                      aria-pressed={soundEnabled}
+                      className={`inline-flex cursor-pointer items-center gap-1.5 rounded-full border px-3.5 py-2 text-xs font-medium backdrop-blur-md transition-all active:scale-95 ${
+                        soundEnabled
+                          ? 'border-[var(--color-rose)]/50 bg-[var(--color-rose)]/18 text-[#ffe6f0]'
+                          : 'border-white/14 bg-white/[0.06] text-[var(--color-ink-soft)] hover:border-white/26 hover:text-[var(--color-ink)]'
+                      }`}
+                    >
+                      {soundEnabled ? (
+                        <Volume2 className="h-3.5 w-3.5" />
+                      ) : (
+                        <VolumeX className="h-3.5 w-3.5" />
+                      )}
+                      <span>{t.countdown.debug.finaleSoundLabel(soundEnabled)}</span>
+                    </button>
+
+                    {!isPreviewMode &&
+                      (!clockReady || (!isNewYear && remainingTotalSec > FINAL_SYNC_LOCK_SEC)) && (
+                        <button
+                          type="button"
+                          onClick={handleManualSync}
+                          className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-white/14 bg-white/[0.06] px-3.5 py-2 text-xs font-medium text-[var(--color-ink-soft)] backdrop-blur-md transition-all hover:border-white/26 hover:text-[var(--color-ink)] active:scale-95"
+                        >
+                          <RefreshCw className="h-3.5 w-3.5" />
+                          <span>{t.countdown.debug.syncNow}</span>
+                        </button>
+                      )}
+
+                    {isPreviewMode && (
+                      <button
+                        type="button"
+                        onClick={restoreRealTime}
+                        className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-white/18 bg-white/[0.09] px-3.5 py-2 text-xs font-medium text-[var(--color-ink)] backdrop-blur-md transition-all hover:border-[var(--color-rose)]/50 active:scale-95"
+                      >
+                        <RotateCcw className="h-3.5 w-3.5" />
+                        <span>{t.countdown.debug.restoreRealTime}</span>
+                      </button>
+                    )}
                   </>
                 )}
-              </button>
-
-              <button
-                type="button"
-                onClick={handleToggleSound}
-                aria-pressed={soundEnabled}
-                className={`inline-flex cursor-pointer items-center gap-1.5 rounded-full border px-3.5 py-2 text-xs font-medium backdrop-blur-md transition-all active:scale-95 ${
-                  soundEnabled
-                    ? 'border-[var(--color-rose)]/50 bg-[var(--color-rose)]/18 text-[#ffe6f0]'
-                    : 'border-white/15 bg-white/[0.06] text-[var(--color-ink-soft)] hover:border-white/28 hover:text-[var(--color-ink)]'
-                }`}
-              >
-                {soundEnabled ? (
-                  <Volume2 className="h-3.5 w-3.5" />
-                ) : (
-                  <VolumeX className="h-3.5 w-3.5" />
-                )}
-                <span>烟花音效 {soundEnabled ? '开' : '关'}</span>
-              </button>
-
-              {isPreviewMode && (
-                <>
-                  <button
-                    type="button"
-                    onClick={startPreviewCountdown}
-                    className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-white/15 bg-white/[0.06] px-3.5 py-2 text-xs font-medium text-[var(--color-ink-soft)] backdrop-blur-md transition-all hover:border-white/28 hover:text-[var(--color-ink)] active:scale-95"
-                  >
-                    <Wand2 className="h-3.5 w-3.5" />
-                    <span>再看 15 秒跨年</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={restoreRealTime}
-                    className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-white/20 bg-white/[0.1] px-3.5 py-2 text-xs font-medium text-[var(--color-ink)] backdrop-blur-md transition-all hover:border-[var(--color-rose)]/50 active:scale-95"
-                  >
-                    <RotateCcw className="h-3.5 w-3.5" />
-                    <span>恢复真实倒计时</span>
-                  </button>
-                </>
-              )}
-            </>
-          ) : (
-            <>
-              <button
-                type="button"
-                disabled={!clockReady}
-                onClick={startPreviewCountdown}
-                className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-[var(--color-rose)]/38 bg-gradient-to-r from-[var(--color-rose)]/18 to-[var(--color-violet)]/18 px-4 py-2 text-xs font-medium text-[#ffe9f2] backdrop-blur-md transition-all hover:border-[var(--color-rose)]/62 hover:from-[var(--color-rose)]/26 hover:to-[var(--color-violet)]/26 active:scale-95 disabled:cursor-not-allowed disabled:opacity-45"
-              >
-                <Wand2 className="h-3.5 w-3.5" />
-                <span>预演跨年时刻（15秒倒数）</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={handleToggleSound}
-                aria-pressed={soundEnabled}
-                className={`inline-flex cursor-pointer items-center gap-1.5 rounded-full border px-3.5 py-2 text-xs font-medium backdrop-blur-md transition-all active:scale-95 ${
-                  soundEnabled
-                    ? 'border-[var(--color-rose)]/50 bg-[var(--color-rose)]/18 text-[#ffe6f0]'
-                    : 'border-white/14 bg-white/[0.06] text-[var(--color-ink-soft)] hover:border-white/26 hover:text-[var(--color-ink)]'
-                }`}
-              >
-                {soundEnabled ? (
-                  <Volume2 className="h-3.5 w-3.5" />
-                ) : (
-                  <VolumeX className="h-3.5 w-3.5" />
-                )}
-                <span>到点烟花音效 {soundEnabled ? '开' : '关'}</span>
-              </button>
-
-              {!isPreviewMode &&
-                (!clockReady || (!isNewYear && remainingTotalSec > FINAL_SYNC_LOCK_SEC)) && (
-                  <button
-                    type="button"
-                    onClick={handleManualSync}
-                    className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-white/14 bg-white/[0.06] px-3.5 py-2 text-xs font-medium text-[var(--color-ink-soft)] backdrop-blur-md transition-all hover:border-white/26 hover:text-[var(--color-ink)] active:scale-95"
-                  >
-                    <RefreshCw className="h-3.5 w-3.5" />
-                    <span>立即校时</span>
-                  </button>
-                )}
-
-              {isPreviewMode && (
-                <button
-                  type="button"
-                  onClick={restoreRealTime}
-                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-white/18 bg-white/[0.09] px-3.5 py-2 text-xs font-medium text-[var(--color-ink)] backdrop-blur-md transition-all hover:border-[var(--color-rose)]/50 active:scale-95"
-                >
-                  <RotateCcw className="h-3.5 w-3.5" />
-                  <span>恢复真实时间</span>
-                </button>
-              )}
-            </>
-            )}
-            </div>
+              </div>
             )}
           </div>
         </div>

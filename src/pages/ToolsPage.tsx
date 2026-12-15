@@ -1,7 +1,8 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowUpRight, Pin } from 'lucide-react';
 import { StarSparkle } from '../components/EditorialOrnaments';
+import { useLocale } from '../context/LocaleContext';
 import { useRadioActions } from '../context/RadioContext';
 import { warmUpFireworkAudioFromUserGesture } from '../utils/fireworkAudio';
 import { preloadRoute } from '../utils/routePreload';
@@ -14,24 +15,28 @@ interface ToolCardItem {
   pinned?: boolean;
 }
 
-const TOOL_CARDS: ToolCardItem[] = [
-  {
-    id: 'new-year-2027',
-    to: '/tools/new-year-2027',
-    title: '2027 新年倒计时',
-    subtitle: 'New Year Countdown',
-    pinned: true,
-  },
-  {
-    id: 'ambient-noise',
-    to: '/tools/ambient-noise',
-    title: '氛围白噪音',
-    subtitle: 'Ambient Soundscape',
-  },
-];
-
 export const ToolsPage: React.FC = () => {
+  const { t } = useLocale();
   const { prepareFadeOut } = useRadioActions();
+
+  const toolCards = useMemo<ToolCardItem[]>(
+    () => [
+      {
+        id: 'new-year-2027',
+        to: '/tools/new-year-2027',
+        title: t.tools.cards.newYear.title,
+        subtitle: t.tools.cards.newYear.subtitle,
+        pinned: true,
+      },
+      {
+        id: 'ambient-noise',
+        to: '/tools/ambient-noise',
+        title: t.tools.cards.ambientNoise.title,
+        subtitle: t.tools.cards.ambientNoise.subtitle,
+      },
+    ],
+    [t],
+  );
 
   return (
     <div className="mt-10 md:mt-16">
@@ -39,18 +44,18 @@ export const ToolsPage: React.FC = () => {
       <header className="fade-up max-w-3xl">
         <p className="eyebrow inline-flex items-center gap-2">
           <StarSparkle size={12} className="text-[var(--color-rose)]" />
-          <span>Tools · 工具</span>
+          <span>{t.tools.eyebrow}</span>
         </p>
         <h1 className="font-display page-title mt-3 text-4xl font-medium text-[var(--color-ink)] md:text-6xl">
-          工具集
+          {t.tools.title}
         </h1>
       </header>
 
       <div className="hairline my-8 md:my-10" />
 
       {/* 极简工具列表网格 */}
-      <section aria-label="工具列表" className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-        {TOOL_CARDS.map((tool) => (
+      <section aria-label={t.tools.listAriaLabel} className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        {toolCards.map((tool) => (
           <Link
             key={tool.id}
             to={tool.to}
@@ -70,7 +75,7 @@ export const ToolsPage: React.FC = () => {
             {tool.pinned && (
               <span className="absolute -top-2.5 left-5 inline-flex items-center gap-1 rounded-full border border-[var(--color-rose)]/65 bg-[var(--color-cream)] px-2.5 py-0.5 text-[11px] font-medium tracking-wide text-[var(--color-rose-deep)]">
                 <Pin className="h-3 w-3 rotate-45" aria-hidden="true" />
-                <span>Featured</span>
+                <span>{t.tools.featuredBadge}</span>
               </span>
             )}
             <div className="min-w-0">
@@ -83,7 +88,7 @@ export const ToolsPage: React.FC = () => {
             </div>
 
             <span className="inline-flex shrink-0 items-center gap-1 text-xs font-semibold text-[var(--color-rose-deep)]">
-              <span>进入</span>
+              <span>{t.tools.enterCta}</span>
               <ArrowUpRight className="h-4 w-4 transition-transform duration-300 group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
             </span>
           </Link>
