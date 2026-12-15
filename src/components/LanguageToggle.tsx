@@ -25,7 +25,7 @@ export const LanguageToggle: React.FC<LanguageToggleProps> = ({
       role="group"
       data-locale={locale}
       aria-label={t.common.langSwitchAriaLabel}
-      className={`lang-toggle relative inline-grid shrink-0 grid-cols-2 items-center rounded-full p-[3px] select-none ${
+      className={`lang-toggle relative isolate inline-grid shrink-0 grid-cols-2 items-center rounded-full p-[3px] select-none ${
         compact ? 'h-7 w-[72px]' : 'h-8 w-[84px]'
       } ${className}`}
       onClick={(e) => e.stopPropagation()}

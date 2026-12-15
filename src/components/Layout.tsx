@@ -546,7 +546,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
       {/* 移动端轻盈刊头（随页面自然滚出，零吸顶高度冗余） */}
       <div
         data-countdown-hideable="true"
-        className="pt-[calc(0.75rem+env(safe-area-inset-top,0px))] pr-[max(1rem,env(safe-area-inset-right,0px))] pb-1.5 pl-[max(1rem,env(safe-area-inset-left,0px))] md:hidden"
+        className="relative z-10 pt-[calc(0.75rem+env(safe-area-inset-top,0px))] pr-[max(1rem,env(safe-area-inset-right,0px))] pb-1.5 pl-[max(1rem,env(safe-area-inset-left,0px))] md:hidden"
       >
         <div className="mx-auto flex max-w-[460px] items-center justify-between px-2">
           <Link
