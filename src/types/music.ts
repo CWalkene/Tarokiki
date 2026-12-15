@@ -83,3 +83,10 @@ export interface ProfileFact {
   label: string;
   value: string;
 }
+
+export interface OfficialPlatformItem {
+  name: string;
+  region: string;
+  desc: string;
+  url: string;
+}
