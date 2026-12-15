@@ -45,7 +45,7 @@ function detectInitialLocale(): Locale {
     // 忽略 navigator 访问异常
   }
 
-  return 'zh';
+  return 'en';
 }
 
 let currentLocale: Locale = detectInitialLocale();
