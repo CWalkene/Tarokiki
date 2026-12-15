@@ -12,6 +12,10 @@ export function isAmbientNoiseRoute(pathname: string): boolean {
   return pathname === '/tools/ambient-noise' || pathname.startsWith('/tools/ambient-noise/');
 }
 
+export function isPomodoroRoute(pathname: string): boolean {
+  return pathname === '/tools/feiba-pomodoro' || pathname.startsWith('/tools/feiba-pomodoro/');
+}
+
 export function resolveRouteTheme(pathname: string): SiteRouteTheme {
   if (isLiveRoute(pathname)) return 'concert';
   if (isNewYearCountdownRoute(pathname)) return 'tools';

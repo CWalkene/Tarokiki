@@ -1,0 +1,197 @@
+@keyframes feiba-breathe {
+  0%,
+  100% {
+    transform: scale3d(1, 1, 1);
+  }
+  50% {
+    transform: scale3d(1.018, 0.985, 1);
+  }
+}
+
+@keyframes feiba-poke-jelly {
+  0% {
+    transform: scale3d(1, 1, 1);
+  }
+  22% {
+    transform: scale3d(1.1, 0.88, 1);
+  }
+  52% {
+    transform: scale3d(0.93, 1.09, 1);
+  }
+  76% {
+    transform: scale3d(1.03, 0.97, 1);
+  }
+  100% {
+    transform: scale3d(1, 1, 1);
+  }
+}
+
+@keyframes feiba-ring-bounce {
+  0%,
+  100% {
+    transform: translate3d(0, 6px, 0) rotate(0deg) scale3d(1.46, 1.34, 1);
+  }
+  18% {
+    transform: translate3d(0, 14px, 0) rotate(-3.5deg) scale3d(1.54, 1.26, 1);
+  }
+  42% {
+    transform: translate3d(0, -34px, 0) rotate(4deg) scale3d(1.36, 1.52, 1);
+  }
+  64% {
+    transform: translate3d(0, 10px, 0) rotate(-3.5deg) scale3d(1.5, 1.3, 1);
+  }
+  82% {
+    transform: translate3d(0, -20px, 0) rotate(2.5deg) scale3d(1.39, 1.48, 1);
+  }
+}
+
+@keyframes feiba-ring-shrink {
+  0% {
+    transform: translate3d(0, -10px, 0) scale3d(1.44, 1.38, 1);
+  }
+  58% {
+    transform: translate3d(0, 4px, 0) scale3d(1.04, 0.93, 1);
+  }
+  80% {
+    transform: translate3d(0, -2px, 0) scale3d(0.98, 1.03, 1);
+  }
+  100% {
+    transform: translate3d(0, 0, 0) scale3d(1, 1, 1);
+  }
+}
+
+@keyframes feiba-star-pop {
+  0%,
+  100% {
+    opacity: 0.45;
+    transform: scale(0.75) rotate(-12deg);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.22) rotate(14deg);
+  }
+}
+
+@keyframes feiba-hint-sway {
+  0%,
+  100% {
+    opacity: 0.36;
+  }
+  50% {
+    opacity: 0.68;
+  }
+}
+
+@keyframes feiba-bubble-pop {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 10px, 0) scale(0.74) rotate(-5deg);
+  }
+  60% {
+    opacity: 1;
+    transform: translate3d(0, -3px, 0) scale(1.07) rotate(2deg);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1) rotate(0deg);
+  }
+}
+
+.feiba-dial-rotor {
+  transform-origin: center center;
+  will-change: transform;
+}
+
+.feiba-dial-rotor--snap {
+  transition: transform 0.4s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.feiba-dial-rotor--tick {
+  transition: transform 0.95s linear;
+}
+
+@keyframes feiba-tick-glow {
+  0%,
+  100% {
+    opacity: 0.72;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+.feiba-pointer-pulse {
+  animation: feiba-tick-glow 2s ease-in-out infinite;
+}
+
+.feiba-hero-idle {
+  transform-origin: center center;
+  animation: feiba-breathe 3.6s ease-in-out infinite;
+}
+
+.feiba-hero-poke {
+  transform-origin: center center;
+  animation: feiba-poke-jelly 0.52s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.feiba-hero-ringing {
+  transform-origin: center bottom;
+  animation: feiba-ring-bounce 0.95s cubic-bezier(0.28, 0.84, 0.42, 1) infinite;
+}
+
+.feiba-hero-shrink {
+  transform-origin: center bottom;
+  animation: feiba-ring-shrink 0.52s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.feiba-celebrate-star {
+  animation: feiba-star-pop 1.25s ease-in-out infinite;
+}
+
+.feiba-hint-arc {
+  animation: feiba-hint-sway 3.2s ease-in-out infinite;
+}
+
+/* 与菲比手绘深棕描边立绘呼应的奶油漫画气泡 */
+.feiba-comic-bubble {
+  background: #fffdf8;
+  border: 2px solid #4a3438;
+  box-shadow:
+    0 5px 0 rgba(74, 52, 56, 0.14),
+    0 14px 26px -12px rgba(201, 117, 149, 0.48);
+}
+
+.feiba-comic-bubble::after {
+  content: '';
+  position: absolute;
+  bottom: -7px;
+  left: 20px;
+  width: 11px;
+  height: 11px;
+  background: #fffdf8;
+  border-right: 2px solid #4a3438;
+  border-bottom: 2px solid #4a3438;
+  transform: rotate(45deg);
+}
+
+.feiba-bubble-enter {
+  transform-origin: left bottom;
+  animation: feiba-bubble-pop 0.34s cubic-bezier(0.22, 1.2, 0.36, 1) forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .feiba-hero-idle,
+  .feiba-hero-poke,
+  .feiba-hero-ringing,
+  .feiba-hero-shrink,
+  .feiba-celebrate-star,
+  .feiba-hint-arc,
+  .feiba-pointer-pulse,
+  .feiba-bubble-enter {
+    animation: none !important;
+  }
+  .feiba-dial-rotor--snap,
+  .feiba-dial-rotor--tick {
+    transition-duration: 0.01ms !important;
+  }
+}

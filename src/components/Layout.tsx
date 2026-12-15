@@ -8,7 +8,12 @@ import { ambientNoiseEngine } from '../utils/ambientNoiseAudio';
 import { preloadConcertBackdrop } from '../utils/concertBackdrop';
 import { scheduleIdleTask } from '../utils/idle';
 import { isRouteReady, preloadNonLiveRoutes, preloadRoute } from '../utils/routePreload';
-import { isAmbientNoiseRoute, isLiveRoute, isNewYearCountdownRoute } from '../utils/routeTheme';
+import {
+  isAmbientNoiseRoute,
+  isLiveRoute,
+  isNewYearCountdownRoute,
+  isPomodoroRoute,
+} from '../utils/routeTheme';
 import { forceScrollToTop } from '../utils/scroll';
 import { StarSparkle } from './EditorialOrnaments';
 import { LanguageToggle } from './LanguageToggle';
@@ -73,7 +78,9 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
   const isLivePage = isLiveRoute(pathname);
   const isCountdownPage = isNewYearCountdownRoute(pathname);
   const isAmbientPage = isAmbientNoiseRoute(pathname);
+  const isPomodoroPage = isPomodoroRoute(pathname);
   const isFullScreenToolPage = isCountdownPage || isAmbientPage;
+  const isFocusedToolLayout = isFullScreenToolPage || isPomodoroPage;
 
   const activeIndex = NAV_ROUTES.findIndex((item) =>
     item.to === '/' ? pathname === '/' : pathname === item.to || pathname.startsWith(`${item.to}/`),
@@ -725,12 +732,12 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
       <div
         id="main-content"
         tabIndex={-1}
-        className={`flex-1 outline-none ${isFullScreenToolPage ? 'flex flex-col' : ''}`}
+        className={`flex-1 outline-none ${isFocusedToolLayout ? 'flex flex-col' : ''}`}
       >
-        <main className={`pr-[max(1rem,env(safe-area-inset-right,0px))] pl-[max(1rem,env(safe-area-inset-left,0px))] md:pr-[max(2rem,env(safe-area-inset-right,0px))] md:pl-[max(2rem,env(safe-area-inset-left,0px))] ${isFullScreenToolPage ? 'flex flex-1 flex-col' : ''}`}>
+        <main className={`pr-[max(1rem,env(safe-area-inset-right,0px))] pl-[max(1rem,env(safe-area-inset-left,0px))] md:pr-[max(2rem,env(safe-area-inset-right,0px))] md:pl-[max(2rem,env(safe-area-inset-left,0px))] ${isFocusedToolLayout ? 'flex flex-1 flex-col' : ''}`}>
           <div
             className={`mx-auto w-full max-w-[1200px] ${
-              isFullScreenToolPage ? 'flex flex-1 flex-col' : ''
+              isFocusedToolLayout ? 'flex flex-1 flex-col' : ''
             }`}
           >
             {children}
@@ -738,8 +745,8 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
         </main>
       </div>
 
-      {/* 刊物风暖玻璃页脚（全屏沉浸工具页隐藏，避免遮挡画面） */}
-      {!isFullScreenToolPage && (
+      {/* 刊物风暖玻璃页脚（专注工具子页隐藏，避免遮挡画面） */}
+      {!isFocusedToolLayout && (
         <footer className="mt-24 pr-[max(1rem,env(safe-area-inset-right,0px))] pb-[calc(5.5rem+env(safe-area-inset-bottom,0px))] pl-[max(1rem,env(safe-area-inset-left,0px))] md:pr-[max(2rem,env(safe-area-inset-right,0px))] md:pb-[max(3rem,env(safe-area-inset-bottom,0px))] md:pl-[max(2rem,env(safe-area-inset-left,0px))]">
         <div className="mx-auto max-w-[1200px]">
           <div className="glass-card-warm rounded-[2.5rem] p-7 sm:p-8 md:p-14">
