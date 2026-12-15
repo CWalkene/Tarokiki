@@ -1,3 +1,5 @@
+import { getLocale } from '../../i18n/locale';
+import { localizeTrack } from '../../i18n/trackTranslations';
 import type { Track } from '../../types/music';
 import { resolveAsset } from '../../utils/assets';
 
@@ -5,11 +7,12 @@ export function syncMediaSessionMetadata(currentTrack: Track | null, isPlaying: 
   if (typeof navigator === 'undefined' || !('mediaSession' in navigator)) return;
   const ms = navigator.mediaSession;
   if (currentTrack && typeof MediaMetadata !== 'undefined') {
+    const localized = localizeTrack(currentTrack, getLocale());
     ms.metadata = new MediaMetadata({
-      title: currentTrack.title,
-      artist: currentTrack.artist,
-      album: currentTrack.album,
-      artwork: [{ src: resolveAsset(currentTrack.cover) }],
+      title: localized.title,
+      artist: localized.artist,
+      album: localized.album,
+      artwork: [{ src: resolveAsset(localized.cover) }],
     });
   }
   ms.playbackState = isPlaying ? 'playing' : 'paused';

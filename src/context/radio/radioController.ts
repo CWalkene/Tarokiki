@@ -1,3 +1,6 @@
+import { getLocale, subscribeLocale } from '../../i18n/locale';
+import { localizeTrack } from '../../i18n/trackTranslations';
+import { TRANSLATIONS } from '../../i18n/translations';
 import type { PlayMode, Track } from '../../types/music';
 import { ambientNoiseEngine } from '../../utils/ambientNoiseAudio';
 import { resolveAsset } from '../../utils/assets';
@@ -124,6 +127,7 @@ export class RadioPlayerController {
   private unbindMediaSession: (() => void) | null = null;
   private unbindAudioEvents: (() => void) | null = null;
   private unbindWindowEvents: (() => void) | null = null;
+  private unbindLocaleEvents: (() => void) | null = null;
   private disposed = false;
 
   public readonly actions: RadioActionsValue;
@@ -427,7 +431,7 @@ export class RadioPlayerController {
         const resumePos = audio.currentTime || 0;
         const currentTrack = this.state.currentTrack;
         if (currentTrack) {
-          this.flashNotice('网络已恢复，正在续播…', 2000);
+          this.flashNotice(TRANSLATIONS[getLocale()].radio.notices.networkResumed, 2000);
           this.pendingSeek = resumePos > 0 ? resumePos : null;
           const token = ++this.switchToken;
           if (this.preferBlobPlayback) {
@@ -480,6 +484,10 @@ export class RadioPlayerController {
       onNext: () => this.nextTrack(),
     });
 
+    this.unbindLocaleEvents = subscribeLocale(() => {
+      syncMediaSessionMetadata(this.state.currentTrack, this.state.isPlaying);
+    });
+
     void this.fetchPlaylist();
   }
 
@@ -487,6 +495,8 @@ export class RadioPlayerController {
     this.disposed = true;
     this.playlistAbort?.abort();
     this.playlistAbort = null;
+    this.unbindLocaleEvents?.();
+    this.unbindLocaleEvents = null;
     this.unbindMediaSession?.();
     this.unbindMediaSession = null;
     this.unbindWindowEvents?.();
@@ -546,7 +556,7 @@ export class RadioPlayerController {
     } catch {
       if (!this.disposed && !controller.signal.aborted) {
         this.patchState({ isLoadingList: false });
-        this.flashNotice('歌单配置加载失败，请稍后刷新页面重试', 4000);
+        this.flashNotice(TRANSLATIONS[getLocale()].radio.notices.playlistLoadFailed, 4000);
       }
     }
   }
@@ -978,10 +988,10 @@ export class RadioPlayerController {
         if (options?.retryOnAutoplayBlock) {
           this.armAutoplayRecovery();
         } else {
-          this.flashNotice('浏览器拦截了本次播放，请再次点击播放按钮');
+          this.flashNotice(TRANSLATIONS[getLocale()].radio.notices.autoplayBlocked);
         }
       } else {
-        this.flashNotice('播放未能启动，请再次点击播放按钮');
+        this.flashNotice(TRANSLATIONS[getLocale()].radio.notices.playbackFailed);
       }
     }
   }
@@ -1216,20 +1226,22 @@ export class RadioPlayerController {
     const allFailed = this.state.tracks.length > 0 && nextSet.size >= this.state.tracks.length;
     const circuitBroken = this.consecutiveFailures >= MAX_CONSECUTIVE_FAILURES;
 
+    const locale = getLocale();
+    const radioNotices = TRANSLATIONS[locale].radio.notices;
+
     if (allFailed || circuitBroken) {
       this.clearSkipTimer();
       this.shouldBePlaying = false;
       this.userPaused = true;
       this.flashNotice(
-        allFailed
-          ? '当前音频暂无法加载，请检查网络后刷新重试'
-          : '当前网络或浏览器暂无法加载音频，已暂停自动切歌，请稍后重试',
+        allFailed ? radioNotices.allTracksFailed : radioNotices.circuitBroken,
         CIRCUIT_BREAK_NOTICE_MS,
       );
       return;
     }
 
-    this.flashNotice(`《${failedTrack.title}》加载失败，2.5 秒后自动切换下一首`, ERROR_SKIP_DELAY_MS);
+    const localizedTitle = localizeTrack(failedTrack, locale).title;
+    this.flashNotice(radioNotices.trackFailedSkipping(localizedTitle), ERROR_SKIP_DELAY_MS);
     this.clearSkipTimer();
     this.skipTimerId = window.setTimeout(() => {
       this.skipTimerId = null;
@@ -1639,16 +1651,12 @@ export class RadioPlayerController {
 
   public cyclePlayMode(): void {
     const order: PlayMode[] = ['list', 'shuffle', 'repeat-one'];
-    const labels: Record<PlayMode, string> = {
-      list: '列表循环',
-      shuffle: '随机漫游',
-      'repeat-one': '单曲循环',
-    };
+    const radioCopy = TRANSLATIONS[getLocale()].radio;
     const next = order[(order.indexOf(this.state.playMode) + 1) % order.length];
     if (next === 'shuffle') {
       this.shuffleBag = [];
     }
     this.patchState({ playMode: next });
-    this.flashNotice(`播放模式：${labels[next]}`, 1800);
+    this.flashNotice(radioCopy.notices.playModeChanged(radioCopy.modes[next]), 1800);
   }
 }
