@@ -1,0 +1,757 @@
+import type { Locale } from './locale';
+
+export interface TranslationDictionary {
+  common: {
+    skipToContent: string;
+    homeAriaLabel: string;
+    primaryNavAriaLabel: string;
+    langSwitchAriaLabel: string;
+    switchToZh: string;
+    switchToEn: string;
+    backToTools: string;
+  };
+  nav: {
+    home: string;
+    music: string;
+    live: string;
+    tools: string;
+    about: string;
+  };
+  motto: {
+    openQuote: string;
+    closeQuote: string;
+    part1Prefix: string;
+    part1Highlight: string;
+    part1Suffix: string;
+    separator: string;
+    part2Prefix: string;
+    part2Highlight: string;
+    part2Suffix: string;
+    fullLine: string;
+  };
+  gate: {
+    enterCta: string;
+  };
+  footer: {
+    listenElsewhere: string;
+    bilibiliProfile: string;
+    qqmusicArtist: string;
+    neteaseArtist: string;
+  };
+  home: {
+    liveCta: string;
+    aboutCta: string;
+    featuredTrackLabel: string;
+    pauseTrackAria: (title: string) => string;
+    playTrackAria: (title: string) => string;
+    bgmPlaying: string;
+    setAsBgm: string;
+    viewAllTracks: (count: number) => string;
+    closingQuote: string;
+  };
+  music: {
+    eyebrow: string;
+    title: string;
+    filterGroupAria: string;
+    filters: {
+      all: string;
+      fleetSnowfluff: string;
+      wutheringWaves: string;
+    };
+    loading: string;
+    emptyTitle: (label: string) => string;
+    emptyDesc: string;
+    browseAll: (count: number) => string;
+    nowPlaying: string;
+    playInSite: (duration: string) => string;
+    pauseTrackAria: (title: string) => string;
+    playBgmAria: (title: string) => string;
+    vocalsFallbackRole: string;
+    creditColon: string;
+  };
+  platforms: {
+    bilibili: string;
+    qqmusic: string;
+    netease: string;
+    youtube: string;
+    spotify: string;
+    appleMusic: string;
+  };
+  live: {
+    heroEyebrow: string;
+    heroAriaLabel: string;
+    heroSubtitle: string;
+    relivingTheme: string;
+    startRelivingTheme: string;
+    browseTourStops: string;
+    stageGalleryCta: string;
+    tourChronicleEyebrow: string;
+    viewStopPhotoAria: (city: string) => string;
+    stopPrefix: string;
+    stageMomentsEyebrow: string;
+    stageMomentsDesc: string;
+    viewOriginalPhotoAria: (title: string) => string;
+    photoAlt: (title: string) => string;
+    nextEncoreEyebrow: string;
+    nextEncoreHeadline: string;
+    lightboxOriginalAria: (alt: string) => string;
+    closeLightboxAria: string;
+    prevSlideAria: string;
+    nextSlideAria: string;
+    downloadOriginal: string;
+    openInNewTab: string;
+  };
+  tools: {
+    eyebrow: string;
+    title: string;
+    listAriaLabel: string;
+    featuredBadge: string;
+    enterCta: string;
+    cards: {
+      newYear: {
+        title: string;
+        subtitle: string;
+      };
+      ambientNoise: {
+        title: string;
+        subtitle: string;
+      };
+    };
+  };
+  ambient: {
+    eyebrow: string;
+    title: string;
+    subtitle: string;
+    sectionAriaLabel: string;
+    timerOff: string;
+    timerMinutes: (minutes: number) => string;
+    loading: string;
+    playing: string;
+    clickToPlay: string;
+    scenes: {
+      campfire: { title: string; subtitle: string; description: string };
+      forest: { title: string; subtitle: string; description: string };
+      ocean: { title: string; subtitle: string; description: string };
+      vinyl: { title: string; subtitle: string; description: string };
+    };
+  };
+  countdown: {
+    sectionAriaLabel: string;
+    welcomeEyebrow: string;
+    countingEyebrow: string;
+    elapsedTitle: string;
+    remainingTitle: string;
+    unitHours: string;
+    unitMinutes: string;
+    unitSeconds: string;
+    clockUnavailable: string;
+    clockSyncing: string;
+    skyTapHint: string;
+    backToClock: string;
+    replayShow: string;
+    debug: {
+      launchSalvo: string;
+      launchPhoebe: string;
+      replayMessages: string;
+      resumeAuto: string;
+      pauseAuto: string;
+      soundLabel: (enabled: boolean) => string;
+      replayPreview: string;
+      restoreRealCountdown: string;
+      previewFinale: string;
+      finaleSoundLabel: (enabled: boolean) => string;
+      syncNow: string;
+      restoreRealTime: string;
+    };
+  };
+  about: {
+    eyebrow: string;
+    title: string;
+    tagline: string;
+    storyEyebrow: string;
+    storyTitle: string;
+    storyParagraphs: [string, string, string, string];
+    factsEyebrow: string;
+    factsTitle: string;
+    timelineEyebrow: string;
+    timelineTitle: string;
+    channelsEyebrow: string;
+    channelsTitle: string;
+    channelsDesc: string;
+    visitProfile: string;
+  };
+  radio: {
+    loadingBgm: string;
+    loadingPlaylist: string;
+    progressAria: string;
+    volumeAria: string;
+    modes: {
+      list: string;
+      shuffle: string;
+      'repeat-one': string;
+    };
+    orbExpandAria: string;
+    orbPauseAria: string;
+    orbPlayAria: string;
+    playlistRegionAria: string;
+    statusPlaying: string;
+    statusBuffering: string;
+    statusPaused: string;
+    closePlaylistAria: string;
+    playModeTitle: (label: string) => string;
+    playModeAria: (label: string) => string;
+    prevTrack: string;
+    nextTrack: string;
+    unmuteAria: string;
+    muteAria: string;
+    trackListHeader: (count: number) => string;
+    clickToPlay: string;
+    copyrightNotice: string;
+    openPlaylistTitle: string;
+    closePlaylistTitle: string;
+    openPlaylistAria: string;
+    notices: {
+      networkResumed: string;
+      playlistLoadFailed: string;
+      autoplayBlocked: string;
+      playbackFailed: string;
+      allTracksFailed: string;
+      circuitBroken: string;
+      trackFailedSkipping: (title: string) => string;
+      playModeChanged: (label: string) => string;
+    };
+  };
+  phoebe: {
+    layerAria: string;
+    peekingAria: string;
+    activeAria: string;
+    imgAlt: string;
+    menuAria: string;
+    dismissLabel: string;
+  };
+  errorBoundary: {
+    title: string;
+    description: string;
+    reloadCta: string;
+  };
+}
+
+export const TRANSLATIONS: Record<Locale, TranslationDictionary> = {
+  zh: {
+    common: {
+      skipToContent: '跳转到主要内容',
+      homeAriaLabel: 'Tarokiki — 首页',
+      primaryNavAriaLabel: '主导航',
+      langSwitchAriaLabel: '切换站点语言',
+      switchToZh: '切换为中文',
+      switchToEn: 'Switch to English',
+      backToTools: '返回工具集',
+    },
+    nav: {
+      home: '首页',
+      music: '音乐',
+      live: '演出',
+      tools: '工具',
+      about: '关于',
+    },
+    motto: {
+      openQuote: '「',
+      closeQuote: '」',
+      part1Prefix: '德才兼备',
+      part1Highlight: '芋头琦',
+      part1Suffix: '',
+      separator: '，',
+      part2Prefix: '你看又唱',
+      part2Highlight: '暖人心',
+      part2Suffix: '',
+      fullLine: '德才兼备芋头琦，你看又唱暖人心',
+    },
+    gate: {
+      enterCta: '点击进入',
+    },
+    footer: {
+      listenElsewhere: '外部收听导航',
+      bilibiliProfile: 'Bilibili 个人空间',
+      qqmusicArtist: 'QQ 音乐艺人页',
+      neteaseArtist: '网易云音乐艺人页',
+    },
+    home: {
+      liveCta: '演出',
+      aboutCta: '关于 Tarokiki',
+      featuredTrackLabel: 'Featured Track',
+      pauseTrackAria: (title) => `暂停 ${title}`,
+      playTrackAria: (title) => `播放 ${title}`,
+      bgmPlaying: 'BGM 播放中',
+      setAsBgm: '设为背景 BGM',
+      viewAllTracks: (count) => `查看全部 ${count} 首作品`,
+      closingQuote: '“哈哈哈哈哈哈哈哈哈哈”',
+    },
+    music: {
+      eyebrow: 'Discography · 作品',
+      title: '声乐档案',
+      filterGroupAria: '声乐档案分类',
+      filters: {
+        all: '全部作品',
+        fleetSnowfluff: '飞行雪绒',
+        wutheringWaves: '《鸣潮》',
+      },
+      loading: '正在载入声乐档案…',
+      emptyTitle: (label) => `${label} · 待收录`,
+      emptyDesc: '该分类下的站内曲目仍在整理收录中，后续补充音频后将第一时间在此呈现。',
+      browseAll: (count) => `浏览全部 ${count} 首作品`,
+      nowPlaying: '正在播放',
+      playInSite: (duration) => `站内播放 · ${duration}`,
+      pauseTrackAria: (title) => `暂停 ${title}`,
+      playBgmAria: (title) => `作为背景音乐播放 ${title}`,
+      vocalsFallbackRole: '演唱',
+      creditColon: '：',
+    },
+    platforms: {
+      bilibili: 'Bilibili',
+      qqmusic: 'QQ 音乐',
+      netease: '网易云音乐',
+      youtube: 'YouTube',
+      spotify: 'Spotify',
+      appleMusic: 'Apple Music',
+    },
+    live: {
+      heroEyebrow: 'Wuthering Waves Concert',
+      heroAriaLabel: '鸣潮演唱会',
+      heroSubtitle: 'To the New World · Global Tour',
+      relivingTheme: '正在重温 · Brand New Sky',
+      startRelivingTheme: '开始重温 · Brand New Sky',
+      browseTourStops: '浏览巡演足迹',
+      stageGalleryCta: '演出照片墙',
+      tourChronicleEyebrow: 'Tour Chronicle · 巡演足迹',
+      viewStopPhotoAria: (city) => `查看${city}站原图`,
+      stopPrefix: 'STOP',
+      stageMomentsEyebrow: 'Stage Moments · 演出照片墙',
+      stageMomentsDesc: '定格追光下的粉羽舞台与侧台花束，点击任意照片可查看并下载高清原图。',
+      viewOriginalPhotoAria: (title) => `查看原图：${title}`,
+      photoAlt: (title) => `Tarokiki 演唱会现场 — ${title}`,
+      nextEncoreEyebrow: 'Next Encore · 近期排期',
+      nextEncoreHeadline: '下一束追光，静候再次点亮',
+      lightboxOriginalAria: (alt) => `${alt} 原图`,
+      closeLightboxAria: '关闭原图',
+      prevSlideAria: '上一张',
+      nextSlideAria: '下一张',
+      downloadOriginal: '下载原图',
+      openInNewTab: '新窗口查看',
+    },
+    tools: {
+      eyebrow: 'Tools · 工具',
+      title: '工具集',
+      listAriaLabel: '工具列表',
+      featuredBadge: 'Featured',
+      enterCta: '进入',
+      cards: {
+        newYear: {
+          title: '2027 新年倒计时',
+          subtitle: 'New Year Countdown',
+        },
+        ambientNoise: {
+          title: '氛围白噪音',
+          subtitle: 'Ambient Soundscape',
+        },
+      },
+    },
+    ambient: {
+      eyebrow: 'Ambient Soundscape · 氛围白噪音',
+      title: '声景氛围',
+      subtitle: '点击任意卡片即刻进入对应的夜晚与声景，再次点击可暂停。',
+      sectionAriaLabel: '白噪音场景选择',
+      timerOff: '不定时',
+      timerMinutes: (minutes) => `${minutes} 分钟`,
+      loading: '加载中…',
+      playing: '播放中',
+      clickToPlay: '点击播放',
+      scenes: {
+        campfire: {
+          title: '柴火',
+          subtitle: 'Campfire',
+          description: '木柴轻响与暖意余烬，适合深夜阅读与放空',
+        },
+        forest: {
+          title: '森林',
+          subtitle: 'Forest',
+          description: '松风拂过林梢与远处的萤火微光',
+        },
+        ocean: {
+          title: '潮鸣',
+          subtitle: 'WAVES WUTHERING',
+          description: '欢迎回到黑海岸，漂泊者',
+        },
+        vinyl: {
+          title: '黑胶',
+          subtitle: 'Vinyl Player',
+          description: '唱针落下的细腻底噪与复古胶片温度',
+        },
+      },
+    },
+    countdown: {
+      sectionAriaLabel: '2027 新年倒计时',
+      welcomeEyebrow: 'Welcome to 2027',
+      countingEyebrow: 'Counting down to 2027',
+      elapsedTitle: '2027年已过去',
+      remainingTitle: '距离 2027 年还有',
+      unitHours: '小时',
+      unitMinutes: '分钟',
+      unitSeconds: '秒',
+      clockUnavailable: '暂时无法校准网络时间，请检查网络连接',
+      clockSyncing: '正在校准网络时间…',
+      skyTapHint: '点击夜空任意处即可点亮专属烟花',
+      backToClock: '返回正计时',
+      replayShow: '重温烟花秀',
+      debug: {
+        launchSalvo: '齐射烟花',
+        launchPhoebe: '发射菲比',
+        replayMessages: '重播文字烟花',
+        resumeAuto: '继续自动燃放',
+        pauseAuto: '暂停自动燃放',
+        soundLabel: (enabled) => `烟花音效 ${enabled ? '开' : '关'}`,
+        replayPreview: '再看 15 秒跨年',
+        restoreRealCountdown: '恢复真实倒计时',
+        previewFinale: '预演跨年时刻（15秒倒数）',
+        finaleSoundLabel: (enabled) => `到点烟花音效 ${enabled ? '开' : '关'}`,
+        syncNow: '立即校时',
+        restoreRealTime: '恢复真实时间',
+      },
+    },
+    about: {
+      eyebrow: 'Profile · 关于',
+      title: '关于 Tarokiki',
+      tagline: '“Singer, songwriter, sometimes a jazz cat.”',
+      storyEyebrow: 'Story',
+      storyTitle: '故事 ✦',
+      storyParagraphs: [
+        'Tarokiki，常驻东京的中国籍独立歌手与词曲创作者。本科毕业于沈阳音乐学院，随后赴日本洗足学园音乐大学研究生院攻读爵士乐专业。扎实的学院派功底赋予了她游刃有余的音乐掌控力，而她本人却始终保持着一份谦逊与轻盈；每当歌声响起，清澈灵动的音色与丰沛的情感便瞬间抓住听众的耳朵，也让无数玩家由衷感叹——她真是“库洛挖来的宝藏女孩”。',
+        '自 2025 年起，她与库洛游戏结下不解之缘，几乎承包了玩家耳机里的全部情绪开关：从《鸣潮》黎那汐塔篇《风语的即兴舞宴》和一周年主题曲《永不结束的歌》起步，到 2.4 版本露帕终章燃到起鸡皮疙瘩的《致以无名的抗争者》、爵士微醺的《当蓝色坠落成夜》，再到自己提笔参与作词的《万千星语》；转头还能去《战双帕弥什》的《Night\'s Bright（夜之明）》里走一遭冷冽夜色，又在《星炬不熄》里一人包揽中、英、日、韩四语版本，主打一个“只有你想不到的曲风，没有她接不住的麦克风”。',
+        '真正让无数漂泊者一边单曲循环、一边疯狂找纸巾的，是 2026 年《鸣潮》拉海洛篇——她成为了虚拟偶像“飞行雪绒”的幕后灵魂声带，而且凡是推出中、英、日、韩四语版本的飞行雪绒歌曲，全由她一人包办。前脚还在《飞行雪绒的练习时间》《纸飞机》《碎花》《小小奇迹》里轻快地陪你吹风散步，后脚就在《星轨消逝之夜》里联袂传奇歌姬 Emi Evans 献上核弹级催泪曲《远航星的告别》，紧接着又在 3.2 版本悄悄放下隐藏曲《停泊的舟》，温柔又精准地刀穿每一个深夜。',
+        '如果以为这副清亮又富有叙事感的嗓子只活在录音棚里，那就太小看 Tarokiki 了。2026 年《鸣潮》“致予新世界”全球巡回演唱会连经上海、东京、首尔、台北、新加坡五城，她凭借极稳的气声控制与无修音清唱实力，喜提观众认证的“行走的 CD 机”。至于 10 月洛杉矶收官站前夕意外惨遭美签“卡关”、被迫化身大屏特邀影像跨海献声的小插曲，倒也给这段巡游添了一段既心疼又好笑的番外——毕竟连跨洋签证官，也拦不住飞行雪绒的电波信号。',
+      ],
+      factsEyebrow: 'Facts',
+      factsTitle: '档案',
+      timelineEyebrow: 'Timeline',
+      timelineTitle: '时间线',
+      channelsEyebrow: 'Listen & Follow',
+      channelsTitle: '外部收听导航',
+      channelsDesc: '可前往 Bilibili、QQ 音乐与网易云音乐等平台主页收听完整作品，同时附海外流媒体检索入口。',
+      visitProfile: '前往主页 →',
+    },
+    radio: {
+      loadingBgm: '背景音乐载入中…',
+      loadingPlaylist: '正在载入歌单…',
+      progressAria: '播放进度',
+      volumeAria: '音量',
+      modes: {
+        list: '列表循环',
+        shuffle: '随机漫游',
+        'repeat-one': '单曲循环',
+      },
+      orbExpandAria: '展开 BGM 控制或播放暂停',
+      orbPauseAria: '暂停播放',
+      orbPlayAria: '开始播放',
+      playlistRegionAria: '背景音乐播放列表',
+      statusPlaying: '轻柔放送中 · 切换页面不断播',
+      statusBuffering: '正在缓冲音频…',
+      statusPaused: '已暂停 · 点击右下主控球即可聆听',
+      closePlaylistAria: '收起播放列表',
+      playModeTitle: (label) => `播放模式：${label}`,
+      playModeAria: (label) => `切换播放模式，当前${label}`,
+      prevTrack: '上一首',
+      nextTrack: '下一首',
+      unmuteAria: '取消静音',
+      muteAria: '静音',
+      trackListHeader: (count) => `曲目列表（共 ${count} 首）`,
+      clickToPlay: '点击即播',
+      copyrightNotice: '音乐版权归原作者及版权方所有',
+      openPlaylistTitle: '展开悬浮播放列表',
+      closePlaylistTitle: '收起播放列表',
+      openPlaylistAria: '打开播放列表',
+      notices: {
+        networkResumed: '网络已恢复，正在续播…',
+        playlistLoadFailed: '歌单配置加载失败，请稍后刷新页面重试',
+        autoplayBlocked: '浏览器拦截了本次播放，请再次点击播放按钮',
+        playbackFailed: '播放未能启动，请再次点击播放按钮',
+        allTracksFailed: '当前音频暂无法加载，请检查网络后刷新重试',
+        circuitBroken: '当前网络或浏览器暂无法加载音频，已暂停自动切歌，请稍后重试',
+        trackFailedSkipping: (title) => `《${title}》加载失败，2.5 秒后自动切换下一首`,
+        playModeChanged: (label) => `播放模式：${label}`,
+      },
+    },
+    phoebe: {
+      layerAria: '菲比啾比桌宠',
+      peekingAria: '点一下把菲比啾比叫出来',
+      activeAria: '菲比啾比，可拖拽或点击互动，右键或长按可移除',
+      imgAlt: '菲比啾比',
+      menuAria: '菲比啾比操作',
+      dismissLabel: '移除菲比',
+    },
+    errorBoundary: {
+      title: '页面资源已更新',
+      description: '当前页面分包加载中断或站点已发布新版本，刷新页面即可恢复正常浏览。',
+      reloadCta: '刷新页面',
+    },
+  },
+
+  en: {
+    common: {
+      skipToContent: 'Skip to main content',
+      homeAriaLabel: 'Tarokiki — Home',
+      primaryNavAriaLabel: 'Primary navigation',
+      langSwitchAriaLabel: 'Switch language',
+      switchToZh: '切换为中文',
+      switchToEn: 'Switch to English',
+      backToTools: 'Back to Tools',
+    },
+    nav: {
+      home: 'Home',
+      music: 'Music',
+      live: 'Live',
+      tools: 'Tools',
+      about: 'About',
+    },
+    motto: {
+      openQuote: '“',
+      closeQuote: '”',
+      part1Prefix: '',
+      part1Highlight: 'Tarokiki',
+      part1Suffix: ', pure of grace and art',
+      separator: ' — ',
+      part2Prefix: '‘Bon Voyage’ again, yet she ',
+      part2Highlight: 'warms the heart',
+      part2Suffix: '.',
+      fullLine: 'Tarokiki, pure of grace and art — ‘Bon Voyage’ again, yet she warms the heart.',
+    },
+    gate: {
+      enterCta: 'Step Inside',
+    },
+    footer: {
+      listenElsewhere: 'Listen Elsewhere',
+      bilibiliProfile: 'Bilibili Profile',
+      qqmusicArtist: 'QQ Music Artist Page',
+      neteaseArtist: 'NetEase Cloud Music',
+    },
+    home: {
+      liveCta: 'Live',
+      aboutCta: 'About Tarokiki',
+      featuredTrackLabel: 'Featured Track',
+      pauseTrackAria: (title) => `Pause ${title}`,
+      playTrackAria: (title) => `Play ${title}`,
+      bgmPlaying: 'Playing BGM',
+      setAsBgm: 'Play as BGM',
+      viewAllTracks: (count) => `Explore all ${count} tracks`,
+      closingQuote: '“Hahahahahahahahaha”',
+    },
+    music: {
+      eyebrow: 'Discography',
+      title: 'Vocal Archive',
+      filterGroupAria: 'Filter vocal archive by category',
+      filters: {
+        all: 'All Tracks',
+        fleetSnowfluff: 'Fleet Snowfluff',
+        wutheringWaves: 'Wuthering Waves',
+      },
+      loading: 'Loading vocal archive…',
+      emptyTitle: (label) => `${label} · Coming Soon`,
+      emptyDesc:
+        'Tracks in this category are still being archived and will appear here once audio is added.',
+      browseAll: (count) => `Browse all ${count} tracks`,
+      nowPlaying: 'Now Playing',
+      playInSite: (duration) => `Play · ${duration}`,
+      pauseTrackAria: (title) => `Pause ${title}`,
+      playBgmAria: (title) => `Play ${title} as background music`,
+      vocalsFallbackRole: 'Vocals',
+      creditColon: ': ',
+    },
+    platforms: {
+      bilibili: 'Bilibili',
+      qqmusic: 'QQ Music',
+      netease: 'NetEase Cloud Music',
+      youtube: 'YouTube',
+      spotify: 'Spotify',
+      appleMusic: 'Apple Music',
+    },
+    live: {
+      heroEyebrow: 'Wuthering Waves Concert',
+      heroAriaLabel: 'Wuthering Waves Concert',
+      heroSubtitle: 'To the New World · Global Tour',
+      relivingTheme: 'Now Playing · Brand New Sky',
+      startRelivingTheme: 'Relive · Brand New Sky',
+      browseTourStops: 'Tour Chronicle',
+      stageGalleryCta: 'Stage Gallery',
+      tourChronicleEyebrow: 'Tour Chronicle',
+      viewStopPhotoAria: (city) => `View full-size photo for ${city}`,
+      stopPrefix: 'STOP',
+      stageMomentsEyebrow: 'Stage Moments',
+      stageMomentsDesc:
+        'Pink feathers under the spotlight and backstage bouquets — click any photo to view or download in full resolution.',
+      viewOriginalPhotoAria: (title) => `View full-size photo: ${title}`,
+      photoAlt: (title) => `Tarokiki Live Concert — ${title}`,
+      nextEncoreEyebrow: 'Next Encore',
+      nextEncoreHeadline: 'The next spotlight awaits its moment to shine',
+      lightboxOriginalAria: (alt) => `${alt} full-size`,
+      closeLightboxAria: 'Close full-size view',
+      prevSlideAria: 'Previous photo',
+      nextSlideAria: 'Next photo',
+      downloadOriginal: 'Download Original',
+      openInNewTab: 'Open Original',
+    },
+    tools: {
+      eyebrow: 'Tools',
+      title: 'Toolkit',
+      listAriaLabel: 'Tool list',
+      featuredBadge: 'Featured',
+      enterCta: 'Open',
+      cards: {
+        newYear: {
+          title: '2027 New Year Countdown',
+          subtitle: 'Midnight Celebration',
+        },
+        ambientNoise: {
+          title: 'Ambient Soundscape',
+          subtitle: 'Focus & Unwind',
+        },
+      },
+    },
+    ambient: {
+      eyebrow: 'Ambient Soundscape',
+      title: 'Soundscapes',
+      subtitle: 'Click any card to step into its night and atmosphere; click again to pause.',
+      sectionAriaLabel: 'Choose an ambient soundscape',
+      timerOff: 'Off',
+      timerMinutes: (minutes) => `${minutes}m`,
+      loading: 'Loading…',
+      playing: 'Playing',
+      clickToPlay: 'Play',
+      scenes: {
+        campfire: {
+          title: 'Campfire',
+          subtitle: 'Hearth',
+          description: 'Crackling firewood and warm embers for late-night reading and unwinding.',
+        },
+        forest: {
+          title: 'Forest',
+          subtitle: 'Woodland',
+          description: 'Pine breeze swaying through treetops with a faint glimmer of distant fireflies.',
+        },
+        ocean: {
+          title: 'Wuthering Waves',
+          subtitle: 'WAVES WUTHERING',
+          description: 'Welcome back to the Black Shores, Rover.',
+        },
+        vinyl: {
+          title: 'Vinyl Player',
+          subtitle: 'Analog',
+          description: 'Gentle needle crackle and the warm, nostalgic glow of vintage records.',
+        },
+      },
+    },
+    countdown: {
+      sectionAriaLabel: '2027 New Year Countdown',
+      welcomeEyebrow: 'Happy New Year',
+      countingEyebrow: 'New Year’s Eve',
+      elapsedTitle: 'Time Into 2027',
+      remainingTitle: 'Countdown to 2027',
+      unitHours: ' hours',
+      unitMinutes: ' minutes',
+      unitSeconds: ' seconds',
+      clockUnavailable: 'Unable to sync network time. Please check your connection.',
+      clockSyncing: 'Syncing network clock…',
+      skyTapHint: 'Tap anywhere in the night sky to launch a firework',
+      backToClock: 'Back to Clock',
+      replayShow: 'Replay Fireworks',
+      debug: {
+        launchSalvo: 'Launch Salvo',
+        launchPhoebe: 'Launch Phoebe',
+        replayMessages: 'Replay Text Fireworks',
+        resumeAuto: 'Resume Auto',
+        pauseAuto: 'Pause Auto',
+        soundLabel: (enabled) => `Firework SFX ${enabled ? 'On' : 'Off'}`,
+        replayPreview: 'Replay 15s Finale',
+        restoreRealCountdown: 'Restore Real Countdown',
+        previewFinale: 'Preview Finale (15s)',
+        finaleSoundLabel: (enabled) => `Finale SFX ${enabled ? 'On' : 'Off'}`,
+        syncNow: 'Sync Clock',
+        restoreRealTime: 'Restore Real Time',
+      },
+    },
+    about: {
+      eyebrow: 'Profile',
+      title: 'About Tarokiki',
+      tagline: '“Singer, songwriter, sometimes a jazz cat.”',
+      storyEyebrow: 'Biography',
+      storyTitle: 'The Story ✦',
+      storyParagraphs: [
+        'Tarokiki is a Tokyo-based Chinese independent vocalist and songwriter. After earning her bachelor’s degree at Shenyang Conservatory of Music, she moved to Japan to pursue graduate studies in jazz at Senzoku Gakuen College of Music. Rigorous conservatory training gave her effortless command over her craft, yet she carries herself with disarming warmth and humility. The moment she begins to sing, her crystalline tone and vivid emotion captivate listeners — earning her affectionate praise from players as “Kuro Games’ hidden gem.”',
+        'Since 2025, her collaboration with Kuro Games has practically governed the emotional spectrum of players’ playlists: starting with Rinascita’s breezy “Whispered Whims of the Wind” and the Wuthering Waves 1st Anniversary theme “Eversinging Song,” moving into the spine-tingling Version 2.4 Lupa finale “Ode to the Nameless Martyr,” the jazz-tinged “When Blue Falls into Night,” and “Whispers of Stars” — for which she also penned lyrics. She even stepped into the cool nocturnal world of Punishing: Gray Raven with “Night’s Bright,” and single-handedly delivered all four language versions (Chinese, English, Japanese, and Korean) of “Unwavering Startorch” — proving there is no genre or mic she cannot make her own.',
+        'What truly sent countless Rovers looping tracks while frantically reaching for tissues was Wuthering Waves’ 2026 Lahai-Roi arc, where she became the voice behind virtual idol Fleet Snowfluff — once again performing every single multilingual track across Chinese, English, Japanese, and Korean herself. One moment she is strolling beside you through breezy melodies like “Fleet-Snowfluff’s Practice Time,” “Paper Plane,” “Scattered Petals,” and “A Small Miracle”; the next, she joins legendary vocalist Emi Evans on the tearjerker “Voyaging Star’s Farewell,” followed by the hidden Version 3.2 track “The Moored Boat,” breaking hearts with quiet precision late into the night.',
+        'Anyone who thinks that luminous, storytelling voice belongs only in the studio has underestimated Tarokiki. Across Shanghai, Tokyo, Seoul, Taipei, and Singapore on the 2026 Wuthering Waves “To the New World” Global Tour, her rock-solid breath control and unedited live vocals earned her the title of a “walking CD player.” Even when an unexpected U.S. visa hiccup kept her from taking the stage in person at October’s Los Angeles finale, she still crossed the ocean via a specially recorded big-screen performance — leaving behind a bittersweet, funny encore in tour lore, because not even a visa officer can block Fleet Snowfluff’s signal.',
+      ],
+      factsEyebrow: 'Facts',
+      factsTitle: 'At a Glance',
+      timelineEyebrow: 'Timeline',
+      timelineTitle: 'Milestones',
+      channelsEyebrow: 'Listen & Follow',
+      channelsTitle: 'Official Channels',
+      channelsDesc:
+        'Listen to her full discography on Bilibili, QQ Music, and NetEase Cloud Music, or browse international streaming platforms below.',
+      visitProfile: 'Visit Profile →',
+    },
+    radio: {
+      loadingBgm: 'Loading background music…',
+      loadingPlaylist: 'Loading playlist…',
+      progressAria: 'Playback progress',
+      volumeAria: 'Volume',
+      modes: {
+        list: 'Loop All',
+        shuffle: 'Shuffle',
+        'repeat-one': 'Repeat One',
+      },
+      orbExpandAria: 'Expand BGM controls or toggle playback',
+      orbPauseAria: 'Pause playback',
+      orbPlayAria: 'Start playback',
+      playlistRegionAria: 'Background music playlist',
+      statusPlaying: 'Now playing · Continues across pages',
+      statusBuffering: 'Buffering audio…',
+      statusPaused: 'Paused · Click the orb to listen',
+      closePlaylistAria: 'Collapse playlist',
+      playModeTitle: (label) => `Play mode: ${label}`,
+      playModeAria: (label) => `Switch play mode, current: ${label}`,
+      prevTrack: 'Previous',
+      nextTrack: 'Next',
+      unmuteAria: 'Unmute',
+      muteAria: 'Mute',
+      trackListHeader: (count) => `Playlist (${count} tracks)`,
+      clickToPlay: 'Click to play',
+      copyrightNotice: 'All music copyrights belong to their respective creators and rights holders.',
+      openPlaylistTitle: 'Open floating playlist',
+      closePlaylistTitle: 'Collapse playlist',
+      openPlaylistAria: 'Open playlist',
+      notices: {
+        networkResumed: 'Connection restored — resuming playback…',
+        playlistLoadFailed: 'Failed to load playlist. Please refresh and try again.',
+        autoplayBlocked: 'Playback was blocked by your browser. Please click Play again.',
+        playbackFailed: 'Unable to start playback. Please click Play again.',
+        allTracksFailed: 'Unable to load audio right now. Check your network and refresh.',
+        circuitBroken: 'Audio could not be loaded. Auto-skip paused — please try again later.',
+        trackFailedSkipping: (title) => `Failed to load “${title}”. Skipping in 2.5s…`,
+        playModeChanged: (label) => `Play mode: ${label}`,
+      },
+    },
+    phoebe: {
+      layerAria: 'Phoebe Chupi desktop pet',
+      peekingAria: 'Tap to summon Phoebe Chupi',
+      activeAria: 'Phoebe Chupi — drag or tap to interact, right-click or long-press to dismiss',
+      imgAlt: 'Phoebe Chupi',
+      menuAria: 'Phoebe Chupi actions',
+      dismissLabel: 'Dismiss Phoebe',
+    },
+    errorBoundary: {
+      title: 'Page Assets Updated',
+      description:
+        'A page bundle was interrupted or a new version of the site was just deployed. Reload to continue.',
+      reloadCta: 'Reload Page',
+    },
+  },
+};

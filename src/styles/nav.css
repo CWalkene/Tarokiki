@@ -342,6 +342,121 @@ html.concert-portal-transition::view-transition-new(root) {
     opacity 0.22s ease;
 }
 
+/* 顶栏右侧中英双语切换胶囊 */
+@keyframes lang-thumb-jelly {
+  0% {
+    transform: scale3d(1, 1, 1);
+  }
+  38% {
+    transform: scale3d(1.13, 0.91, 1);
+  }
+  72% {
+    transform: scale3d(0.96, 1.04, 1);
+  }
+  100% {
+    transform: scale3d(1, 1, 1);
+  }
+}
+
+@keyframes lang-thumb-sheen {
+  0% {
+    transform: translateX(-140%) skewX(-22deg);
+    opacity: 0;
+  }
+  30% {
+    opacity: 0.72;
+  }
+  100% {
+    transform: translateX(220%) skewX(-22deg);
+    opacity: 0;
+  }
+}
+
+.lang-toggle {
+  background: rgba(252, 238, 242, 0.72);
+  border: 1px solid rgba(232, 164, 189, 0.36);
+  box-shadow: inset 0 1px 2px rgba(184, 154, 196, 0.14);
+  transition:
+    background-color 0.28s ease,
+    border-color 0.28s ease,
+    box-shadow 0.28s ease;
+}
+
+.lang-toggle-thumb {
+  transform: translate3d(0, 0, 0);
+  will-change: transform;
+  transition: transform 0.44s cubic-bezier(0.22, 1.18, 0.36, 1);
+}
+
+.lang-toggle[data-locale="en"] .lang-toggle-thumb {
+  transform: translate3d(100%, 0, 0);
+}
+
+.lang-toggle-thumb-inner {
+  position: relative;
+  overflow: hidden;
+  background: linear-gradient(135deg, #dc83a6 0%, #c97fa8 54%, #a280bc 100%);
+  border: 1px solid rgba(255, 255, 255, 0.42);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.36),
+    0 4px 12px -4px rgba(186, 104, 144, 0.56);
+  transition: box-shadow 0.28s ease;
+}
+
+.lang-toggle-thumb-inner::after {
+  content: "";
+  position: absolute;
+  inset: -1px auto -1px 0;
+  width: 48%;
+  opacity: 0;
+  pointer-events: none;
+  background: linear-gradient(
+    90deg,
+    transparent,
+    rgba(255, 255, 255, 0.5),
+    transparent
+  );
+}
+
+.lang-toggle-thumb-inner--jelly {
+  animation: lang-thumb-jelly 0.44s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.lang-toggle-thumb-inner--jelly::after {
+  animation: lang-thumb-sheen 0.48s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.lang-toggle-btn {
+  color: var(--color-ink-soft);
+  transition:
+    color 0.26s ease,
+    background-color 0.24s ease,
+    transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.lang-toggle-btn:active {
+  transform: scale(0.92);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .lang-toggle:hover {
+    border-color: rgba(220, 131, 166, 0.55);
+    box-shadow:
+      inset 0 1px 2px rgba(184, 154, 196, 0.16),
+      0 4px 14px -6px rgba(201, 117, 149, 0.35);
+  }
+
+  .lang-toggle-btn:not(.lang-toggle-btn--active):hover {
+    color: var(--color-ink);
+    background: rgba(255, 255, 255, 0.52);
+  }
+}
+
+.lang-toggle-btn--active {
+  color: #ffffff;
+  text-shadow: 0 1px 2px rgba(61, 42, 77, 0.18);
+}
+
 /* 星尘、流星、漂浮与进场动效 */
 @keyframes twinkle {
   0%, 100% {

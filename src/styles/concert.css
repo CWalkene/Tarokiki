@@ -59,6 +59,43 @@
   border: 1px solid rgba(148, 206, 255, 0.2);
 }
 
+.theme-concert .lang-toggle {
+  background: rgba(8, 20, 48, 0.72);
+  border: 1px solid rgba(138, 200, 255, 0.26);
+  box-shadow: inset 0 1px 3px rgba(2, 8, 24, 0.52);
+}
+
+.theme-concert .lang-toggle-thumb-inner {
+  background: linear-gradient(
+    135deg,
+    rgba(72, 156, 255, 0.62) 0%,
+    rgba(46, 116, 236, 0.5) 55%,
+    rgba(116, 142, 255, 0.5) 100%
+  );
+  border: 1px solid rgba(176, 222, 255, 0.54);
+  box-shadow:
+    inset 0 1px 0 rgba(232, 246, 255, 0.34),
+    0 4px 14px -4px rgba(48, 142, 255, 0.64);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .theme-concert .lang-toggle:hover {
+    border-color: rgba(162, 214, 255, 0.48);
+    box-shadow:
+      inset 0 1px 3px rgba(2, 8, 24, 0.52),
+      0 0 16px -4px rgba(72, 156, 255, 0.45);
+  }
+
+  .theme-concert .lang-toggle-btn:not(.lang-toggle-btn--active):hover {
+    background: rgba(130, 196, 255, 0.14);
+  }
+}
+
+.theme-concert .lang-toggle-btn--active {
+  color: #f6fbff;
+  text-shadow: 0 1px 5px rgba(8, 26, 68, 0.5);
+}
+
 .theme-concert input[type="range"].dream-range::-webkit-slider-thumb {
   background: #84c9ff;
   border-color: #0b1938;

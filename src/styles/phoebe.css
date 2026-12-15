@@ -93,11 +93,14 @@
   .ny-roll-in-down,
   .ny-roll-out-up,
   .ny-roll-in-up,
-  .ny-celebrate-enter {
+  .ny-celebrate-enter,
+  .lang-toggle-thumb-inner--jelly,
+  .lang-toggle-thumb-inner--jelly::after {
     animation: none !important;
   }
   .nav-active-pill,
   .nav-hover-pill,
+  .lang-toggle-thumb,
   .nav-link,
   .nav-link-live-special,
   .nav-link-live-special::before,
