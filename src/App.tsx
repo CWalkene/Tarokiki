@@ -8,6 +8,7 @@ import { PomodoroTabSync } from './components/PomodoroTabSync';
 import { RadioDock } from './components/RadioDock';
 import { RadioProvider, useRadioActions } from './context/RadioContext';
 import { type GatePhase, HomePage } from './pages/HomePage';
+import { scheduleConcertBackdropPreload } from './utils/concertBackdrop';
 import {
   AboutPage,
   AmbientNoisePage,
@@ -18,6 +19,7 @@ import {
   RadixLabPage,
   ToolsPage,
 } from './utils/routePreload';
+import { isLiveRoute } from './utils/routeTheme';
 import { forceScrollToTop } from './utils/scroll';
 
 const loadPhoebePet = () =>
@@ -90,6 +92,11 @@ const AppShell: React.FC = () => {
     }, 1200);
     return () => window.clearTimeout(timer);
   }, [gatePhase]);
+
+  useEffect(() => {
+    if (gatePhase !== 'entered' || isLiveRoute(pathname)) return;
+    return scheduleConcertBackdropPreload();
+  }, [gatePhase, pathname]);
 
   const handleMorphComplete = () => {
     setGatePhase('entered');

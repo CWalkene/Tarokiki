@@ -34,6 +34,7 @@ export const DreamyBackdrop: React.FC = () => {
   const [concertMounted, setConcertMounted] = useState(
     () => isLivePage || isConcertBackdropReady(),
   );
+  const [concertReady, setConcertReady] = useState(() => isConcertBackdropReady());
 
   // 使用 useLayoutEffect 同步切换主题类，确保 View Transition 捕获新视图时暗夜样式已生效
   useLayoutEffect(() => {
@@ -60,11 +61,12 @@ export const DreamyBackdrop: React.FC = () => {
   }, [isLivePage, isDarkToolPage, isAmbientPage]);
 
   useEffect(() => {
-    if (concertMounted) return;
+    if (concertMounted && concertReady) return;
     return subscribeConcertBackdropReady(() => {
       setConcertMounted(true);
+      setConcertReady(true);
     });
-  }, [concertMounted]);
+  }, [concertMounted, concertReady]);
 
   return (
     <>
@@ -111,7 +113,11 @@ export const DreamyBackdrop: React.FC = () => {
             alt=""
             decoding="async"
             fetchPriority={isLivePage ? 'high' : 'low'}
-            className="h-full w-full object-cover object-center"
+            onLoad={() => setConcertReady(true)}
+            onError={() => setConcertReady(true)}
+            className={`h-full w-full object-cover object-center transition-opacity duration-500 ease-out motion-reduce:transition-none ${
+              concertReady ? 'opacity-100' : 'opacity-0'
+            }`}
           />
         </div>
       )}

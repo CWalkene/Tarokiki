@@ -13,6 +13,8 @@ import { useLocale } from '../context/LocaleContext';
 import { useRadioActions, useRadioPlayback } from '../context/RadioContext';
 import { localizeTrack } from '../i18n/trackTranslations';
 import { resolveAsset } from '../utils/assets';
+import { preloadConcertBackdrop } from '../utils/concertBackdrop';
+import { preloadRoute } from '../utils/routePreload';
 
 export type GatePhase = 'idle' | 'morphing' | 'entered';
 
@@ -107,6 +109,14 @@ export const HomePage: React.FC<HomePageProps> = ({ gatePhase = 'entered' }) => 
             <Link
               to="/live"
               data-portal-to="/live"
+              onMouseEnter={() => {
+                preloadConcertBackdrop();
+                void preloadRoute('/live');
+              }}
+              onFocus={() => {
+                preloadConcertBackdrop();
+                void preloadRoute('/live');
+              }}
               className="hero-live-cta group inline-flex items-center gap-2 rounded-full px-7 py-3.5 text-sm font-semibold"
             >
               <span className="relative z-10 inline-flex items-center gap-2">
