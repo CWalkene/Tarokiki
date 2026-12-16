@@ -185,7 +185,7 @@ export const LivePage: React.FC = () => {
   return (
     <div className="relative pb-6">
       {/* 沉浸式首屏：左侧逐字渐入主标题，右侧留白展现星海舞台 */}
-      <section className="flex min-h-[76dvh] flex-col justify-center pt-10 pb-14 md:min-h-[82dvh] md:pt-14 md:pb-20">
+      <section className="flex min-h-[76svh] flex-col justify-center pt-10 pb-14 md:min-h-[82dvh] md:pt-14 md:pb-20">
         <div className="max-w-2xl">
           <p
             className="concert-fade-in concert-hero-text-shadow inline-flex items-center gap-2.5 text-xs font-semibold tracking-[0.26em] text-[#cde8ff] uppercase sm:text-[13px]"

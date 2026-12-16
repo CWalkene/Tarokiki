@@ -104,7 +104,7 @@ export const DreamyBackdrop: React.FC = () => {
       {concertMounted && (
         <div
           aria-hidden="true"
-          className={`concert-backdrop-layer pointer-events-none fixed inset-0 z-0 overflow-hidden bg-[#030714] [contain:strict] ${
+          className={`concert-backdrop-layer pointer-events-none fixed inset-x-0 top-0 z-0 overflow-hidden bg-[#030714] [contain:strict] ${
             isLivePage ? 'block [transform:translateZ(0)]' : 'hidden'
           }`}
         >
