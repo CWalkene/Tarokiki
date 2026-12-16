@@ -152,6 +152,24 @@ export interface TranslationDictionary {
       custom: { name: string; tag: string };
     };
     colorSwatchHint: string;
+    signed: {
+      sectionTitle: string;
+      sectionEyebrow: string;
+      bitWidthLabel: string;
+      bitWidthOption: (bits: number) => string;
+      inputHint: (bits: number, name: string) => string;
+      signBitBadge: (bit: '0' | '1') => string;
+      integerOnly: string;
+      overflowRange: (bits: number) => string;
+      overflowLabel: string;
+      switchToBits: (bits: number) => string;
+      maxRangeExceeded: string;
+      codes: {
+        signMagnitude: { name: string; tag: string; short: string; prefix: string };
+        onesComplement: { name: string; tag: string; short: string; prefix: string };
+        twosComplement: { name: string; tag: string; short: string; prefix: string };
+      };
+    };
   };
   pomodoro: {
     eyebrow: string;
@@ -448,6 +466,24 @@ export const TRANSLATIONS: Record<Locale, TranslationDictionary> = {
         custom: { name: '自定义进制', tag: 'CUSTOM' },
       },
       colorSwatchHint: '6 位 RGB 色值彩蛋',
+      signed: {
+        sectionTitle: '原码 · 反码 · 补码',
+        sectionEyebrow: 'Signed Binary · 定长有符号编码',
+        bitWidthLabel: '位宽',
+        bitWidthOption: (bits) => `${bits} bit`,
+        inputHint: (bits, name) => `${bits} bit ${name} · 0–1（高位不足自动补 0）`,
+        signBitBadge: (bit) => `符号位 ${bit}`,
+        integerOnly: '仅支持整数',
+        overflowRange: (bits) => `超出 ${bits} bit 表示范围`,
+        overflowLabel: 'Overflow',
+        switchToBits: (bits) => `切换至 ${bits} bit`,
+        maxRangeExceeded: '超出 64 bit 有符号范围',
+        codes: {
+          signMagnitude: { name: '原码', tag: 'SIGN-MAG', short: '原码', prefix: '原码' },
+          onesComplement: { name: '反码', tag: "1'S COMP", short: '反码', prefix: '反码' },
+          twosComplement: { name: '补码', tag: "2'S COMP", short: '补码', prefix: '补码' },
+        },
+      },
     },
     pomodoro: {
       eyebrow: 'Feiba Pomodoro',
@@ -767,6 +803,39 @@ export const TRANSLATIONS: Record<Locale, TranslationDictionary> = {
         custom: { name: 'Custom Radix', tag: 'CUSTOM' },
       },
       colorSwatchHint: '6-digit RGB Hex Easter Egg',
+      signed: {
+        sectionTitle: "Sign-Magnitude · 1's & 2's Complement",
+        sectionEyebrow: 'Signed Binary · Fixed-Width Integer Codes',
+        bitWidthLabel: 'Width',
+        bitWidthOption: (bits) => `${bits} bit`,
+        inputHint: (bits, name) => `${bits}-bit ${name} · 0–1 (left-padded with 0)`,
+        signBitBadge: (bit) => `Sign ${bit}`,
+        integerOnly: 'Integers only',
+        overflowRange: (bits) => `Exceeds ${bits}-bit range`,
+        overflowLabel: 'Overflow',
+        switchToBits: (bits) => `Switch to ${bits} bit`,
+        maxRangeExceeded: 'Exceeds 64-bit signed range',
+        codes: {
+          signMagnitude: {
+            name: 'Sign-Magnitude',
+            tag: 'SIGN-MAG',
+            short: 'Sign-Mag',
+            prefix: 'SM',
+          },
+          onesComplement: {
+            name: "One's Complement",
+            tag: "1'S COMP",
+            short: "1's Comp",
+            prefix: "1's",
+          },
+          twosComplement: {
+            name: "Two's Complement",
+            tag: "2'S COMP",
+            short: "2's Comp",
+            prefix: "2's",
+          },
+        },
+      },
     },
     pomodoro: {
       eyebrow: 'Feiba Pomodoro',

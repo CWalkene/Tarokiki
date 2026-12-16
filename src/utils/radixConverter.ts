@@ -299,3 +299,165 @@ export function extractHexColorPreview(value: ParsedRadixNumber): string | null 
   if (hex.length !== 6) return null;
   return `#${hex}`;
 }
+
+export type SignedCodeKind = 'signMagnitude' | 'onesComplement' | 'twosComplement';
+export type SignedBitWidth = 8 | 16 | 32 | 64;
+
+export const SIGNED_BIT_WIDTHS: readonly SignedBitWidth[] = [8, 16, 32, 64];
+
+export type SignedBinaryResult =
+  | {
+      ok: true;
+      raw: string;
+      display: string;
+      hex: string;
+      signBit: '0' | '1';
+    }
+  | {
+      ok: false;
+      reason: 'empty' | 'fraction' | 'overflow';
+      suggestedWidth: SignedBitWidth | null;
+    };
+
+export function getSignedRangeBounds(
+  kind: SignedCodeKind,
+  bits: SignedBitWidth,
+): { min: bigint; max: bigint } {
+  const half = 1n << BigInt(bits - 1);
+  const max = half - 1n;
+  const min = kind === 'twosComplement' ? -half : -max;
+  return { min, max };
+}
+
+export function formatSignedRangeLabel(kind: SignedCodeKind, bits: SignedBitWidth): string {
+  if (bits === 64) {
+    return kind === 'twosComplement' ? '-2^63 ~ 2^63 - 1' : '-(2^63 - 1) ~ 2^63 - 1';
+  }
+  const { min, max } = getSignedRangeBounds(kind, bits);
+  return `${min.toLocaleString('en-US')} ~ +${max.toLocaleString('en-US')}`;
+}
+
+export function findMinimumSignedBitWidth(
+  value: ParsedRadixNumber,
+  kind: SignedCodeKind,
+): SignedBitWidth | null {
+  if (value.hasFraction) return null;
+  const signedVal = value.negative ? -value.integer : value.integer;
+  for (const width of SIGNED_BIT_WIDTHS) {
+    const { min, max } = getSignedRangeBounds(kind, width);
+    if (signedVal >= min && signedVal <= max) {
+      return width;
+    }
+  }
+  return null;
+}
+
+export function formatSignedBinary(
+  value: ParsedRadixNumber | null,
+  kind: SignedCodeKind,
+  bits: SignedBitWidth,
+): SignedBinaryResult {
+  if (!value) {
+    return { ok: false, reason: 'empty', suggestedWidth: null };
+  }
+  if (value.hasFraction) {
+    return { ok: false, reason: 'fraction', suggestedWidth: null };
+  }
+
+  const signedVal = value.negative ? -value.integer : value.integer;
+  const { min, max } = getSignedRangeBounds(kind, bits);
+
+  if (signedVal < min || signedVal > max) {
+    return {
+      ok: false,
+      reason: 'overflow',
+      suggestedWidth: findMinimumSignedBitWidth(value, kind),
+    };
+  }
+
+  const n = BigInt(bits);
+  const half = 1n << (n - 1n);
+  const full = 1n << n;
+
+  let code: bigint;
+  if (signedVal >= 0n) {
+    code = signedVal;
+  } else if (kind === 'signMagnitude') {
+    code = half | value.integer;
+  } else if (kind === 'onesComplement') {
+    code = (full - 1n) ^ value.integer;
+  } else {
+    code = full + signedVal;
+  }
+
+  const raw = code.toString(2).padStart(bits, '0');
+  const display = groupDigitsFromRight(raw, 4, ' ');
+  const hex = `0x${code.toString(16).toUpperCase().padStart(bits / 4, '0')}`;
+  const signBit: '0' | '1' = raw[0] === '1' ? '1' : '0';
+
+  return { ok: true, raw, display, hex, signBit };
+}
+
+export function parseSignedBinaryString(
+  raw: string,
+  kind: SignedCodeKind,
+  bits: SignedBitWidth,
+): RadixParseOutcome {
+  if (raw.length > MAX_RAW_INPUT_CHARS) {
+    return { ok: false, reason: 'too-long' };
+  }
+
+  let cleaned = raw.trim().replace(/[\s_,]+/g, '');
+  if (/^0[bB]/.test(cleaned)) {
+    cleaned = cleaned.slice(2);
+  }
+  if (!cleaned) {
+    return { ok: false, reason: 'empty' };
+  }
+  if (!validateDigits(cleaned, 2)) {
+    return { ok: false, reason: 'invalid-digit' };
+  }
+  if (cleaned.length > bits) {
+    return { ok: false, reason: 'too-long' };
+  }
+
+  const padded = cleaned.padStart(bits, '0');
+  const code = BigInt(`0b${padded}`);
+
+  if (padded[0] !== '1') {
+    return {
+      ok: true,
+      value: {
+        negative: false,
+        integer: code,
+        fracNum: 0n,
+        fracDen: 1n,
+        hasFraction: false,
+      },
+    };
+  }
+
+  const n = BigInt(bits);
+  const half = 1n << (n - 1n);
+  const full = 1n << n;
+
+  let mag: bigint;
+  if (kind === 'signMagnitude') {
+    mag = code & (half - 1n);
+  } else if (kind === 'onesComplement') {
+    mag = (full - 1n) ^ code;
+  } else {
+    mag = full - code;
+  }
+
+  return {
+    ok: true,
+    value: {
+      negative: mag !== 0n,
+      integer: mag,
+      fracNum: 0n,
+      fracDen: 1n,
+      hasFraction: false,
+    },
+  };
+}

@@ -13,18 +13,28 @@ import { useLocale } from '../context/LocaleContext';
 import {
   MAX_RADIX,
   MIN_RADIX,
+  SIGNED_BIT_WIDTHS,
   type ParsedRadixNumber,
+  type SignedBitWidth,
+  type SignedCodeKind,
   type StandardBase,
   clampRadix,
   detectPrefixedRadix,
   extractHexColorPreview,
   formatParsedNumber,
+  formatSignedBinary,
+  formatSignedRangeLabel,
   getAllowedCharsetDescription,
   getRadixPrefix,
   parseRadixString,
+  parseSignedBinaryString,
 } from '../utils/radixConverter';
 
 type CardId = 'bin' | 'oct' | 'dec' | 'hex' | 'custom';
+type CopyTargetId = CardId | SignedCodeKind;
+type SourceMode =
+  | { kind: 'radix'; base: number }
+  | { kind: 'signed'; code: SignedCodeKind };
 
 interface RadixCardMeta {
   id: CardId;
@@ -81,6 +91,42 @@ const CUSTOM_CARD_META: Omit<RadixCardMeta, 'base'> = {
   glowShadow: 'shadow-[0_18px_44px_-20px_rgba(110,231,183,0.44)]',
 };
 
+interface SignedCardMeta {
+  kind: SignedCodeKind;
+  accentText: string;
+  accentBadge: string;
+  activeBorder: string;
+  glowShadow: string;
+  signBitHighlight: string;
+}
+
+const SIGNED_CARD_METAS: readonly SignedCardMeta[] = [
+  {
+    kind: 'signMagnitude',
+    accentText: 'text-sky-200',
+    accentBadge: 'border-sky-300/35 bg-sky-300/12 text-sky-200',
+    activeBorder: 'border-sky-300/55',
+    glowShadow: 'shadow-[0_18px_44px_-20px_rgba(125,211,252,0.46)]',
+    signBitHighlight: 'bg-sky-300/20 text-sky-100',
+  },
+  {
+    kind: 'onesComplement',
+    accentText: 'text-teal-200',
+    accentBadge: 'border-teal-300/35 bg-teal-300/12 text-teal-200',
+    activeBorder: 'border-teal-300/55',
+    glowShadow: 'shadow-[0_18px_44px_-20px_rgba(94,234,212,0.44)]',
+    signBitHighlight: 'bg-teal-300/20 text-teal-100',
+  },
+  {
+    kind: 'twosComplement',
+    accentText: 'text-pink-200',
+    accentBadge: 'border-pink-300/35 bg-pink-300/12 text-pink-200',
+    activeBorder: 'border-pink-300/55',
+    glowShadow: 'shadow-[0_18px_44px_-20px_rgba(244,114,182,0.46)]',
+    signBitHighlight: 'bg-pink-300/20 text-pink-100',
+  },
+];
+
 interface RadixResultCardProps {
   meta: RadixCardMeta;
   tag: string;
@@ -95,7 +141,7 @@ interface RadixResultCardProps {
   parsedValue: ParsedRadixNumber | null;
   hexColorPreview: string | null;
   digitCountLabel: (digits: number) => string;
-  onCopy: (cardId: CardId, raw: string) => void;
+  onCopy: (cardId: CopyTargetId, raw: string) => void;
   onCustomBaseChange?: (nextBase: number) => void;
 }
 
@@ -251,14 +297,169 @@ const RadixResultCard = memo<RadixResultCardProps>(
 
 RadixResultCard.displayName = 'RadixResultCard';
 
+interface SignedBinaryCardProps {
+  meta: SignedCardMeta;
+  tag: string;
+  name: string;
+  bitWidth: SignedBitWidth;
+  parsedValue: ParsedRadixNumber | null;
+  isSource: boolean;
+  isCopied: boolean;
+  activeSourceLabel: string;
+  copyLabel: string;
+  copiedLabel: string;
+  signBitBadge: (bit: '0' | '1') => string;
+  integerOnlyLabel: string;
+  overflowLabel: string;
+  overflowRangeLabel: (bits: number) => string;
+  switchToBitsLabel: (bits: number) => string;
+  maxRangeExceededLabel: string;
+  onCopy: (targetId: CopyTargetId, raw: string) => void;
+  onSwitchBitWidth: (bits: SignedBitWidth) => void;
+}
+
+const SignedBinaryCard = memo<SignedBinaryCardProps>(
+  ({
+    meta,
+    tag,
+    name,
+    bitWidth,
+    parsedValue,
+    isSource,
+    isCopied,
+    activeSourceLabel,
+    copyLabel,
+    copiedLabel,
+    signBitBadge,
+    integerOnlyLabel,
+    overflowLabel,
+    overflowRangeLabel,
+    switchToBitsLabel,
+    maxRangeExceededLabel,
+    onCopy,
+    onSwitchBitWidth,
+  }) => {
+    const result = useMemo(
+      () => formatSignedBinary(parsedValue, meta.kind, bitWidth),
+      [parsedValue, meta.kind, bitWidth],
+    );
+
+    const rangeLabel = useMemo(
+      () => formatSignedRangeLabel(meta.kind, bitWidth),
+      [meta.kind, bitWidth],
+    );
+
+    const valueSizeClass =
+      bitWidth >= 32
+        ? 'text-sm leading-relaxed tracking-wide sm:text-[15px]'
+        : 'text-lg leading-relaxed tracking-wider sm:text-xl';
+
+    return (
+      <article
+        className={`glass-card radix-card flex flex-col justify-between rounded-[1.5rem] p-5 ${
+          isSource ? `${meta.activeBorder} ${meta.glowShadow}` : 'hover:border-white/25'
+        }`}
+      >
+        {/* 卡片顶部标签与复制状态 */}
+        <div className="flex min-h-[26px] flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <span
+              className={`radix-mono rounded-full border px-2.5 py-0.5 text-[11px] font-semibold tracking-wider ${meta.accentBadge}`}
+            >
+              {tag}
+            </span>
+            <span className="text-sm font-medium text-[var(--color-ink)]">{name}</span>
+            {isSource && (
+              <span className="rounded-full bg-white/12 px-2 py-0.5 text-[10px] font-medium text-white/90">
+                {activeSourceLabel}
+              </span>
+            )}
+          </div>
+
+          {isCopied && (
+            <span className="inline-flex items-center gap-1 rounded-full border border-emerald-300/50 bg-emerald-400/20 px-2.5 py-0.5 text-[11px] font-medium text-emerald-100">
+              <Check className="h-3 w-3" aria-hidden="true" />
+              <span>{copiedLabel}</span>
+            </span>
+          )}
+        </div>
+
+        {/* 主结果位串：点击复制无空格二进制串 */}
+        <button
+          type="button"
+          disabled={!result.ok}
+          onClick={() => result.ok && onCopy(meta.kind, result.raw)}
+          title={result.ok ? copyLabel : undefined}
+          className={`mt-4 block w-full rounded-xl border border-white/6 bg-black/25 px-3.5 py-3 text-left transition-colors ${
+            result.ok ? 'cursor-pointer hover:border-white/20 hover:bg-black/35' : 'cursor-default'
+          }`}
+        >
+          {result.ok ? (
+            <p className={`radix-mono break-all font-semibold ${valueSizeClass} ${meta.accentText}`}>
+              <span className={`rounded px-1 py-0.5 ${meta.signBitHighlight}`}>
+                {result.display[0]}
+              </span>
+              <span>{result.display.slice(1)}</span>
+            </p>
+          ) : (
+            <p className="radix-mono text-lg leading-relaxed font-semibold tracking-wider text-[var(--color-ink-mute)] sm:text-xl">
+              {result.reason === 'overflow' ? overflowLabel : 'NaN'}
+            </p>
+          )}
+        </button>
+
+        {/* 底部元信息 / 溢出切换提示 */}
+        <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 text-[11px] text-[var(--color-ink-mute)]">
+          {result.ok ? (
+            <>
+              <span className="radix-mono text-white/75">{result.hex}</span>
+              <span className="radix-mono rounded-full border border-white/10 bg-white/[0.04] px-2 py-0.5 text-[10px] text-[var(--color-ink-soft)]">
+                {signBitBadge(result.signBit)}
+              </span>
+            </>
+          ) : result.reason === 'overflow' ? (
+            <>
+              <span className="text-amber-200/85">{overflowRangeLabel(bitWidth)}</span>
+              {result.suggestedWidth ? (
+                <button
+                  type="button"
+                  onClick={() => onSwitchBitWidth(result.suggestedWidth!)}
+                  className="radix-mono rounded-full border border-amber-300/35 bg-amber-300/12 px-2 py-0.5 text-[10px] font-medium text-amber-100 transition-colors hover:border-amber-300/60 hover:bg-amber-300/20"
+                >
+                  {switchToBitsLabel(result.suggestedWidth)}
+                </button>
+              ) : (
+                <span className="text-rose-200/80">{maxRangeExceededLabel}</span>
+              )}
+            </>
+          ) : result.reason === 'fraction' ? (
+            <>
+              <span className="text-amber-200/80">{integerOnlyLabel}</span>
+              <span className="radix-mono">{rangeLabel}</span>
+            </>
+          ) : (
+            <>
+              <span className="radix-mono">NaN</span>
+              <span className="radix-mono">{rangeLabel}</span>
+            </>
+          )}
+        </div>
+      </article>
+    );
+  },
+);
+
+SignedBinaryCard.displayName = 'SignedBinaryCard';
+
 export const RadixLabPage: React.FC = () => {
   const { t } = useLocale();
 
-  const [sourceBase, setSourceBase] = useState<number>(10);
+  const [sourceMode, setSourceMode] = useState<SourceMode>({ kind: 'radix', base: 10 });
   const [customBase, setCustomBase] = useState<number>(36);
+  const [bitWidth, setBitWidth] = useState<SignedBitWidth>(8);
   const [rawInput, setRawInput] = useState<string>('');
 
-  const [copiedId, setCopiedId] = useState<CardId | null>(null);
+  const [copiedId, setCopiedId] = useState<CopyTargetId | null>(null);
   const [autoNotice, setAutoNotice] = useState<string | null>(null);
 
   const copyTimerRef = useRef<number | null>(null);
@@ -273,8 +474,11 @@ export const RadixLabPage: React.FC = () => {
   }, []);
 
   const parseOutcome = useMemo(
-    () => parseRadixString(rawInput, sourceBase),
-    [rawInput, sourceBase],
+    () =>
+      sourceMode.kind === 'radix'
+        ? parseRadixString(rawInput, sourceMode.base)
+        : parseSignedBinaryString(rawInput, sourceMode.code, bitWidth),
+    [rawInput, sourceMode, bitWidth],
   );
 
   const parsedValue = parseOutcome.ok ? parseOutcome.value : null;
@@ -295,11 +499,17 @@ export const RadixLabPage: React.FC = () => {
 
     // 粘贴或输入带明确进制前缀（如 0x / 0b / 0o / #RRGGBB）时自动识别并切换源进制
     const detected = detectPrefixedRadix(next);
-    if (detected && detected.radix !== sourceBase) {
-      setSourceBase(detected.radix);
-      setRawInput(detected.stripped);
-      showAutoNotice(t.radix.autoDetectedPrefix(detected.radix));
-      return;
+    if (detected) {
+      if (sourceMode.kind === 'signed' && detected.radix === 2) {
+        setRawInput(detected.stripped);
+        return;
+      }
+      if (sourceMode.kind !== 'radix' || detected.radix !== sourceMode.base) {
+        setSourceMode({ kind: 'radix', base: detected.radix });
+        setRawInput(detected.stripped);
+        showAutoNotice(t.radix.autoDetectedPrefix(detected.radix));
+        return;
+      }
     }
 
     setRawInput(next);
@@ -315,17 +525,53 @@ export const RadixLabPage: React.FC = () => {
         });
         setRawInput(formatted.raw);
       }
-      setSourceBase(safe);
+      setSourceMode({ kind: 'radix', base: safe });
       inputRef.current?.focus();
     },
     [parsedValue],
+  );
+
+  const handleSwitchSignedSource = useCallback(
+    (code: SignedCodeKind) => {
+      if (parsedValue) {
+        const direct = formatSignedBinary(parsedValue, code, bitWidth);
+        if (direct.ok) {
+          setRawInput(direct.raw);
+        } else if (direct.reason === 'overflow' && direct.suggestedWidth) {
+          const nextWidth = direct.suggestedWidth;
+          const expanded = formatSignedBinary(parsedValue, code, nextWidth);
+          setBitWidth(nextWidth);
+          setRawInput(expanded.ok ? expanded.raw : '');
+        } else {
+          setRawInput('');
+        }
+      }
+      setSourceMode({ kind: 'signed', code });
+      inputRef.current?.focus();
+    },
+    [parsedValue, bitWidth],
+  );
+
+  const handleBitWidthChange = useCallback(
+    (nextWidth: SignedBitWidth) => {
+      setBitWidth(nextWidth);
+      if (sourceMode.kind === 'signed' && parsedValue) {
+        const formatted = formatSignedBinary(parsedValue, sourceMode.code, nextWidth);
+        if (formatted.ok) {
+          setRawInput(formatted.raw);
+        }
+      }
+    },
+    [sourceMode, parsedValue],
   );
 
   const handleCustomBaseChange = useCallback(
     (nextCustom: number) => {
       const safe = clampRadix(nextCustom);
       const wasUsingCustom =
-        sourceBase === customBase && !STANDARD_BASES.includes(sourceBase as StandardBase);
+        sourceMode.kind === 'radix' &&
+        sourceMode.base === customBase &&
+        !STANDARD_BASES.includes(sourceMode.base as StandardBase);
       setCustomBase(safe);
       if (wasUsingCustom) {
         if (parsedValue) {
@@ -335,10 +581,10 @@ export const RadixLabPage: React.FC = () => {
           });
           setRawInput(formatted.raw);
         }
-        setSourceBase(safe);
+        setSourceMode({ kind: 'radix', base: safe });
       }
     },
-    [sourceBase, customBase, parsedValue],
+    [sourceMode, customBase, parsedValue],
   );
 
   const handleNegate = () => {
@@ -348,17 +594,33 @@ export const RadixLabPage: React.FC = () => {
         ...parsedValue,
         negative: !parsedValue.negative,
       };
-      const formatted = formatParsedNumber(toggled, sourceBase, {
-        group: false,
-        uppercase: true,
-      });
-      setRawInput(formatted.raw);
+      if (sourceMode.kind === 'radix') {
+        const formatted = formatParsedNumber(toggled, sourceMode.base, {
+          group: false,
+          uppercase: true,
+        });
+        setRawInput(formatted.raw);
+      } else {
+        const formatted = formatSignedBinary(toggled, sourceMode.code, bitWidth);
+        if (formatted.ok) {
+          setRawInput(formatted.raw);
+        } else if (formatted.reason === 'overflow' && formatted.suggestedWidth) {
+          const nextWidth = formatted.suggestedWidth;
+          const expanded = formatSignedBinary(toggled, sourceMode.code, nextWidth);
+          if (expanded.ok) {
+            setBitWidth(nextWidth);
+            setRawInput(expanded.raw);
+          }
+        }
+      }
       return;
     }
 
-    const trimmed = rawInput.trim();
-    if (!trimmed) return;
-    setRawInput(trimmed.startsWith('-') ? trimmed.slice(1) : `-${trimmed}`);
+    if (sourceMode.kind === 'radix') {
+      const trimmed = rawInput.trim();
+      if (!trimmed) return;
+      setRawInput(trimmed.startsWith('-') ? trimmed.slice(1) : `-${trimmed}`);
+    }
   };
 
   const handleClear = () => {
@@ -366,7 +628,7 @@ export const RadixLabPage: React.FC = () => {
     inputRef.current?.focus();
   };
 
-  const handleCopy = useCallback(async (cardId: CardId, raw: string) => {
+  const handleCopy = useCallback(async (cardId: CopyTargetId, raw: string) => {
     let copied = false;
     try {
       if (navigator.clipboard?.writeText) {
@@ -418,6 +680,16 @@ export const RadixLabPage: React.FC = () => {
       ? 1
       : parsedValue.integer.toString(2).length
     : null;
+
+  const activeSourceBadge =
+    sourceMode.kind === 'radix'
+      ? getRadixPrefix(sourceMode.base) || `B${sourceMode.base}`
+      : `${t.radix.signed.codes[sourceMode.code].prefix} ${bitWidth}b`;
+
+  const sourceHelperText =
+    sourceMode.kind === 'radix'
+      ? `Base ${sourceMode.base} · ${getAllowedCharsetDescription(sourceMode.base)}`
+      : t.radix.signed.inputHint(bitWidth, t.radix.signed.codes[sourceMode.code].name);
 
   return (
     <>
@@ -482,7 +754,7 @@ export const RadixLabPage: React.FC = () => {
                   {t.radix.sourceBaseLabel}
                 </span>
                 {STANDARD_BASES.map((base) => {
-                  const active = sourceBase === base;
+                  const active = sourceMode.kind === 'radix' && sourceMode.base === base;
                   const shortTag =
                     base === 2 ? 'BIN 2' : base === 8 ? 'OCT 8' : base === 10 ? 'DEC 10' : 'HEX 16';
                   return (
@@ -504,13 +776,39 @@ export const RadixLabPage: React.FC = () => {
                   type="button"
                   onClick={() => handleSwitchSourceBase(customBase)}
                   className={`radix-mono rounded-full border px-3 py-1 text-xs font-medium transition-all ${
-                    !STANDARD_BASES.includes(sourceBase as StandardBase)
+                    sourceMode.kind === 'radix' &&
+                    !STANDARD_BASES.includes(sourceMode.base as StandardBase)
                       ? 'border-emerald-300/60 bg-emerald-400/20 text-emerald-100 shadow-[0_0_16px_-4px_rgba(110,231,183,0.55)]'
                       : 'border-white/12 bg-white/[0.04] text-[var(--color-ink-soft)] hover:border-emerald-300/35 hover:text-emerald-100'
                   }`}
                 >
                   {t.radix.customBaseShort(customBase)}
                 </button>
+
+                <span
+                  aria-hidden="true"
+                  className="mx-1 hidden h-4 w-px bg-white/15 sm:inline-block"
+                />
+
+                {SIGNED_CARD_METAS.map((signedMeta) => {
+                  const active =
+                    sourceMode.kind === 'signed' && sourceMode.code === signedMeta.kind;
+                  const label = t.radix.signed.codes[signedMeta.kind].short;
+                  return (
+                    <button
+                      key={signedMeta.kind}
+                      type="button"
+                      onClick={() => handleSwitchSignedSource(signedMeta.kind)}
+                      className={`rounded-full border px-3 py-1 text-xs font-medium transition-all ${
+                        active
+                          ? `${signedMeta.activeBorder} bg-white/14 text-white ${signedMeta.glowShadow}`
+                          : 'border-white/12 bg-white/[0.04] text-[var(--color-ink-soft)] hover:border-white/25 hover:text-white'
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  );
+                })}
               </div>
 
               {/* 快捷操作按钮 */}
@@ -539,7 +837,7 @@ export const RadixLabPage: React.FC = () => {
             {/* 核心等宽输入槽：永久保持稳定挂载，绝不阻止编辑 */}
             <div className="mt-4 flex items-center gap-3 rounded-2xl border border-white/14 bg-black/35 px-4 py-3.5 transition-colors focus-within:border-cyan-300/55 focus-within:shadow-[0_0_24px_-10px_rgba(103,232,249,0.4)] sm:px-5 sm:py-4">
               <span className="radix-mono shrink-0 rounded-lg border border-white/12 bg-white/[0.06] px-2 py-1 text-xs font-semibold text-cyan-200">
-                {getRadixPrefix(sourceBase) || `B${sourceBase}`}
+                {activeSourceBadge}
               </span>
               <input
                 ref={inputRef}
@@ -569,9 +867,7 @@ export const RadixLabPage: React.FC = () => {
                     <span>{autoNotice}</span>
                   </p>
                 ) : (
-                  <p className="text-[var(--color-ink-mute)]">
-                    Base {sourceBase} · {getAllowedCharsetDescription(sourceBase)}
-                  </p>
+                  <p className="text-[var(--color-ink-mute)]">{sourceHelperText}</p>
                 )}
               </div>
 
@@ -608,7 +904,7 @@ export const RadixLabPage: React.FC = () => {
                   copiedLabel={t.radix.copied}
                   truncatedHint={t.radix.truncatedHint}
                   customBaseLabel={t.radix.customBaseLabel}
-                  isSource={sourceBase === meta.base}
+                  isSource={sourceMode.kind === 'radix' && sourceMode.base === meta.base}
                   isCopied={copiedId === meta.id}
                   parsedValue={parsedValue}
                   hexColorPreview={meta.id === 'hex' ? hexColorPreview : null}
@@ -627,7 +923,7 @@ export const RadixLabPage: React.FC = () => {
               copiedLabel={t.radix.copied}
               truncatedHint={t.radix.truncatedHint}
               customBaseLabel={t.radix.customBaseLabel}
-              isSource={sourceBase === customBase}
+              isSource={sourceMode.kind === 'radix' && sourceMode.base === customBase}
               isCopied={copiedId === 'custom'}
               parsedValue={parsedValue}
               hexColorPreview={null}
@@ -635,6 +931,72 @@ export const RadixLabPage: React.FC = () => {
               onCopy={handleCopy}
               onCustomBaseChange={handleCustomBaseChange}
             />
+          </section>
+
+          {/* 原码 / 反码 / 补码定长有符号编码矩阵 */}
+          <section className="flex flex-col gap-3.5 lg:gap-4">
+            <div className="glass-card flex flex-wrap items-center justify-between gap-3 rounded-[1.5rem] px-5 py-3.5">
+              <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5">
+                <h2 className="text-sm font-semibold text-[var(--color-ink)]">
+                  {t.radix.signed.sectionTitle}
+                </h2>
+                <span className="text-xs text-[var(--color-ink-mute)]">
+                  {t.radix.signed.sectionEyebrow}
+                </span>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="mr-1 text-xs font-medium text-[var(--color-ink-mute)]">
+                  {t.radix.signed.bitWidthLabel}
+                </span>
+                {SIGNED_BIT_WIDTHS.map((width) => {
+                  const active = bitWidth === width;
+                  return (
+                    <button
+                      key={width}
+                      type="button"
+                      onClick={() => handleBitWidthChange(width)}
+                      className={`radix-mono rounded-full border px-2.5 py-0.5 text-xs font-medium transition-all ${
+                        active
+                          ? 'border-pink-300/60 bg-pink-300/20 text-white shadow-[0_0_14px_-4px_rgba(244,114,182,0.55)]'
+                          : 'border-white/12 bg-white/[0.04] text-[var(--color-ink-soft)] hover:border-white/25 hover:text-white'
+                      }`}
+                    >
+                      {t.radix.signed.bitWidthOption(width)}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="grid gap-3.5 md:grid-cols-3 lg:gap-4">
+              {SIGNED_CARD_METAS.map((meta) => {
+                const codeMeta = t.radix.signed.codes[meta.kind];
+                return (
+                  <SignedBinaryCard
+                    key={meta.kind}
+                    meta={meta}
+                    tag={codeMeta.tag}
+                    name={codeMeta.name}
+                    bitWidth={bitWidth}
+                    parsedValue={parsedValue}
+                    isSource={sourceMode.kind === 'signed' && sourceMode.code === meta.kind}
+                    isCopied={copiedId === meta.kind}
+                    activeSourceLabel={t.radix.activeSource}
+                    copyLabel={t.radix.copy}
+                    copiedLabel={t.radix.copied}
+                    signBitBadge={t.radix.signed.signBitBadge}
+                    integerOnlyLabel={t.radix.signed.integerOnly}
+                    overflowLabel={t.radix.signed.overflowLabel}
+                    overflowRangeLabel={t.radix.signed.overflowRange}
+                    switchToBitsLabel={t.radix.signed.switchToBits}
+                    maxRangeExceededLabel={t.radix.signed.maxRangeExceeded}
+                    onCopy={handleCopy}
+                    onSwitchBitWidth={handleBitWidthChange}
+                  />
+                );
+              })}
+            </div>
           </section>
         </div>
       </div>
