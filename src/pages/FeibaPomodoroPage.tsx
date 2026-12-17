@@ -655,10 +655,10 @@ export const FeibaPomodoroPage: React.FC = () => {
             } ${rotorMotionClass}`}
             style={{ transform: `rotate(${displayAngle}deg)` }}
           >
-            {/* 超大菲比本体 */}
+            {/* 超大菲八本体 */}
             <img
               key={isPoking ? `poke-img-${pokeSeq}` : 'steady-img'}
-              src={resolveAsset('images/phoebe-chibi.webp')}
+              src={resolveAsset('images/feiba-chibi.webp')}
               alt={t.phoebe.imgAlt}
               width={304}
               height={304}
