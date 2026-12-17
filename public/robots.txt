@@ -1,4 +1,10 @@
 User-agent: *
 Allow: /
+Disallow: /music
+Disallow: /live
+Disallow: /shows
+Disallow: /tools
+Disallow: /gallery
+Disallow: /about
 
 Sitemap: https://tarokiki.cn/sitemap.xml
