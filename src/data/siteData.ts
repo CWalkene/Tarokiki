@@ -12,23 +12,23 @@ export const ARTIST_LINKS = {
   qqmusic: 'https://y.qq.com/n/ryqq/singer/002oRxJi1k07DD',
   netease: 'https://music.163.com/#/artist?id=52813264',
   youtube: 'https://www.youtube.com/@tarokiki_music',
-  spotify: 'https://open.spotify.com/search/Tarokiki',
-  appleMusic: 'https://music.apple.com/search?term=Tarokiki',
+  spotify: 'https://open.spotify.com/artist/23Okc89aKfHUSw9UwRkVuJ',
+  appleMusic: 'https://music.apple.com/artist/tarokiki/1715694269',
 };
 
 const PROFILE_FACTS_BY_LOCALE: Record<Locale, ProfileFact[]> = {
   zh: [
     { label: '常驻地', value: '日本东京（中国籍音乐人）' },
-    { label: '学院履历', value: '沈阳音乐学院 → 洗足学园音乐大学爵士科研究生' },
+    { label: '学院履历', value: '洗足学园音乐大学爵士科研究生' },
     { label: '圈内头衔', value: '“库洛御用歌手” · 飞行雪绒幕后声带' },
-    { label: '曲风与语言', value: '流行 · 爵士 · 游戏 OST / 中英日韩四语全包办' },
+    { label: '曲风与语言', value: '流行 · 爵士 · 游戏 OST / 中英日韩四语演绎' },
     { label: '现场口碑', value: '“行走的 CD 机”，无修音清唱照样稳如录音棚' },
   ],
   en: [
     { label: 'Based In', value: 'Tokyo, Japan (Chinese independent musician)' },
     {
       label: 'Education',
-      value: 'Shenyang Conservatory of Music → Senzoku Gakuen College of Music (M.M. in Jazz)',
+      value: 'Senzoku Gakuen College of Music (M.M. in Jazz)',
     },
     { label: 'Known For', value: '“Kuro Games’ Go-To Vocalist” · Voice behind Fleet Snowfluff' },
     {
@@ -57,28 +57,22 @@ const MILESTONES_BY_LOCALE: Record<Locale, MilestoneItem[]> = {
         '2.4 版本露帕剧情终曲《致以无名的抗争者》拉满史诗张力；在《无名长诗》《不可度量的独一》中接连交出亲自参与作词的《万千星语》与爵士味十足的《当蓝色坠落成夜》。',
     },
     {
-      date: '2025',
-      title: '跨厂串门 & 四语出击：《战双帕弥什》与《星炬不熄》',
+      date: '2025.12',
+      title: '姐妹作献声：《战双帕弥什》英文印象曲《Night\'s Bright》',
       detail:
-        '一边现声《战双帕弥什》原声《Night\'s Bright（夜之明）》并参与相关曲目作词，一边独挑中、英、日、韩四语版本演绎《星炬不熄》，跨语言与跨风格同样游刃有余。',
+        '受邀为库洛旗下《战双帕弥什》演唱 EP《眠于厄寐之境》中的英文曲目《Night\'s Bright》（对应中文版《白鸟梦歌》），在冷冽电子氛围中展现截然不同的声线质感。',
     },
     {
-      date: '2026.02',
-      title: '“飞行雪绒”降临：《远航星的告别》唱哭深夜耳机',
+      date: '2026.01 - 03',
+      title: '“飞行雪绒”降临：《远航星的告别》与《星炬不熄》',
       detail:
-        '担任《鸣潮》3.1 版本虚拟偶像“飞行雪绒”的幕后歌姬，并一人包办所有四语版本歌曲：从轻快的《纸飞机》《碎花》《小小奇迹》，到与 Emi Evans 联袂合唱的催泪核弹《远航星的告别》及 3.2 隐藏曲《停泊的舟》，精准刀穿无数玩家。',
+        '担任《鸣潮》拉海洛篇虚拟偶像“飞行雪绒”幕后主唱：1 月起陆续带来《碎花》《纸飞机》；2 月献上与 Emi Evans 合唱的催泪曲《远航星的告别》、四语毕业纪念曲《星炬不熄》及《小小奇迹》；3 月随 3.2 版本献上隐藏曲《停泊的舟》。',
     },
     {
-      date: '2026.07 - 09',
-      title: '五城连唱封神：《鸣潮》“致予新世界”全球巡演亚洲段',
+      date: '2026.07 - 10',
+      title: '全球巡演：《鸣潮》“致予新世界”巡回演唱会',
       detail:
-        '携巡演主题曲《Brand New Sky》一路唱响上海、东京、首尔、台北、新加坡五城。无修音 Live 的稳健度与穿透力直接拉满，“爵士科宝藏唱将”凭硬实力现场圈粉。',
-    },
-    {
-      date: '2026.10',
-      title: '巡演收官番外：洛杉矶站“跨海云登台”',
-      detail:
-        '全球巡演最终站落地洛杉矶孔雀剧院前夕，因美签突发状况遗憾未能亲赴现场；Tarokiki 仍以特别录制的影像与歌声跨越大洋亮相大屏，留下巡演史上一抹既遗憾又好笑的独家记忆。',
+        '携巡演主题曲《Brand New Sky》唱响上海、东京、首尔、台北、新加坡五城，凭借无修音 Live 的稳健度收获“行走的 CD 机”口碑；10 月洛杉矶收官站虽因签证突发状况未能亲赴现场，仍以特别录制的影像跨海亮相大屏完成合奏。',
     },
   ],
   en: [
@@ -95,28 +89,22 @@ const MILESTONES_BY_LOCALE: Record<Locale, MilestoneItem[]> = {
         'Delivered soaring epic power in Lupa’s Version 2.4 finale “Ode to the Nameless Martyr,” followed by “Whispers of Stars” (co-written by Tarokiki) and the jazz-infused “When Blue Falls into Night” across “An Untitled Long Poem” and “She Who Defies All Measures.”',
     },
     {
-      date: '2025',
-      title: 'Cross-Title & Quadrilingual: Punishing: Gray Raven & “Unwavering Startorch”',
+      date: '2025.12',
+      title: 'Sister-Title Crossover: Punishing: Gray Raven “Night’s Bright”',
       detail:
-        'Lent her vocals and songwriting to Punishing: Gray Raven’s “Night’s Bright” while single-handedly recording Chinese, English, Japanese, and Korean versions of “Unwavering Startorch” — effortless across languages and genres alike.',
+        'Lent her vocals to Punishing: Gray Raven’s English track “Night’s Bright” (from the “Where Nightmares Dwell” EP), showcasing a cool, nocturnal side of her voice.',
     },
     {
-      date: '2026.02',
-      title: 'Enter Fleet Snowfluff: “Voyaging Star’s Farewell” Breaks Late-Night Headphones',
+      date: '2026.01 - 03',
+      title: 'Enter Fleet Snowfluff: “Voyaging Star’s Farewell” & “Unwavering Startorch”',
       detail:
-        'Stepped in as the voice of Version 3.1 virtual idol Fleet Snowfluff, performing every multilingual track across all four languages: from breezy favorites “Paper Plane,” “Scattered Petals,” and “A Small Miracle” to the devastating duet “Voyaging Star’s Farewell” with Emi Evans and Ver. 3.2’s hidden track “The Moored Boat.”',
+        'Stepped in as the voice behind Wuthering Waves’ virtual idol Fleet Snowfluff: releasing “Scattered Petals” and “Paper Plane” in January, followed in February by the duet “Voyaging Star’s Farewell” with Emi Evans, the quadrilingual “Unwavering Startorch,” and “A Small Miracle,” plus Version 3.2’s hidden track “The Moored Boat” in March.',
     },
     {
-      date: '2026.07 - 09',
-      title: 'Five-City Triumph: “To the New World” Global Tour (Asia Leg)',
+      date: '2026.07 - 10',
+      title: 'Global Tour: “To the New World” Concert Series',
       detail:
-        'Carried tour theme “Brand New Sky” across Shanghai, Tokyo, Seoul, Taipei, and Singapore. Her unedited live poise and resonance won over every hall, cementing her reputation as a jazz-trained vocal powerhouse.',
-    },
-    {
-      date: '2026.10',
-      title: 'Tour Finale Encore: Joining Los Angeles Across the Pacific',
-      detail:
-        'When a sudden U.S. visa snag kept her from stepping onstage at Peacock Theater for the tour finale, Tarokiki still crossed the ocean via a specially recorded big-screen performance — an unforgettable, bittersweet footnote to the global tour.',
+        'Carried tour theme “Brand New Sky” across Shanghai, Tokyo, Seoul, Taipei, and Singapore with unedited live precision; for the October Los Angeles finale, when a U.S. visa snag kept her from attending in person, she still joined onstage via a specially recorded big-screen performance.',
     },
   ],
 };
@@ -632,13 +620,13 @@ const OFFICIAL_PLATFORMS_BY_LOCALE: Record<Locale, OfficialPlatformItem[]> = {
     {
       name: 'Spotify',
       region: '海外平台',
-      desc: '全球流媒体原声带合辑与艺人歌单搜索入口',
+      desc: '艺人主页，收录全球流媒体发行的原声带合辑与代表单曲',
       url: ARTIST_LINKS.spotify,
     },
     {
       name: 'Apple Music',
       region: '海外平台',
-      desc: '无损与高解析度流媒体曲库检索入口',
+      desc: '艺人主页，支持无损与高解析度流媒体在线聆听',
       url: ARTIST_LINKS.appleMusic,
     },
   ],
@@ -670,13 +658,13 @@ const OFFICIAL_PLATFORMS_BY_LOCALE: Record<Locale, OfficialPlatformItem[]> = {
     {
       name: 'Spotify',
       region: 'Global',
-      desc: 'Global streaming search for official soundtracks and artist playlists.',
+      desc: 'Official artist profile featuring global OST releases and featured singles.',
       url: ARTIST_LINKS.spotify,
     },
     {
       name: 'Apple Music',
       region: 'Global',
-      desc: 'Lossless and high-resolution streaming catalog search.',
+      desc: 'Official artist page with lossless and high-resolution streaming.',
       url: ARTIST_LINKS.appleMusic,
     },
   ],

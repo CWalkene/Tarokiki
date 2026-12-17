@@ -13,7 +13,7 @@ FIREWORK_MESSAGES_JSON = ROOT / "public" / "firework-messages.json"
 
 FOOTER_SUBSET_TEXT = "".join(
     [
-        "德才兼备芋头琦，你看又唱暖人心",
+        "德才兼顾芋头琦，你看又唱暖人心",
         "距离年还有已过去",
         "新年快乐倒计时天分秒",
         "0123456789 ：·。、！",

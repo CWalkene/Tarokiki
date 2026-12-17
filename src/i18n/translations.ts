@@ -334,14 +334,14 @@ export const TRANSLATIONS: Record<Locale, TranslationDictionary> = {
     motto: {
       openQuote: '「',
       closeQuote: '」',
-      part1Prefix: '德才兼备',
+      part1Prefix: '德才兼顾',
       part1Highlight: '芋头琦',
       part1Suffix: '',
       separator: '，',
       part2Prefix: '你看又唱',
       part2Highlight: '暖人心',
       part2Suffix: '',
-      fullLine: '德才兼备芋头琦，你看又唱暖人心',
+      fullLine: '德才兼顾芋头琦，你看又唱暖人心',
     },
     gate: {
       enterCta: '点击进入',
@@ -361,7 +361,8 @@ export const TRANSLATIONS: Record<Locale, TranslationDictionary> = {
       bgmPlaying: 'BGM 播放中',
       setAsBgm: '设为背景 BGM',
       viewAllTracks: (count) => `查看全部 ${count} 首作品`,
-      closingQuote: '“哈哈哈哈哈哈哈哈哈哈”',
+      closingQuote:
+        '“I wish that I were a star\nglowing brightly in space\nSo I could light the dark\nand guide all the steps you take”',
     },
     music: {
       eyebrow: 'Discography · 作品',
@@ -578,10 +579,10 @@ export const TRANSLATIONS: Record<Locale, TranslationDictionary> = {
       storyEyebrow: 'Story',
       storyTitle: '故事 ✦',
       storyParagraphs: [
-        'Tarokiki，常驻东京的中国籍独立歌手与词曲创作者。本科毕业于沈阳音乐学院，随后赴日本洗足学园音乐大学研究生院攻读爵士乐专业。扎实的学院派功底赋予了她游刃有余的音乐掌控力，而她本人却始终保持着一份谦逊与轻盈；每当歌声响起，清澈灵动的音色与丰沛的情感便瞬间抓住听众的耳朵，也让无数玩家由衷感叹——她真是“库洛挖来的宝藏女孩”。',
-        '自 2025 年起，她与库洛游戏结下不解之缘，几乎承包了玩家耳机里的全部情绪开关：从《鸣潮》黎那汐塔篇《风语的即兴舞宴》和一周年主题曲《永不结束的歌》起步，到 2.4 版本露帕终章燃到起鸡皮疙瘩的《致以无名的抗争者》、爵士微醺的《当蓝色坠落成夜》，再到自己提笔参与作词的《万千星语》；转头还能去《战双帕弥什》的《Night\'s Bright（夜之明）》里走一遭冷冽夜色，又在《星炬不熄》里一人包揽中、英、日、韩四语版本，主打一个“只有你想不到的曲风，没有她接不住的麦克风”。',
-        '真正让无数漂泊者一边单曲循环、一边疯狂找纸巾的，是 2026 年《鸣潮》拉海洛篇——她成为了虚拟偶像“飞行雪绒”的幕后灵魂声带，而且凡是推出中、英、日、韩四语版本的飞行雪绒歌曲，全由她一人包办。前脚还在《飞行雪绒的练习时间》《纸飞机》《碎花》《小小奇迹》里轻快地陪你吹风散步，后脚就在《星轨消逝之夜》里联袂传奇歌姬 Emi Evans 献上核弹级催泪曲《远航星的告别》，紧接着又在 3.2 版本悄悄放下隐藏曲《停泊的舟》，温柔又精准地刀穿每一个深夜。',
-        '如果以为这副清亮又富有叙事感的嗓子只活在录音棚里，那就太小看 Tarokiki 了。2026 年《鸣潮》“致予新世界”全球巡回演唱会连经上海、东京、首尔、台北、新加坡五城，她凭借极稳的气声控制与无修音清唱实力，喜提观众认证的“行走的 CD 机”。至于 10 月洛杉矶收官站前夕意外惨遭美签“卡关”、被迫化身大屏特邀影像跨海献声的小插曲，倒也给这段巡游添了一段既心疼又好笑的番外——毕竟连跨洋签证官，也拦不住飞行雪绒的电波信号。',
+        'Tarokiki，常驻东京的中国籍独立歌手与词曲创作者，现正在日本洗足学园音乐大学研究生院攻读爵士乐专业。扎实的学院派功底赋予了她游刃有余的音乐掌控力，而她本人却始终保持着一份谦逊与轻盈；每当歌声响起，清澈灵动的音色与丰沛的情感便瞬间抓住听众的耳朵，也让无数玩家由衷感叹——她真是“库洛挖来的宝藏女孩”。',
+        '自 2025 年起，她与库洛游戏结下不解之缘，几乎承包了玩家耳机里的全部情绪开关：从《鸣潮》黎那汐塔篇《风语的即兴舞宴》和一周年主题曲《永不结束的歌》起步，到 2.4 版本露帕终章燃到起鸡皮疙瘩的《致以无名的抗争者》、爵士微醺的《当蓝色坠落成夜》，再到自己提笔作词的《万千星语》；年末又为库洛旗下《战双帕弥什》献唱英文印象曲《Night\'s Bright》，展现出游刃有余的多风格驾驭力。',
+        '真正让无数漂泊者一边单曲循环、一边疯狂找纸巾的，是 2026 年《鸣潮》拉海洛篇——她成为了虚拟偶像“飞行雪绒”的幕后灵魂声带。前脚还在《飞行雪绒的练习时间》《纸飞机》《碎花》《小小奇迹》里轻快地陪你吹风散步，后脚就在联袂传奇歌姬 Emi Evans 献唱的《远航星的告别》与四语版本齐发的《星炬不熄》中直击泪点，紧接着又在 3.2 版本悄悄放下隐藏曲《停泊的舟》，温柔又精准地刀穿每一个深夜。',
+        '如果以为这副清亮又富有叙事感的嗓子只活在录音棚里，那就太小看 Tarokiki 了。2026 年《鸣潮》“致予新世界”全球巡回演唱会连经上海、东京、首尔、台北、新加坡五城，她凭借极稳的气声控制与无修音清唱实力，喜提观众认证的“行走的 CD 机”。即便 10 月洛杉矶收官站因美签突发状况未能亲赴现场，她仍以特别录制的影像跨海亮相大屏，与全场观众完成了一场隔空合唱。',
       ],
       factsEyebrow: 'Facts',
       factsTitle: '档案',
@@ -589,7 +590,7 @@ export const TRANSLATIONS: Record<Locale, TranslationDictionary> = {
       timelineTitle: '时间线',
       channelsEyebrow: 'Listen & Follow',
       channelsTitle: '外部收听导航',
-      channelsDesc: '可前往 Bilibili、QQ 音乐与网易云音乐等平台主页收听完整作品，同时附海外流媒体检索入口。',
+      channelsDesc: '可前往 Bilibili、QQ 音乐、网易云音乐及 YouTube、Spotify、Apple Music 等平台主页收听完整作品。',
       visitProfile: '前往主页 →',
     },
     radio: {
@@ -695,7 +696,8 @@ export const TRANSLATIONS: Record<Locale, TranslationDictionary> = {
       bgmPlaying: 'Playing BGM',
       setAsBgm: 'Play as BGM',
       viewAllTracks: (count) => `Explore all ${count} tracks`,
-      closingQuote: '“Hahahahahahahahaha”',
+      closingQuote:
+        '“I wish that I were a star\nglowing brightly in space\nSo I could light the dark\nand guide all the steps you take”',
     },
     music: {
       eyebrow: 'Discography',
@@ -930,10 +932,10 @@ export const TRANSLATIONS: Record<Locale, TranslationDictionary> = {
       storyEyebrow: 'Biography',
       storyTitle: 'The Story ✦',
       storyParagraphs: [
-        'Tarokiki is a Tokyo-based Chinese independent vocalist and songwriter. After earning her bachelor’s degree at Shenyang Conservatory of Music, she moved to Japan to pursue graduate studies in jazz at Senzoku Gakuen College of Music. Rigorous conservatory training gave her effortless command over her craft, yet she carries herself with disarming warmth and humility. The moment she begins to sing, her crystalline tone and vivid emotion captivate listeners — earning her affectionate praise from players as “Kuro Games’ hidden gem.”',
-        'Since 2025, her collaboration with Kuro Games has practically governed the emotional spectrum of players’ playlists: starting with Rinascita’s breezy “Whispered Whims of the Wind” and the Wuthering Waves 1st Anniversary theme “Eversinging Song,” moving into the spine-tingling Version 2.4 Lupa finale “Ode to the Nameless Martyr,” the jazz-tinged “When Blue Falls into Night,” and “Whispers of Stars” — for which she also penned lyrics. She even stepped into the cool nocturnal world of Punishing: Gray Raven with “Night’s Bright,” and single-handedly delivered all four language versions (Chinese, English, Japanese, and Korean) of “Unwavering Startorch” — proving there is no genre or mic she cannot make her own.',
-        'What truly sent countless Rovers looping tracks while frantically reaching for tissues was Wuthering Waves’ 2026 Lahai-Roi arc, where she became the voice behind virtual idol Fleet Snowfluff — once again performing every single multilingual track across Chinese, English, Japanese, and Korean herself. One moment she is strolling beside you through breezy melodies like “Fleet-Snowfluff’s Practice Time,” “Paper Plane,” “Scattered Petals,” and “A Small Miracle”; the next, she joins legendary vocalist Emi Evans on the tearjerker “Voyaging Star’s Farewell,” followed by the hidden Version 3.2 track “The Moored Boat,” breaking hearts with quiet precision late into the night.',
-        'Anyone who thinks that luminous, storytelling voice belongs only in the studio has underestimated Tarokiki. Across Shanghai, Tokyo, Seoul, Taipei, and Singapore on the 2026 Wuthering Waves “To the New World” Global Tour, her rock-solid breath control and unedited live vocals earned her the title of a “walking CD player.” Even when an unexpected U.S. visa hiccup kept her from taking the stage in person at October’s Los Angeles finale, she still crossed the ocean via a specially recorded big-screen performance — leaving behind a bittersweet, funny encore in tour lore, because not even a visa officer can block Fleet Snowfluff’s signal.',
+        'Tarokiki is a Tokyo-based Chinese independent vocalist and songwriter currently pursuing graduate studies in jazz at Senzoku Gakuen College of Music in Japan. Rigorous conservatory training gave her effortless command over her craft, yet she carries herself with disarming warmth and humility. The moment she begins to sing, her crystalline tone and vivid emotion captivate listeners — earning her affectionate praise from players as “Kuro Games’ hidden gem.”',
+        'Since 2025, her collaboration with Kuro Games has practically governed the emotional spectrum of players’ playlists: starting with Rinascita’s breezy “Whispered Whims of the Wind” and the Wuthering Waves 1st Anniversary theme “Eversinging Song,” moving into the spine-tingling Version 2.4 Lupa finale “Ode to the Nameless Martyr,” the jazz-tinged “When Blue Falls into Night,” and “Whispers of Stars” — for which she also penned the lyrics. By the end of the year, she also lent her voice to Punishing: Gray Raven’s cool nocturnal track “Night’s Bright,” proving how effortlessly she moves across styles.',
+        'What truly sent countless Rovers looping tracks while frantically reaching for tissues was Wuthering Waves’ 2026 Lahai-Roi arc, where she became the voice behind virtual idol Fleet Snowfluff. One moment she is strolling beside you through breezy melodies like “Fleet-Snowfluff’s Practice Time,” “Paper Plane,” “Scattered Petals,” and “A Small Miracle”; the next, she joins legendary vocalist Emi Evans on the tearjerker “Voyaging Star’s Farewell” and delivers the quadrilingual “Unwavering Startorch,” followed by the hidden Version 3.2 track “The Moored Boat,” breaking hearts with quiet precision late into the night.',
+        'Anyone who thinks that luminous, storytelling voice belongs only in the studio has underestimated Tarokiki. Across Shanghai, Tokyo, Seoul, Taipei, and Singapore on the 2026 Wuthering Waves “To the New World” Global Tour, her rock-solid breath control and unedited live vocals earned her the title of a “walking CD player.” Even when an unexpected U.S. visa snag kept her from taking the stage in person at October’s Los Angeles finale, she still crossed the ocean via a specially recorded big-screen performance to join the crowd in a heartfelt sing-along.',
       ],
       factsEyebrow: 'Facts',
       factsTitle: 'At a Glance',
