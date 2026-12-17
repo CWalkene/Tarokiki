@@ -185,6 +185,7 @@ export interface TranslationDictionary {
     dialAriaLabel: string;
     dialValueText: (minutes: number) => string;
     phoebeAriaRinging: string;
+    imgAlt: string;
     presetsAriaLabel: string;
     presetMinutes: (minutes: number) => string;
     start: string;
@@ -492,14 +493,15 @@ export const TRANSLATIONS: Record<Locale, TranslationDictionary> = {
       sectionAriaLabel: '菲八番茄钟计时器',
       shoutBubble: '菲八！！',
       pokeBubble: '菲八！',
-      statusIdle: '顺时针转动大菲比设定时长，轻点她会喊菲八',
-      statusDragging: (minutes) => `正在拧菲比发条 · ${minutes} 分钟`,
-      statusRunning: '菲比正在缓缓转回零点，陪你专注中…',
-      statusPaused: '暂时停住啦，继续转动大菲比也能重新调时',
+      statusIdle: '顺时针转动菲八设定时长，轻点她会喊菲八',
+      statusDragging: (minutes) => `正在拧菲八发条 · ${minutes} 分钟`,
+      statusRunning: '菲八正在缓缓转回零点，陪你专注中…',
+      statusPaused: '暂时停住啦，继续转动菲八也能重新调时',
       statusRinging: '转回零点啦！菲八——！',
-      dialAriaLabel: '旋转大菲比设定番茄时长（0 到 180 分钟），轻点可互动',
+      dialAriaLabel: '旋转菲八设定番茄时长（0 到 180 分钟），轻点可互动',
       dialValueText: (minutes) => `${minutes} 分钟`,
-      phoebeAriaRinging: '点一下大菲比停止提醒',
+      phoebeAriaRinging: '点一下菲八停止提醒',
+      imgAlt: '菲八',
       presetsAriaLabel: '常用番茄时长',
       presetMinutes: (minutes) => `${minutes} 分钟`,
       start: '开始专注',
@@ -770,7 +772,7 @@ export const TRANSLATIONS: Record<Locale, TranslationDictionary> = {
         },
         feibaPomodoro: {
           title: 'Feiba Pomodoro',
-          subtitle: 'Focus with Phoebe',
+          subtitle: 'Focus with Feiba',
         },
         radixLab: {
           title: 'Radix Converter',
@@ -845,14 +847,15 @@ export const TRANSLATIONS: Record<Locale, TranslationDictionary> = {
       sectionAriaLabel: 'Feiba Pomodoro timer',
       shoutBubble: 'Feiba!!',
       pokeBubble: 'Feiba!',
-      statusIdle: 'Spin Phoebe clockwise from zero to set time · Tap for a Feiba',
-      statusDragging: (minutes) => `Winding Phoebe · ${minutes} min`,
-      statusRunning: 'Phoebe is unwinding back to zero with you…',
-      statusPaused: 'Paused — spin Phoebe to adjust or hit resume',
+      statusIdle: 'Spin Feiba clockwise from zero to set time · Tap for a Feiba',
+      statusDragging: (minutes) => `Winding Feiba · ${minutes} min`,
+      statusRunning: 'Feiba is unwinding back to zero with you…',
+      statusPaused: 'Paused — spin Feiba to adjust or hit resume',
       statusRinging: 'Back to zero! Feiba——!',
-      dialAriaLabel: 'Rotate Phoebe to set focus duration from 0 to 180 minutes, or tap to interact',
+      dialAriaLabel: 'Rotate Feiba to set focus duration from 0 to 180 minutes, or tap to interact',
       dialValueText: (minutes) => `${minutes} minutes`,
-      phoebeAriaRinging: 'Tap Phoebe to stop the alarm',
+      phoebeAriaRinging: 'Tap Feiba to stop the alarm',
+      imgAlt: 'Feiba',
       presetsAriaLabel: 'Quick presets',
       presetMinutes: (minutes) => `${minutes}m`,
       start: 'Start Focus',

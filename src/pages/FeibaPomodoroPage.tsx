@@ -659,7 +659,7 @@ export const FeibaPomodoroPage: React.FC = () => {
             <img
               key={isPoking ? `poke-img-${pokeSeq}` : 'steady-img'}
               src={resolveAsset('images/feiba-chibi.webp')}
-              alt={t.phoebe.imgAlt}
+              alt={t.pomodoro.imgAlt}
               width={304}
               height={304}
               draggable={false}
