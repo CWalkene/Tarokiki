@@ -225,7 +225,7 @@ export const ReceiptPrinterPage: React.FC = () => {
 
   const tearProgressRef = useRef(0);
   const lastGrainAtRef = useRef(0);
-  const lastPointerRef = useRef<{ x: number; y: number; t: number } | null>(null);
+  const lastPointerRef = useRef<{ id: number; x: number; y: number; t: number } | null>(null);
   const speckSeqRef = useRef(0);
 
   const rp = t.receiptPrinter;
@@ -296,6 +296,7 @@ export const ReceiptPrinterPage: React.FC = () => {
   // 移动端竖屏打印时，视角随小票吐出实时下移，确保完整看到小票与撕纸按钮
   useEffect(() => {
     if (status !== 'printing' && status !== 'hanging') return;
+    if (lastPointerRef.current) return;
     if (typeof window === 'undefined') return;
     const isMobilePortrait =
       window.innerWidth < 1024 && window.innerHeight >= window.innerWidth;
@@ -320,7 +321,7 @@ export const ReceiptPrinterPage: React.FC = () => {
     if (delta > 2) {
       window.scrollBy({
         top: delta,
-        behavior: status === 'hanging' ? 'smooth' : 'auto',
+        behavior: 'instant',
       });
     }
   }, [revealPercent, status]);
@@ -524,25 +525,26 @@ export const ReceiptPrinterPage: React.FC = () => {
   };
 
   const handleHangPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (status !== 'hanging' || !activeReceipt) return;
+    if (status !== 'hanging' || !activeReceipt || lastPointerRef.current || e.button !== 0) return;
     if (autoTearRafRef.current !== null) {
       window.cancelAnimationFrame(autoTearRafRef.current);
       autoTearRafRef.current = null;
     }
     warmUpPrinterAudio();
     setIsDraggingTear(true);
-    lastPointerRef.current = { x: e.clientX, y: e.clientY, t: performance.now() };
+    lastPointerRef.current = { id: e.pointerId, x: e.clientX, y: e.clientY, t: performance.now() };
     e.currentTarget.setPointerCapture(e.pointerId);
   };
 
   const handleHangPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (!lastPointerRef.current || status !== 'hanging' || !activeReceipt) return;
+    const previous = lastPointerRef.current;
+    if (previous?.id !== e.pointerId || status !== 'hanging' || !activeReceipt) return;
 
     const now = performance.now();
-    const stepDx = e.clientX - lastPointerRef.current.x;
-    const stepDy = e.clientY - lastPointerRef.current.y;
-    const dt = Math.max(8, now - lastPointerRef.current.t);
-    lastPointerRef.current = { x: e.clientX, y: e.clientY, t: now };
+    const stepDx = e.clientX - previous.x;
+    const stepDy = e.clientY - previous.y;
+    const dt = Math.max(8, now - previous.t);
+    lastPointerRef.current = { id: e.pointerId, x: e.clientX, y: e.clientY, t: now };
 
     // 统一从左往右撕：向右拉动与向下拉动均推进撕裂进度
     const forwardX = Math.max(0, stepDx);
@@ -550,8 +552,7 @@ export const ReceiptPrinterPage: React.FC = () => {
     const effectivePx = Math.hypot(forwardX * 0.95, forwardY * 0.85);
 
     if (effectivePx > 0.35) {
-      // 移动端窄屏手感更轻巧（约 155px 扯完），桌面端约 210px 扯完
-      const fullTearPx = window.innerWidth < 640 ? 155 : 210;
+      const fullTearPx = e.pointerType === 'touch' ? 130 : window.innerWidth < 640 ? 155 : 210;
       const speedNorm = Math.min(1.35, (effectivePx / dt) * 1.45);
       advanceTearBy(effectivePx / fullTearPx, speedNorm, activeReceipt);
     }
@@ -562,7 +563,8 @@ export const ReceiptPrinterPage: React.FC = () => {
     }));
   };
 
-  const handleHangPointerUp = () => {
+  const handleHangPointerEnd = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (lastPointerRef.current?.id !== e.pointerId) return;
     lastPointerRef.current = null;
     setIsDraggingTear(false);
     setLivePullOffset({ x: 0, y: 0 });
@@ -777,7 +779,14 @@ export const ReceiptPrinterPage: React.FC = () => {
                     <div
                       key={activeReceipt.id}
                       ref={feedPaperRef}
-                      className={`receipt-feed-paper ${tearProgress === 0 ? 'is-joined' : ''}`}
+                      onPointerDown={handleHangPointerDown}
+                      onPointerMove={handleHangPointerMove}
+                      onPointerUp={handleHangPointerEnd}
+                      onPointerCancel={handleHangPointerEnd}
+                      onLostPointerCapture={handleHangPointerEnd}
+                      className={`receipt-feed-paper ${tearProgress === 0 ? 'is-joined' : ''} ${
+                        status === 'hanging' ? 'is-grabbable' : ''
+                      }`}
                       style={{
                         transform:
                           status === 'printing'
@@ -787,13 +796,9 @@ export const ReceiptPrinterPage: React.FC = () => {
                     >
                       <div className="receipt-paper receipt-paper-tip w-full" aria-hidden="true" />
                       <div
-                        onPointerDown={handleHangPointerDown}
-                        onPointerMove={handleHangPointerMove}
-                        onPointerUp={handleHangPointerUp}
-                        onPointerCancel={handleHangPointerUp}
                         className={`receipt-tear-sheet flex w-full justify-center ${
-                          status === 'hanging' ? 'cursor-grab touch-none active:cursor-grabbing' : ''
-                        } ${status === 'tearing' ? 'receipt-tear-flyout pointer-events-none' : ''}`}
+                          status === 'tearing' ? 'receipt-tear-flyout pointer-events-none' : ''
+                        }`}
                         style={
                           status === 'tearing'
                             ? ({

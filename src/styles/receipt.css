@@ -141,6 +141,17 @@
   transition: transform 78ms cubic-bezier(0.22, 1.18, 0.36, 1);
 }
 
+.receipt-feed-paper.is-grabbable {
+  touch-action: none;
+  -webkit-touch-callout: none;
+  user-select: none;
+  cursor: grab;
+}
+
+.receipt-feed-paper.is-grabbable:active {
+  cursor: grabbing;
+}
+
 .receipt-paper {
   position: relative;
   background:
