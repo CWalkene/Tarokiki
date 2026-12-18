@@ -152,6 +152,21 @@
   cursor: grabbing;
 }
 
+@media (any-pointer: coarse) {
+  /* 纸边的手指接触点可能落在纸面外，半撕后也要跟住旋转的票身。 */
+  .receipt-feed-paper.is-grabbable,
+  .receipt-feed-paper.is-grabbable:not(.is-joined) .receipt-tear-sheet {
+    position: relative;
+  }
+
+  .receipt-feed-paper.is-grabbable::before,
+  .receipt-feed-paper.is-grabbable:not(.is-joined) .receipt-tear-sheet::before {
+    content: '';
+    position: absolute;
+    inset: 0 -20px;
+  }
+}
+
 .receipt-paper {
   position: relative;
   background:
