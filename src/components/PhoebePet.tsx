@@ -6,6 +6,7 @@ import { useRadioActions } from '../context/RadioContext';
 import { useAnimatedMount, useDismissableLayer } from '../hooks/useOverlay';
 import { resolveAsset } from '../utils/assets';
 import { phoebeVoice } from '../utils/phoebeVoice';
+import { recordPhoebeTap, recordPhoebeThrow } from '../utils/siteTelemetry';
 import { collectTextPlatforms, type TextPlatform } from '../utils/textPlatforms';
 import { getViewportSize, type ViewportSize } from '../utils/viewport';
 import {
@@ -1014,6 +1015,7 @@ export const PhoebePet: React.FC<PhoebePetProps> = ({ ready = true }) => {
       p.tapCombo = 1;
     }
     p.lastTapAt = now;
+    recordPhoebeTap(p.tapCombo);
 
     setStandingSurface(null);
     ignorePlatformsUntilFloorRef.current = false;
@@ -1221,6 +1223,9 @@ export const PhoebePet: React.FC<PhoebePetProps> = ({ ready = true }) => {
     p.vx = vx;
     p.vy = vy;
     p.samples = [];
+    if (Math.hypot(vx, vy) >= 420) {
+      recordPhoebeThrow();
+    }
     wakeLoop();
   };
 

@@ -3,6 +3,7 @@ import { localizeTrack } from '../../i18n/trackTranslations';
 import { TRANSLATIONS } from '../../i18n/translations';
 import type { PlayMode, Track } from '../../types/music';
 import { ambientNoiseEngine } from '../../utils/ambientNoiseAudio';
+import { recordTrackPlay, recordTrackSwitch } from '../../utils/siteTelemetry';
 import { resolveAsset } from '../../utils/assets';
 import {
   SILENT_WAV_DATA_URL,
@@ -25,8 +26,8 @@ import {
   STABLE_PLAYBACK_SEC,
   SWITCH_FADE_OUT_MS,
   type RadioActionsValue,
-  type RadioPlaybackValue,
   type RadioDuckingSource,
+  type RadioPlaybackValue,
   type RadioProgressValue,
 } from './types';
 
@@ -494,9 +495,9 @@ export class RadioPlayerController {
 
   public dispose(): void {
     this.disposed = true;
-    this.playlistAbort?.abort();
     this.duckingSources.clear();
     this.duckFactor = 1;
+    this.playlistAbort?.abort();
     this.playlistAbort = null;
     this.unbindLocaleEvents?.();
     this.unbindLocaleEvents = null;
@@ -1380,6 +1381,7 @@ export class RadioPlayerController {
     this.queuedNextTrackId = null;
 
     if (idx === this.state.currentIndex && this.targetTrackId === trackId) {
+      if (!this.shouldBePlaying && this.audio) recordTrackPlay();
       this.togglePlay();
       return;
     }
@@ -1389,6 +1391,7 @@ export class RadioPlayerController {
     }
 
     this.resetFailureCircuit();
+    recordTrackPlay();
     void this.loadAndPlayIndex(idx);
   }
 
@@ -1517,6 +1520,7 @@ export class RadioPlayerController {
     const nextIdx = this.pickNextIndex(this.state.currentIndex, 1, true);
     if (nextIdx < 0) return;
 
+    recordTrackSwitch();
     this.clearCountdownFadeState();
     this.queuedNextTrackId = null;
 
@@ -1564,6 +1568,7 @@ export class RadioPlayerController {
     }
     if (prevIdx < 0) return;
 
+    recordTrackSwitch();
     if (this.userPaused || !this.shouldBePlaying) {
       this.cancelFade();
       this.audio?.pause();
