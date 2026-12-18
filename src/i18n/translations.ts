@@ -637,7 +637,7 @@ export const TRANSLATIONS: Record<Locale, TranslationDictionary> = {
       },
     },
     phoebe: {
-      layerAria: '菲比啾比桌宠',
+      layerAria: '菲比啾比',
       peekingAria: '点一下把菲比啾比叫出来',
       activeAria: '菲比啾比，可拖拽或点击互动，右键或长按可移除',
       imgAlt: '菲比啾比',
