@@ -26,6 +26,7 @@ import {
   SWITCH_FADE_OUT_MS,
   type RadioActionsValue,
   type RadioPlaybackValue,
+  type RadioDuckingSource,
   type RadioProgressValue,
 } from './types';
 
@@ -88,7 +89,7 @@ export class RadioPlayerController {
 
   private lastNonZeroVolume = DEFAULT_VOLUME;
   private duckFactor = 1;
-  private duckActive = false;
+  private readonly duckingSources = new Set<RadioDuckingSource>();
   // 严格记录用户播放意图：默认静默待命，用户点击暂停后绝不自动恢复播放
   private shouldBePlaying = false;
   private userPaused = true;
@@ -150,7 +151,7 @@ export class RadioPlayerController {
       seekTo: (time) => this.seekTo(time),
       setVolume: (vol) => this.setVolume(vol),
       toggleMute: () => this.toggleMute(),
-      setDucking: (active) => this.setDucking(active),
+      setDucking: (active, source) => this.setDucking(active, source),
       cyclePlayMode: () => this.cyclePlayMode(),
     };
   }
@@ -494,6 +495,8 @@ export class RadioPlayerController {
   public dispose(): void {
     this.disposed = true;
     this.playlistAbort?.abort();
+    this.duckingSources.clear();
+    this.duckFactor = 1;
     this.playlistAbort = null;
     this.unbindLocaleEvents?.();
     this.unbindLocaleEvents = null;
@@ -1634,11 +1637,16 @@ export class RadioPlayerController {
     }
   }
 
-  // 桌宠语音播放期间临时压低背景音乐，播完后平滑恢复
-  public setDucking(active: boolean): void {
-    if (this.duckActive === active) return;
-    this.duckActive = active;
-    this.duckFactor = active ? 0.35 : 1;
+  public setDucking(active: boolean, source: RadioDuckingSource = 'phoebe'): void {
+    const wasDucked = this.duckingSources.size > 0;
+    if (active) {
+      this.duckingSources.add(source);
+    } else {
+      this.duckingSources.delete(source);
+    }
+    const isDucked = this.duckingSources.size > 0;
+    if (wasDucked === isDucked) return;
+    this.duckFactor = isDucked ? 0.35 : 1;
 
     if (!this.volumeWritable || this.countdownFadeActive) return;
     const audio = this.audio;
@@ -1646,7 +1654,7 @@ export class RadioPlayerController {
       return;
     }
     const target = this.state.volume * this.duckFactor;
-    void this.fadeVolume(audio.volume, target, active ? 80 : 320);
+    void this.fadeVolume(audio.volume, target, isDucked ? 80 : 320);
   }
 
   public cyclePlayMode(): void {

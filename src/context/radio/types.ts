@@ -11,6 +11,8 @@ export const CIRCUIT_BREAK_NOTICE_MS = 5600;
 export const STABLE_PLAYBACK_SEC = 2;
 export const MAX_PLAY_HISTORY = 50;
 
+export type RadioDuckingSource = 'phoebe' | 'receipt-printer';
+
 export interface RadioActionsValue {
   setDrawerOpen: (open: boolean) => void;
   startPlayback: () => void;
@@ -28,7 +30,7 @@ export interface RadioActionsValue {
   seekTo: (time: number) => void;
   setVolume: (vol: number) => void;
   toggleMute: () => void;
-  setDucking: (active: boolean) => void;
+  setDucking: (active: boolean, source?: RadioDuckingSource) => void;
   cyclePlayMode: () => void;
 }
 
