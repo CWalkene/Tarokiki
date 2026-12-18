@@ -1,0 +1,340 @@
+/* 复古热敏小票打印机专属样式 */
+
+:root {
+  --receipt-paper-top: #fdfaf2;
+  --receipt-paper-bottom: #fbf4e4;
+}
+
+.receipt-printer-body {
+  background: linear-gradient(180deg, #faf3e8 0%, #ede0ce 58%, #e3d1bc 100%);
+  border: 1.5px solid rgba(90, 70, 62, 0.24);
+  box-shadow:
+    0 26px 48px -22px rgba(74, 58, 53, 0.38),
+    0 6px 0 -1px #cbb8a2,
+    0 7px 0 0 rgba(90, 70, 62, 0.22),
+    inset 0 2px 0 rgba(255, 255, 255, 0.85),
+    inset 0 -4px 10px rgba(130, 102, 86, 0.14);
+}
+
+.receipt-printer-body.is-printing {
+  animation: printer-motor-hum 0.11s linear infinite;
+}
+
+@keyframes printer-motor-hum {
+  0%, 100% { transform: translate(0, 0); }
+  25% { transform: translate(0.4px, 0.5px); }
+  50% { transform: translate(-0.4px, 0.2px); }
+  75% { transform: translate(0.3px, -0.3px); }
+}
+
+/* 3D 实体机械按键 */
+.receipt-key-btn {
+  position: relative;
+  transform: translateY(0);
+  box-shadow:
+    0 5px 0 #8d3c52,
+    0 8px 16px -6px rgba(141, 60, 82, 0.55),
+    inset 0 1px 0 rgba(255, 255, 255, 0.35);
+  transition:
+    transform 80ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 80ms cubic-bezier(0.22, 1, 0.36, 1),
+    filter 140ms ease;
+}
+
+.receipt-key-btn:hover:not(:disabled) {
+  filter: brightness(1.05);
+}
+
+.receipt-key-btn:active:not(:disabled) {
+  transform: translateY(4px);
+  box-shadow:
+    0 1px 0 #8d3c52,
+    0 2px 6px -2px rgba(141, 60, 82, 0.45),
+    inset 0 2px 4px rgba(0, 0, 0, 0.16);
+}
+
+/* 半透明纸卷透视窗 */
+.receipt-roll-window {
+  background: linear-gradient(
+    180deg,
+    rgba(64, 51, 46, 0.18) 0%,
+    rgba(255, 250, 240, 0.65) 55%,
+    rgba(64, 51, 46, 0.12) 100%
+  );
+  box-shadow: inset 0 2px 6px rgba(45, 36, 34, 0.2);
+}
+
+.receipt-roll-drum {
+  background: repeating-linear-gradient(
+    180deg,
+    #fffdf7 0px,
+    #fffdf7 5px,
+    #efe3d0 5px,
+    #efe3d0 7px
+  );
+  background-size: 100% 14px;
+}
+
+.receipt-roll-drum.is-spinning {
+  animation: roll-feed 0.24s linear infinite;
+}
+
+@keyframes roll-feed {
+  from { background-position-y: 0; }
+  to { background-position-y: 14px; }
+}
+
+/* 黑色出纸口 */
+.receipt-slot {
+  position: relative;
+  background: linear-gradient(180deg, #1b1413 0%, #342825 65%, #16100f 100%);
+  box-shadow:
+    inset 0 4px 9px rgba(0, 0, 0, 0.72),
+    0 1px 0 rgba(255, 255, 255, 0.7);
+}
+
+.receipt-thermal-glow {
+  background: linear-gradient(
+    90deg,
+    transparent 5%,
+    rgba(255, 138, 101, 0.72) 50%,
+    transparent 95%
+  );
+  filter: blur(2px);
+  transition: opacity 220ms ease;
+}
+
+/* 出纸口下方挂载容器：脱离文档流，绝不撑大打印机机身 */
+.receipt-hang-anchor {
+  position: absolute;
+  top: 8px;
+  left: 0;
+  right: 0;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  pointer-events: none;
+}
+
+/* 走纸时裁去出纸口以上的纸面 */
+.receipt-feed-viewport {
+  position: relative;
+  width: 100%;
+  max-width: 312px;
+  padding-bottom: 24px;
+  overflow: hidden;
+  pointer-events: auto;
+}
+
+.receipt-feed-viewport.is-tearable {
+  overflow: visible;
+  /* 最后一格走纸仍可能在过渡中，保留上沿裁切，给撕纸留出两侧和下方空间 */
+  clip-path: inset(0 -100vmax -100vmax);
+}
+
+.receipt-feed-paper {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 100%;
+  transition: transform 78ms cubic-bezier(0.22, 1.18, 0.36, 1);
+}
+
+.receipt-paper {
+  position: relative;
+  background:
+    radial-gradient(rgba(90, 70, 62, 0.035) 1px, transparent 0) 0 0 / 6px 6px,
+    linear-gradient(180deg, var(--receipt-paper-top) 0%, var(--receipt-paper-bottom) 100%);
+  color: #2d2422;
+  font-family: ui-monospace, 'Cascadia Mono', 'JetBrains Mono', Consolas, monospace;
+  box-shadow:
+    0 16px 30px -14px rgba(58, 44, 38, 0.32),
+    0 3px 8px rgba(58, 44, 38, 0.08);
+  border-left: 1px solid rgba(74, 58, 53, 0.14);
+  border-right: 1px solid rgba(74, 58, 53, 0.14);
+  will-change: transform;
+}
+
+.receipt-copy {
+  overflow-wrap: anywhere;
+  line-break: strict;
+}
+
+.receipt-line {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) fit-content(58%);
+  align-items: baseline;
+  column-gap: 8px;
+  row-gap: 2px;
+}
+
+.receipt-desk {
+  container-type: inline-size;
+}
+
+@container (min-width: 520px) {
+  .receipt-desk-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* 小票顶端锯齿 */
+.receipt-paper::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: -6px;
+  height: 6px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='6' viewBox='0 0 12 6'%3E%3Cpath d='M0 6 L6 0 L12 6 Z' fill='%23fdfaf2'/%3E%3C/svg%3E");
+  background-repeat: repeat-x;
+  background-position: 0 0;
+  background-size: 12px 6px;
+  pointer-events: none;
+}
+
+/* 小票底端锯齿 */
+.receipt-paper::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -6px;
+  height: 6px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='6' viewBox='0 0 12 6'%3E%3Cpath d='M0 0 H12 V6 L6 0 L0 6 Z' fill='%23fbf4e4'/%3E%3C/svg%3E");
+  background-repeat: repeat-x;
+  background-position: 0 0;
+  background-size: 12px 6px;
+  pointer-events: none;
+}
+
+.receipt-paper-tip {
+  z-index: 1;
+  height: var(--receipt-tip-height);
+  background:
+    radial-gradient(rgba(90, 70, 62, 0.035) 1px, transparent 0) 0 0 / 6px 6px,
+    var(--receipt-paper-top);
+  box-shadow: inset 0 4px 5px -3px rgba(35, 26, 24, 0.24);
+}
+
+.receipt-paper-tip::before {
+  display: none;
+}
+
+.receipt-paper-tip::after {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='6' viewBox='0 0 12 6'%3E%3Cpath d='M0 0 H12 V6 L6 0 L0 6 Z' fill='%23fdfaf2'/%3E%3C/svg%3E");
+}
+
+/* 未开撕时，纸头填满锯齿区，纸身仍保持同一撕裂支点 */
+.receipt-feed-paper.is-joined .receipt-paper-tip::after {
+  left: -1px;
+  right: -1px;
+  border-inline: inherit;
+  background: inherit;
+}
+
+.receipt-feed-paper.is-joined .receipt-tear-sheet .receipt-paper::before {
+  display: none;
+}
+
+.receipt-tear-sheet {
+  transform-origin: 100% -3px;
+}
+
+/* 撕断飞出瞬间 */
+.receipt-tear-flyout {
+  animation: paper-tear-fly 0.34s cubic-bezier(0.32, 0.08, 0.24, 1) forwards;
+}
+
+@keyframes paper-tear-fly {
+  0% {
+    opacity: 1;
+    transform: translate3d(var(--tear-x, 0px), var(--tear-y, 3px), 0) rotate(var(--tear-rot, -16deg));
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(calc(var(--tear-x, 0px) + var(--tear-vx, 36px)), calc(var(--tear-y, 3px) + 96px), 0)
+      rotate(calc(var(--tear-rot, -16deg) + var(--tear-vrot, -14deg))) scale(0.92);
+  }
+}
+
+/* 撕纸微粒纸屑 */
+.receipt-confetti-speck {
+  position: absolute;
+  top: calc(var(--receipt-tip-height) + 3px);
+  width: 4px;
+  height: 3px;
+  border-radius: 1px;
+  background: var(--receipt-paper-top);
+  box-shadow: 0 1px 2px rgba(45, 36, 34, 0.28);
+  pointer-events: none;
+  z-index: 30;
+  animation: speck-burst 0.46s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@keyframes speck-burst {
+  0% {
+    opacity: 1;
+    transform: translate(0, 0) rotate(0deg) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(var(--sx, 10px), var(--sy, 32px)) rotate(var(--sr, 140deg)) scale(0.45);
+  }
+}
+
+/* 落到桌面时的弹性压纸动画 */
+.receipt-desk-drop {
+  animation: desk-paper-land 0.46s cubic-bezier(0.22, 1.18, 0.36, 1) both;
+}
+
+@keyframes desk-paper-land {
+  0% {
+    opacity: 0;
+    transform: translateY(-24px) scale(1.06) rotate(-3deg);
+    filter: drop-shadow(0 20px 18px rgba(58, 44, 38, 0.2));
+  }
+  65% {
+    opacity: 1;
+    transform: translateY(3px) scale(0.99);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+    filter: drop-shadow(0 0 0 transparent);
+  }
+}
+
+/* 印章盖印弹跳 */
+.receipt-stamp {
+  border: 2px solid currentColor;
+  padding: 2px 8px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  transform: rotate(-9deg);
+  opacity: 0.88;
+}
+
+.receipt-stamp.is-pop {
+  animation: stamp-slam 0.36s cubic-bezier(0.2, 1.35, 0.35, 1) 0.12s both;
+}
+
+@keyframes stamp-slam {
+  0% {
+    opacity: 0;
+    transform: rotate(-13deg) scale(1.12);
+  }
+  70% {
+    opacity: 0.95;
+    transform: rotate(-8deg) scale(0.92);
+  }
+  100% {
+    opacity: 0.88;
+    transform: rotate(-9deg) scale(1);
+  }
+}
+
+.receipt-led-ok {
+  box-shadow: 0 0 8px rgba(74, 222, 128, 0.8);
+}

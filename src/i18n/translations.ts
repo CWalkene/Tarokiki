@@ -124,7 +124,43 @@ export interface TranslationDictionary {
         title: string;
         subtitle: string;
       };
+      receiptPrinter: {
+        title: string;
+        subtitle: string;
+      };
     };
+  };
+  receiptPrinter: {
+    backToTools: string;
+    eyebrow: string;
+    title: string;
+    subtitle: string;
+    lcdSkips: (count: number) => string;
+    lcdReady: string;
+    lcdPrinting: string;
+    lcdHanging: string;
+    lcdTearing: string;
+    modes: {
+      bill: string;
+      lyric: string;
+      pass: string;
+      summons: string;
+    };
+    modeLabel: string;
+    nameLabel: string;
+    namePlaceholder: string;
+    printBtn: string;
+    printingBtn: string;
+    tearCta: string;
+    tearContinueCta: string;
+    deskTitle: string;
+    deskCount: (count: number) => string;
+    clearDesk: string;
+    deskEmpty: string;
+    savePng: string;
+    discardOne: string;
+    relaxBtn: string;
+    relaxCombo: (count: number) => string;
   };
   radix: {
     eyebrow: string;
@@ -440,7 +476,43 @@ export const TRANSLATIONS: Record<Locale, TranslationDictionary> = {
           title: '进制转换',
           subtitle: 'Radix Converter',
         },
+        receiptPrinter: {
+          title: '热敏小票机',
+          subtitle: 'Thermal Receipt',
+        },
       },
+    },
+    receiptPrinter: {
+      backToTools: '返回工具集',
+      eyebrow: 'POS-88 · 复古热敏打印机',
+      title: '热敏小票机',
+      subtitle: '实时记录你在站内的听歌、切歌与揉捏菲比行为，打出一张能一点一点亲手扯下的专属热敏小票。',
+      lcdSkips: (count) => `切歌 ${count}`,
+      lcdReady: '就绪',
+      lcdPrinting: '正在出纸',
+      lcdHanging: '可撕票',
+      lcdTearing: '撕纸中',
+      modes: {
+        bill: '精神账单',
+        lyric: '歌词处方',
+        pass: 'Live 凭证',
+        summons: '菲比传票',
+      },
+      modeLabel: '票种',
+      nameLabel: '署名',
+      namePlaceholder: '（可选）',
+      printBtn: '打印小票',
+      printingBtn: '正在出纸…',
+      tearCta: '沿锯齿一点点撕下',
+      tearContinueCta: '继续撕完剩余部分',
+      deskTitle: '桌面票据堆',
+      deskCount: (count) => (count === 0 ? '桌面上还没有撕下的小票' : `已收集 ${count} 张小票`),
+      clearDesk: '清空桌面',
+      deskEmpty: '点击「按下打印小票」，出纸后按住斜向拖拽，就能一点一点把小票扯到这里。',
+      savePng: '保存 PNG',
+      discardOne: '丢弃这张小票',
+      relaxBtn: '连撕',
+      relaxCombo: (count) => `连撕 ×${count}`,
     },
     radix: {
       eyebrow: 'Radix Converter · 进制转换',
@@ -778,7 +850,45 @@ export const TRANSLATIONS: Record<Locale, TranslationDictionary> = {
           title: 'Radix Converter',
           subtitle: 'Base 2–36 Converter',
         },
+        receiptPrinter: {
+          title: 'Thermal Receipt',
+          subtitle: 'POS-88 Printer',
+        },
       },
+    },
+    receiptPrinter: {
+      backToTools: 'Back to Toolkit',
+      eyebrow: 'POS-88 · Thermal Printer',
+      title: 'Thermal Receipt Printer',
+      subtitle:
+        'Tracks your radio skips, late-night visits, and Phoebe yeets into a progressively tearable receipt.',
+      lcdSkips: (count) => `SKIPS ${count}`,
+      lcdReady: 'READY',
+      lcdPrinting: 'PRINTING',
+      lcdHanging: 'READY TO TEAR',
+      lcdTearing: 'TEARING',
+      modes: {
+        bill: 'Mental Bill',
+        lyric: 'Lyric Rx',
+        pass: 'Live Pass',
+        summons: 'Summons',
+      },
+      modeLabel: 'Receipt type',
+      nameLabel: 'Guest',
+      namePlaceholder: '(optional)',
+      printBtn: 'Print Receipt',
+      printingBtn: 'Printing…',
+      tearCta: 'Tear Along Perforation',
+      tearContinueCta: 'Finish Tearing',
+      deskTitle: 'Receipt Desk',
+      deskCount: (count) =>
+        count === 0 ? 'No torn receipts on the desk yet' : `${count} receipt(s) collected`,
+      clearDesk: 'Clear Desk',
+      deskEmpty: 'Hit "Print Receipt", then drag across bit by bit to tear it onto the desk.',
+      savePng: 'Save PNG',
+      discardOne: 'Discard receipt',
+      relaxBtn: 'Auto-feed',
+      relaxCombo: (count) => `STREAK ×${count}`,
     },
     radix: {
       eyebrow: 'Radix Converter',

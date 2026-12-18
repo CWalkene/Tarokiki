@@ -69,6 +69,9 @@ const feibaPomodoroPageEntry = createPreloadablePage(() =>
 const radixLabPageEntry = createPreloadablePage(() =>
   import('../pages/RadixLabPage').then((m) => ({ default: m.RadixLabPage })),
 );
+const receiptPrinterPageEntry = createPreloadablePage(() =>
+  import('../pages/ReceiptPrinterPage').then((m) => ({ default: m.ReceiptPrinterPage })),
+);
 const aboutPageEntry = createPreloadablePage(() =>
   import('../pages/AboutPage').then((m) => ({ default: m.AboutPage })),
 );
@@ -81,6 +84,7 @@ export const NewYearStarfield = newYearStarfieldEntry.Component;
 export const AmbientNoisePage = ambientNoisePageEntry.Component;
 export const FeibaPomodoroPage = feibaPomodoroPageEntry.Component;
 export const RadixLabPage = radixLabPageEntry.Component;
+export const ReceiptPrinterPage = receiptPrinterPageEntry.Component;
 export const AboutPage = aboutPageEntry.Component;
 
 const ROUTE_ENTRIES: Record<string, PreloadablePage> = {
@@ -91,6 +95,7 @@ const ROUTE_ENTRIES: Record<string, PreloadablePage> = {
   '/tools/ambient-noise': ambientNoisePageEntry,
   '/tools/feiba-pomodoro': feibaPomodoroPageEntry,
   '/tools/radix-lab': radixLabPageEntry,
+  '/tools/receipt-printer': receiptPrinterPageEntry,
   '/about': aboutPageEntry,
 };
 

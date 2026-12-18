@@ -50,6 +50,12 @@ export const ToolsPage: React.FC = () => {
         subtitle: t.tools.cards.radixLab.subtitle,
         usePortalTransition: true,
       },
+      {
+        id: 'receipt-printer',
+        to: '/tools/receipt-printer',
+        title: t.tools.cards.receiptPrinter.title,
+        subtitle: t.tools.cards.receiptPrinter.subtitle,
+      },
     ],
     [t],
   );

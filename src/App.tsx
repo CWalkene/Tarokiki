@@ -17,6 +17,7 @@ import {
   MusicPage,
   NewYearCountdownPage,
   RadixLabPage,
+  ReceiptPrinterPage,
   ToolsPage,
 } from './utils/routePreload';
 import { isLiveRoute } from './utils/routeTheme';
@@ -130,6 +131,7 @@ const AppShell: React.FC = () => {
                 <Route path="/tools/ambient-noise" element={<AmbientNoisePage />} />
                 <Route path="/tools/feiba-pomodoro" element={<FeibaPomodoroPage />} />
                 <Route path="/tools/radix-lab" element={<RadixLabPage />} />
+                <Route path="/tools/receipt-printer" element={<ReceiptPrinterPage />} />
                 <Route path="/gallery" element={<Navigate to="/tools" replace />} />
                 <Route path="/about" element={<AboutPage />} />
                 <Route path="*" element={<Navigate to="/" replace />} />
