@@ -4,6 +4,7 @@ import { StarSparkle } from '../components/EditorialOrnaments';
 import { useLocale } from '../context/LocaleContext';
 import { useRadioActions, useRadioPlayback } from '../context/RadioContext';
 import { localizeTrack } from '../i18n/trackTranslations';
+import { accentButtonColors, buttonHoverMotion } from '../styles/buttonStyles';
 import type { TrackCategoryKey } from '../types/music';
 
 type FilterValue = 'all' | Exclude<TrackCategoryKey, 'pgr'>;
@@ -69,9 +70,9 @@ export const MusicPage: React.FC = () => {
                 type="button"
                 aria-pressed={selected}
                 onClick={() => setActiveCategory(f.value)}
-                className={`rounded-full px-5 py-2 text-xs font-semibold transition-all sm:text-sm ${
+                className={`rounded-full px-5 py-2 text-xs font-semibold sm:text-sm ${buttonHoverMotion} ${
                   selected
-                    ? 'bg-gradient-to-r from-[var(--color-rose)] to-[var(--color-violet)] text-white shadow-sm'
+                    ? accentButtonColors
                     : 'bg-white/75 text-[var(--color-ink-soft)] hover:bg-white hover:text-[var(--color-ink)]'
                 }`}
               >
@@ -108,7 +109,7 @@ export const MusicPage: React.FC = () => {
           <button
             type="button"
             onClick={() => setActiveCategory('all')}
-            className="mt-6 inline-flex items-center rounded-full bg-white/80 px-5 py-2 text-xs font-semibold text-[var(--color-ink)] transition-all hover:bg-white hover:shadow-sm sm:text-sm"
+            className={`mt-6 inline-flex items-center rounded-full bg-white/80 px-5 py-2 text-xs font-semibold text-[var(--color-ink)] hover:bg-white sm:text-sm ${buttonHoverMotion}`}
           >
             {t.music.browseAll(tracks.length)}
           </button>

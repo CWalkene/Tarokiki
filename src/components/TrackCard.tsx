@@ -1,6 +1,7 @@
 import React from 'react';
 import { Pause, Play } from 'lucide-react';
 import { useLocale } from '../context/LocaleContext';
+import { buttonHoverMotion } from '../styles/buttonStyles';
 import type { Track } from '../types/music';
 import { formatTime, resolveAsset } from '../utils/assets';
 import { StarSparkle } from './EditorialOrnaments';
@@ -107,7 +108,7 @@ export const TrackCard: React.FC<TrackCardProps> = React.memo(
             <button
               type="button"
               onClick={() => onTogglePlay(track.id)}
-              className={`inline-flex shrink-0 items-center gap-1.5 rounded-full px-4 py-2 text-xs font-semibold transition-all sm:py-1.5 ${
+              className={`inline-flex shrink-0 items-center gap-1.5 rounded-full px-4 py-2 text-xs font-semibold sm:py-1.5 ${buttonHoverMotion} ${
                 isActivePlaying
                   ? 'bg-gradient-to-r from-[var(--color-rose)] to-[var(--color-violet)] text-white shadow-sm'
                   : 'bg-[var(--color-blush)] text-[var(--color-ink)] hover:bg-[var(--color-rose-soft)]/70'
@@ -159,7 +160,7 @@ export const TrackCard: React.FC<TrackCardProps> = React.memo(
           )}
 
           <div className="mt-5 border-t border-[var(--color-line)] pt-4">
-            <PlatformBadges links={track.links} />
+            <PlatformBadges track={track} />
           </div>
         </div>
       </div>

@@ -7,25 +7,12 @@ import json
 import shutil
 import subprocess
 from pathlib import Path
-from urllib.parse import quote
 
 ROOT = Path(__file__).resolve().parent.parent
 SRC_DIR = ROOT / "music"
 AUDIO_DIR = ROOT / "public" / "audio"
 COVERS_DIR = ROOT / "public" / "images" / "covers"
 PLAYLIST_JSON = ROOT / "public" / "playlist.json"
-
-
-def search_links(keyword: str, overrides: dict[str, str] | None = None) -> dict[str, str]:
-    q = quote(keyword)
-    links = {
-        "bilibili": f"https://search.bilibili.com/all?keyword=Tarokiki+{q}",
-        "qqmusic": f"https://y.qq.com/n/ryqq/search?w={q}",
-        "netease": f"https://music.163.com/#/search/m/?s={q}",
-    }
-    if overrides:
-        links.update(overrides)
-    return links
 
 
 TRACK_CATALOG = [
@@ -48,7 +35,8 @@ TRACK_CATALOG = [
             "bilibili": "https://www.bilibili.com/video/BV1VWP4z4Eem/",
             "qqmusic": "https://y.qq.com/n/ryqq/songDetail/0038W0WD0TlByu",
             "netease": "https://music.163.com/#/song?id=3346496288",
-            "youtube": "https://www.youtube.com/results?search_query=Tarokiki+Voyaging+Star%27s+Farewell",
+            "youtube": "https://www.youtube.com/watch?v=0HrdRGuF2Y8",
+            "spotify": "https://open.spotify.com/track/3uI2KolgU1Pt41ywffsggr",
         },
         "motif": "moonlight",
     },
@@ -63,12 +51,14 @@ TRACK_CATALOG = [
         "roleTag": "巡回音乐会主题曲",
         "category": "飞行雪绒",
         "categoryKey": "fleet-snowfluff",
-        "releaseDate": "2025",
+        "releaseDate": "2026-06",
         "description": "昂扬开阔的巡演主题乐章，清透声线与辽阔晴空意象共同开启通往新世界的篇章。",
-        "links": search_links(
-            "Brand New Sky 鸣潮",
-            {"youtube": "https://www.youtube.com/results?search_query=Brand+New+Sky+Wuthering+Waves+Tarokiki"},
-        ),
+        "links": {
+            "qqmusic": "https://y.qq.com/n/ryqq/songDetail/0024yRpJ0NyfKO",
+            "netease": "https://music.163.com/#/song?id=3395393730",
+            "youtube": "https://www.youtube.com/watch?v=78masZti800",
+            "spotify": "https://open.spotify.com/track/6Mfix6RiYi6J5EbwWzcm3O",
+        },
         "motif": "stage",
     },
     {
@@ -83,9 +73,14 @@ TRACK_CATALOG = [
         "roleTag": "爱弥斯 / 飞行雪绒",
         "category": "飞行雪绒",
         "categoryKey": "fleet-snowfluff",
-        "releaseDate": "2026",
+        "releaseDate": "2026-02",
         "description": "把旅途中细碎闪光的瞬间织成温暖旋律，温柔唱出平凡日常里的微小奇迹。",
-        "links": search_links("小小奇迹 鸣潮"),
+        "links": {
+            "qqmusic": "https://y.qq.com/n/ryqq/songDetail/0003iPUV2gMTtx",
+            "netease": "https://music.163.com/#/song?id=3346496228",
+            "youtube": "https://www.youtube.com/watch?v=bPS8Ii6Ef14",
+            "spotify": "https://open.spotify.com/track/1EQJYQig9G42PucVTkIOvn",
+        },
         "motif": "ripple",
     },
     {
@@ -100,12 +95,13 @@ TRACK_CATALOG = [
         "roleTag": "爱弥斯 / 飞行雪绒",
         "category": "飞行雪绒",
         "categoryKey": "fleet-snowfluff",
-        "releaseDate": "2026",
+        "releaseDate": "2026-03",
         "description": "如深夜轻靠岸边的一叶小舟，克制细腻的呼吸感将未说出口的告别轻轻安放。",
         "links": {
             "qqmusic": "https://y.qq.com/n/ryqq/songDetail/002ZeKSj1hwHCp",
             "netease": "https://music.163.com/#/song?id=3360104038",
-            "bilibili": "https://search.bilibili.com/all?keyword=Tarokiki+%E5%81%9C%E6%B3%8A%E7%9A%84%E8%88%9F",
+            "youtube": "https://www.youtube.com/watch?v=lPQ2AqeMsII",
+            "spotify": "https://open.spotify.com/track/2SZEV1er0SroSDfBM7P4tt",
         },
         "motif": "ripple",
     },
@@ -121,9 +117,15 @@ TRACK_CATALOG = [
         "roleTag": "爱弥斯 / 飞行雪绒",
         "category": "飞行雪绒",
         "categoryKey": "fleet-snowfluff",
-        "releaseDate": "2026",
+        "releaseDate": "2026-01",
         "description": "折进微风里的温柔心事，随着轻盈明亮的旋律掠过晴空与黄昏。",
-        "links": search_links("纸飞机 鸣潮"),
+        "links": {
+            "bilibili": "https://www.bilibili.com/video/BV1QAkcBtENr/",
+            "qqmusic": "https://y.qq.com/n/ryqq/songDetail/001frlqt2WvLWd",
+            "netease": "https://music.163.com/#/song?id=3340137252",
+            "youtube": "https://www.youtube.com/watch?v=BA5-6cVIRQQ",
+            "spotify": "https://open.spotify.com/track/6nZlSXP6aqHUU7SJpYQzIC",
+        },
         "motif": "moonlight",
     },
     {
@@ -138,9 +140,14 @@ TRACK_CATALOG = [
         "roleTag": "特别版 · 飞行雪绒",
         "category": "飞行雪绒",
         "categoryKey": "fleet-snowfluff",
-        "releaseDate": "2026",
+        "releaseDate": "2026-02",
         "description": "带着灵动俏皮星光感的特别未发布版本，如彩蛋般珍藏于电台歌单之中。",
-        "links": search_links("小小奇迹 飞行雪绒"),
+        "links": {
+            "qqmusic": "https://y.qq.com/n/ryqq/songDetail/003sxA7H1XqCEH",
+            "netease": "https://music.163.com/#/song?id=3347283450",
+            "youtube": "https://www.youtube.com/watch?v=GdKJ5FZ0KXc",
+            "spotify": "https://open.spotify.com/track/6rZI1eM4vgjr2gI75P8ThO",
+        },
         "motif": "moonlight",
     },
     {
@@ -155,9 +162,15 @@ TRACK_CATALOG = [
         "roleTag": "飞行雪绒 EP",
         "category": "飞行雪绒",
         "categoryKey": "fleet-snowfluff",
-        "releaseDate": "2026",
+        "releaseDate": "2026-01",
         "description": "如细雨微风中轻轻飘落的花瓣，柔美通透的声线勾勒出初春般的松弛与浪漫。",
-        "links": search_links("碎花 鸣潮 飞行雪绒"),
+        "links": {
+            "bilibili": "https://www.bilibili.com/video/BV1DnrZBJErx/",
+            "qqmusic": "https://y.qq.com/n/ryqq/songDetail/00384bup3kREPq",
+            "netease": "https://music.163.com/#/song?id=3340139184",
+            "youtube": "https://www.youtube.com/watch?v=SeNRcGbpR4M",
+            "spotify": "https://open.spotify.com/track/5l6DaGkAC2LIsaQPVgGefV",
+        },
         "motif": "ripple",
     },
     {
@@ -172,9 +185,15 @@ TRACK_CATALOG = [
         "roleTag": "爱弥斯 / 飞行雪绒",
         "category": "飞行雪绒",
         "categoryKey": "fleet-snowfluff",
-        "releaseDate": "2026",
+        "releaseDate": "2026-01",
         "description": "在靛蓝与星雾交汇的深空意象里，空灵人声缓缓流淌出宁静辽阔的梦境感。",
-        "links": search_links("靛青宇宙 鸣潮"),
+        "links": {
+            "bilibili": "https://www.bilibili.com/video/BV1gnrZBJEHs/",
+            "qqmusic": "https://y.qq.com/n/ryqq/songDetail/000pz1Bc0smetp",
+            "netease": "https://music.163.com/#/song?id=3340137263",
+            "youtube": "https://www.youtube.com/watch?v=Oy1S_lHGIZI",
+            "spotify": "https://open.spotify.com/track/6iZusZZ1u6nmxZaBjVyo1C",
+        },
         "motif": "moonlight",
     },
     {
@@ -189,9 +208,15 @@ TRACK_CATALOG = [
         "roleTag": "飞行雪绒",
         "category": "飞行雪绒",
         "categoryKey": "fleet-snowfluff",
-        "releaseDate": "2026",
+        "releaseDate": "2026-02",
         "description": "仿佛推开练歌房的门，听见轻松自在、充满温度的声乐练习片段。",
-        "links": search_links("飞行雪绒的练习时间"),
+        "links": {
+            "bilibili": "https://www.bilibili.com/video/BV1meFpztEP3/",
+            "qqmusic": "https://y.qq.com/n/ryqq/songDetail/001VnuBx1JDp92",
+            "netease": "https://music.163.com/#/song?id=3347320322",
+            "youtube": "https://www.youtube.com/watch?v=sv3YtuidrQA",
+            "spotify": "https://open.spotify.com/track/6e0GruLKUhPEQz9c4e17GI",
+        },
         "motif": "stage",
     },
     {
@@ -205,9 +230,14 @@ TRACK_CATALOG = [
         "roleTag": "拉海洛篇 · 爱弥斯",
         "category": "飞行雪绒",
         "categoryKey": "fleet-snowfluff",
-        "releaseDate": "2026",
+        "releaseDate": "2026-06",
         "description": "寄托着守望与告别后的温柔祝愿，轻柔却极具穿透力地抚慰人心。",
-        "links": search_links("祝福 鸣潮 Tarokiki"),
+        "links": {
+            "qqmusic": "https://y.qq.com/n/ryqq/songDetail/003nl8b72oaGGe",
+            "netease": "https://music.163.com/#/song?id=3394416619",
+            "youtube": "https://www.youtube.com/watch?v=qVQE0s5rb9s",
+            "spotify": "https://open.spotify.com/track/402LxKEzNNMPsFMJ8p2Heh",
+        },
         "motif": "moonlight",
     },
     {
@@ -221,9 +251,14 @@ TRACK_CATALOG = [
         "roleTag": "拉海洛篇 · 飞向春天",
         "category": "飞行雪绒",
         "categoryKey": "fleet-snowfluff",
-        "releaseDate": "2026",
+        "releaseDate": "2026-02",
         "description": "短小而隽永的剧情插曲段落，如未落笔的尾句，在心底留下悠长余韵。",
-        "links": search_links("未完成的奇迹 鸣潮"),
+        "links": {
+            "qqmusic": "https://y.qq.com/n/ryqq/songDetail/004Xf8mG0PyOYe",
+            "netease": "https://music.163.com/#/song?id=3347277673",
+            "youtube": "https://www.youtube.com/watch?v=WNv4emxG4eE",
+            "spotify": "https://open.spotify.com/track/4q0RC9s4GIWy00qmZ3yeEj",
+        },
         "motif": "ripple",
     },
     {
@@ -237,9 +272,14 @@ TRACK_CATALOG = [
         "roleTag": "拉海洛篇 · 飞向春天",
         "category": "飞行雪绒",
         "categoryKey": "fleet-snowfluff",
-        "releaseDate": "2026",
+        "releaseDate": "2026-02",
         "description": "晶莹空灵的短篇吟唱，仿佛在璀璨电子星海间飘过的一缕轻柔回声。",
-        "links": search_links("于电子星海轻歌 鸣潮"),
+        "links": {
+            "qqmusic": "https://y.qq.com/n/ryqq/songDetail/001AQuIs4TsyIl",
+            "netease": "https://music.163.com/#/song?id=3347284903",
+            "youtube": "https://www.youtube.com/watch?v=EjGmp6D-dMc",
+            "spotify": "https://open.spotify.com/track/5OSMsWKWho5wuHlqN6AdL4",
+        },
         "motif": "moonlight",
     },
     {
@@ -253,9 +293,14 @@ TRACK_CATALOG = [
         "roleTag": "版本印象曲 · 中文版",
         "category": "飞行雪绒",
         "categoryKey": "fleet-snowfluff",
-        "releaseDate": "2025",
+        "releaseDate": "2026-02",
         "description": "兼具温柔气声与高音穿透力的希望之歌，在黎明之前点燃永不熄灭的星火。",
-        "links": search_links("星炬不熄 Tarokiki"),
+        "links": {
+            "qqmusic": "https://y.qq.com/n/ryqq/songDetail/000nMgTC3lDi8o",
+            "netease": "https://music.163.com/#/song?id=3345751807",
+            "youtube": "https://www.youtube.com/watch?v=5wT4LltBpM8",
+            "spotify": "https://open.spotify.com/track/1DndjQTxYilsEQ5MdT8uxD",
+        },
         "motif": "stage",
     },
     {
@@ -269,9 +314,14 @@ TRACK_CATALOG = [
         "roleTag": "特别企划 · Disco",
         "category": "飞行雪绒",
         "categoryKey": "fleet-snowfluff",
-        "releaseDate": "2025",
+        "releaseDate": "2025-12",
         "description": "跳脱抒情框架的复古迪斯科与电子节拍，展现 Tarokiki 灵动俏皮的爵士流行律动感。",
-        "links": search_links("Deadline Disco 鸣潮"),
+        "links": {
+            "qqmusic": "https://y.qq.com/n/ryqq/songDetail/002yNnMk1XOF5w",
+            "netease": "https://music.163.com/#/song?id=3334365171",
+            "youtube": "https://www.youtube.com/watch?v=y9TOk-1TiLE",
+            "spotify": "https://open.spotify.com/track/3NAlUPuUJxqJ0g7Brejodb",
+        },
         "motif": "ripple",
     },
     {
@@ -286,9 +336,14 @@ TRACK_CATALOG = [
         "roleTag": "先约电台",
         "category": "《鸣潮》",
         "categoryKey": "wuthering-waves",
-        "releaseDate": "2025",
+        "releaseDate": "2025-07",
         "description": "轻盈如风铃般的旋律裹挟温柔耳语，像深夜里轻轻拂过耳畔的潮汐与星光。",
-        "links": search_links("万千星语 Tarokiki"),
+        "links": {
+            "qqmusic": "https://y.qq.com/n/ryqq/songDetail/003bmXtC0yneUN",
+            "netease": "https://music.163.com/#/song?id=2722452370",
+            "youtube": "https://www.youtube.com/watch?v=iz2uJd1UWmo",
+            "spotify": "https://open.spotify.com/track/4649LRs5g7oAh3n3Jy67H9",
+        },
         "motif": "moonlight",
     },
     {
@@ -307,7 +362,8 @@ TRACK_CATALOG = [
         "links": {
             "qqmusic": "https://y.qq.com/n/ryqq/songDetail/002HmvKu2Lj5OQ",
             "netease": "https://music.163.com/#/song?id=2747639949",
-            "bilibili": "https://search.bilibili.com/all?keyword=Tarokiki+%E5%BD%93%E8%93%9D%E8%89%B2%E5%9D%A0%E8%90%BD%E6%88%90%E5%A4%9C",
+            "youtube": "https://www.youtube.com/watch?v=bebzgo7cgMI",
+            "spotify": "https://open.spotify.com/track/5rl2bfo6TxkvQj1kroAC5f",
         },
         "motif": "moonlight",
     },
@@ -328,8 +384,8 @@ TRACK_CATALOG = [
         "links": {
             "qqmusic": "https://y.qq.com/n/ryqq/songDetail/002lmk6D3XxnnD",
             "netease": "https://music.163.com/#/song?id=2722447989",
-            "bilibili": "https://search.bilibili.com/all?keyword=Tarokiki+%E8%87%B4%E4%BB%A5%E6%97%A0%E5%90%8D%E7%9A%84%E6%8A%97%E4%BA%89%E8%80%85",
-            "youtube": "https://www.youtube.com/results?search_query=Ode+to+the+Nameless+Martyr+Tarokiki",
+            "youtube": "https://www.youtube.com/watch?v=AuMcCiwNazo",
+            "spotify": "https://open.spotify.com/track/6YXIAkhAOZLORYLTC0ZqRg",
         },
         "motif": "stage",
     },
@@ -347,7 +403,12 @@ TRACK_CATALOG = [
         "categoryKey": "wuthering-waves",
         "releaseDate": "2025-07",
         "description": "收录于《无名长诗》的坚定回响，以克制而笃定的声线回应命运之问。",
-        "links": search_links("我做出我的解答 鸣潮"),
+        "links": {
+            "qqmusic": "https://y.qq.com/n/ryqq/songDetail/001Umypw2W5qoA",
+            "netease": "https://music.163.com/#/song?id=2722453169",
+            "youtube": "https://www.youtube.com/watch?v=wzA6mzJqD5g",
+            "spotify": "https://open.spotify.com/track/1GQhxS4l3t3c7YGPo7Jr2H",
+        },
         "motif": "stage",
     },
     {
@@ -362,9 +423,14 @@ TRACK_CATALOG = [
         "roleTag": "黎那汐塔 · 酣欢荣耀",
         "category": "《鸣潮》",
         "categoryKey": "wuthering-waves",
-        "releaseDate": "2025",
+        "releaseDate": "2025-06",
         "description": "微光闪烁般的独白乐章，也是游戏内可珍藏于留声奏者的动人旋律。",
-        "links": search_links("烁星的独白 鸣潮"),
+        "links": {
+            "qqmusic": "https://y.qq.com/n/ryqq/songDetail/002r1FSX0qnkoD",
+            "netease": "https://music.163.com/#/song?id=2715138875",
+            "youtube": "https://www.youtube.com/watch?v=4t7Od3kE0Ws",
+            "spotify": "https://open.spotify.com/track/4bVH57gs9pBGrNfpokSHLW",
+        },
         "motif": "moonlight",
     },
     {
@@ -384,7 +450,8 @@ TRACK_CATALOG = [
         "links": {
             "qqmusic": "https://y.qq.com/n/ryqq/songDetail/000vbct71iRxKN",
             "netease": "https://music.163.com/#/song?id=2699982115",
-            "bilibili": "https://search.bilibili.com/all?keyword=Tarokiki+%E6%B0%B8%E4%B8%8D%E7%BB%93%E6%9D%9F%E7%9A%84%E6%AD%8C",
+            "youtube": "https://www.youtube.com/watch?v=zWm8BVuheJ8",
+            "spotify": "https://open.spotify.com/track/3sqgTY2pxGWaaYLN1B4B4L",
         },
         "motif": "ripple",
     },
@@ -404,7 +471,8 @@ TRACK_CATALOG = [
         "links": {
             "qqmusic": "https://y.qq.com/n/ryqq/songDetail/0016PZkP4Q1y6y",
             "netease": "https://music.163.com/#/song?id=2707023728",
-            "bilibili": "https://search.bilibili.com/all?keyword=Tarokiki+%E9%A3%8E%E8%AF%AD%E7%9A%84%E5%8D%B3%E5%85%B4%E8%88%9E%E5%AE%B4",
+            "youtube": "https://www.youtube.com/watch?v=hzXFajIulGA",
+            "spotify": "https://open.spotify.com/track/1tkG7d12oBIE5xwEozn3OH",
         },
         "motif": "ripple",
     },

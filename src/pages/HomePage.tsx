@@ -12,6 +12,7 @@ import { PlatformBadges } from '../components/PlatformBadges';
 import { useLocale } from '../context/LocaleContext';
 import { useRadioActions, useRadioPlayback } from '../context/RadioContext';
 import { localizeTrack } from '../i18n/trackTranslations';
+import { buttonHoverMotion } from '../styles/buttonStyles';
 import { resolveAsset } from '../utils/assets';
 import { preloadConcertBackdrop } from '../utils/concertBackdrop';
 import { preloadRoute } from '../utils/routePreload';
@@ -223,7 +224,7 @@ export const HomePage: React.FC<HomePageProps> = ({ gatePhase = 'entered' }) => 
                   <button
                     type="button"
                     onClick={() => playTrackById(featured.id)}
-                    className={`inline-flex items-center gap-1.5 rounded-full px-4 py-1.5 text-xs font-semibold transition-all ${
+                    className={`inline-flex items-center gap-1.5 rounded-full px-4 py-1.5 text-xs font-semibold ${buttonHoverMotion} ${
                       isFeaturedPlaying
                         ? 'bg-gradient-to-r from-[var(--color-rose)] to-[var(--color-violet)] text-white shadow-sm'
                         : 'bg-white/80 text-[var(--color-ink)] hover:bg-white hover:shadow-sm'
@@ -246,7 +247,7 @@ export const HomePage: React.FC<HomePageProps> = ({ gatePhase = 'entered' }) => 
             </div>
 
             <div className="mt-6 border-t border-[var(--color-line)] pt-5">
-              <PlatformBadges links={featured.links} />
+              <PlatformBadges track={featured} />
             </div>
 
             <Link
