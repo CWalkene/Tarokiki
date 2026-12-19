@@ -4,7 +4,7 @@ const TRAIL_CAP = 2048;
 const TRAIL_HOLD_SEC = 1.5;
 const TRAIL_LIFE_SEC = 3.6;
 const TRAIL_BUCKETS = 6;
-const MIN_POINT_DIST_SQ = 2.5 * 2.5;
+const MIN_POINT_DIST_SQ = 4 * 4;
 
 const SPARK_BUCKETS = 3;
 const SPARK_STYLES = [
@@ -190,6 +190,23 @@ export function createSparkler(sprites: SparklerSprites, maxSparks: number): Spa
     ctx.stroke();
   };
 
+  // NaN 作为子路径起点标记：NaN, x, y 表示 moveTo，其余每 4 个数为 quadraticCurveTo(cpX, cpY, endX, endY)
+  const strokeSmoothBuckets = (ctx: CanvasRenderingContext2D, buf: number[]) => {
+    ctx.beginPath();
+    let j = 0;
+    while (j < buf.length) {
+      const v = buf[j];
+      if (v !== v) {
+        ctx.moveTo(buf[j + 1], buf[j + 2]);
+        j += 3;
+      } else {
+        ctx.quadraticCurveTo(v, buf[j + 1], buf[j + 2], buf[j + 3]);
+        j += 4;
+      }
+    }
+    ctx.stroke();
+  };
+
   const renderTrail = (ctx: CanvasRenderingContext2D, compact: boolean) => {
     while (count > 0) {
       const tail = (head - count + 1 + TRAIL_CAP) % TRAIL_CAP;
@@ -201,39 +218,88 @@ export function createSparkler(sprites: SparklerSprites, maxSparks: number): Spa
 
     const tail = (head - count + 1 + TRAIL_CAP) % TRAIL_CAP;
     const fadeSpan = TRAIL_LIFE_SEC - TRAIL_HOLD_SEC;
+    let segments = 0;
+
+    // 笔画内流式生成中点二次贝塞尔曲线，跨档位时在相邻中点处 moveTo 无缝衔接
+    let strokeLen = 0;
     let prevX = 0;
     let prevY = 0;
-    let prevBucket = -1;
-    let hasPrev = false;
-    let segments = 0;
+    let prevMidX = 0;
+    let prevMidY = 0;
+    let prevAgeBucket = 0;
+    let lastEmitBucket = -1;
+
+    const emitCurve = (
+      fromX: number,
+      fromY: number,
+      cpX: number,
+      cpY: number,
+      toX: number,
+      toY: number,
+      bucket: number,
+    ) => {
+      const buf = trailBuckets[bucket];
+      if (bucket !== lastEmitBucket) buf.push(NaN, fromX, fromY);
+      buf.push(cpX, cpY, toX, toY);
+      lastEmitBucket = bucket;
+      segments++;
+    };
+
+    const feedPoint = (x: number, y: number, bucket: number) => {
+      if (strokeLen === 0) {
+        prevX = x;
+        prevY = y;
+        prevAgeBucket = bucket;
+        lastEmitBucket = -1;
+        strokeLen = 1;
+        return;
+      }
+      const midX = (prevX + x) * 0.5;
+      const midY = (prevY + y) * 0.5;
+      if (strokeLen === 1) {
+        emitCurve(prevX, prevY, (prevX + midX) * 0.5, (prevY + midY) * 0.5, midX, midY, bucket);
+      } else {
+        emitCurve(prevMidX, prevMidY, prevX, prevY, midX, midY, prevAgeBucket);
+      }
+      prevX = x;
+      prevY = y;
+      prevMidX = midX;
+      prevMidY = midY;
+      prevAgeBucket = bucket;
+      strokeLen++;
+    };
+
+    const flushStroke = () => {
+      if (strokeLen >= 2) {
+        emitCurve(
+          prevMidX,
+          prevMidY,
+          (prevMidX + prevX) * 0.5,
+          (prevMidY + prevY) * 0.5,
+          prevX,
+          prevY,
+          prevAgeBucket,
+        );
+      }
+      strokeLen = 0;
+      lastEmitBucket = -1;
+    };
 
     for (let n = 0; n < count; n++) {
       const i = (tail + n) % TRAIL_CAP;
-      const x = px[i];
-      const y = py[i];
-      if (!hasPrev || pBreak[i]) {
-        prevX = x;
-        prevY = y;
-        prevBucket = -1;
-        hasPrev = true;
-        continue;
-      }
       const age = clock - pt[i];
       const k = age <= TRAIL_HOLD_SEC ? 0 : (age - TRAIL_HOLD_SEC) / fadeSpan;
       const bucket = Math.min(TRAIL_BUCKETS - 1, (k * TRAIL_BUCKETS) | 0);
-      const buf = trailBuckets[bucket];
-      if (bucket !== prevBucket) buf.push(NaN, prevX, prevY);
-      buf.push(x, y);
-      prevX = x;
-      prevY = y;
-      prevBucket = bucket;
-      segments++;
+      if (pBreak[i]) {
+        flushStroke();
+      }
+      feedPoint(px[i], py[i], bucket);
     }
 
     if (drawing && count > 0 && (tipX !== lastX || tipY !== lastY)) {
-      trailBuckets[0].push(NaN, lastX, lastY, tipX, tipY);
-      segments++;
+      feedPoint(tipX, tipY, 0);
     }
+    flushStroke();
 
     if (segments === 0) return;
 
@@ -243,7 +309,7 @@ export function createSparkler(sprites: SparklerSprites, maxSparks: number): Spa
         const buf = trailBuckets[b];
         if (buf.length === 0) continue;
         ctx.strokeStyle = pass.styles[b];
-        strokeBuckets(ctx, buf);
+        strokeSmoothBuckets(ctx, buf);
       }
     }
   };
