@@ -5,6 +5,7 @@ import { scheduleIdleTask, type IdleDeadlineLike } from '../../utils/idle';
 import { getViewportSize } from '../../utils/viewport';
 import { launchGrandSalvo, launchOpeningShow } from './choreography';
 import { THERMAL_RAMPS, bakeRamps } from './ramps';
+import { createSparkler } from './sparkler';
 import {
   computeMessageSchedule,
   filterGlyphPointsForSpan,
@@ -79,6 +80,10 @@ export function createFireworksEngine(deps: FireworksEngineDeps): FireworksEngin
   } = deps;
 
   const { atlas: rampAtlas, ramps } = bakeRamps();
+  const sparkler = createSparkler(
+    { atlas: rampAtlas, glow: ramps[0].coreFlash, core: ramps[0].sprites[0] },
+    getViewportSize().vw < 768 ? 220 : 360,
+  );
   const glyphCache = new Map<string, GlyphSample>();
   const getGlyph = (char: string, latin: boolean) => {
     const cacheKey = `${latin ? 'L' : 'H'}:${char}`;
@@ -1233,12 +1238,62 @@ export function createFireworksEngine(deps: FireworksEngineDeps): FireworksEngin
     wakeLoop();
   };
 
+  // 轻点在抬起时发射烟花；按住拖动超过阈值则转为仙女棒光绘，避免写字时每笔都误发烟花
+  let gesturePointerId: number | null = null;
+  let gestureStartX = 0;
+  let gestureStartY = 0;
+  let gestureIsSparkler = false;
+
+  const resetGesture = () => {
+    gesturePointerId = null;
+    if (gestureIsSparkler) sparkler.end();
+    gestureIsSparkler = false;
+  };
+
   const handlePointerDown = (event: PointerEvent) => {
     soundEngineRef.current?.unlockFromUserGesture();
     if (!activeRef.current || !clickToLaunchRef.current || event.button > 0) return;
+    if (gesturePointerId !== null) return;
     const target = event.target as HTMLElement | null;
     if (target?.closest(INTERACTIVE_SELECTOR)) return;
-    launchAt(event.clientX, event.clientY);
+    gesturePointerId = event.pointerId;
+    gestureStartX = event.clientX;
+    gestureStartY = event.clientY;
+    gestureIsSparkler = false;
+  };
+
+  const handlePointerMove = (event: PointerEvent) => {
+    if (event.pointerId !== gesturePointerId) return;
+    if (!activeRef.current) {
+      resetGesture();
+      return;
+    }
+    if (!gestureIsSparkler) {
+      const dx = event.clientX - gestureStartX;
+      const dy = event.clientY - gestureStartY;
+      const threshold = event.pointerType === 'touch' ? 10 : 6;
+      if (dx * dx + dy * dy < threshold * threshold) return;
+      gestureIsSparkler = true;
+      sparkler.begin(gestureStartX, gestureStartY);
+    }
+    const coalesced = event.getCoalescedEvents?.();
+    if (coalesced && coalesced.length > 0) {
+      for (const e of coalesced) sparkler.extend(e.clientX, e.clientY);
+    } else {
+      sparkler.extend(event.clientX, event.clientY);
+    }
+    wakeLoop();
+  };
+
+  const handlePointerEnd = (event: PointerEvent) => {
+    if (event.pointerId !== gesturePointerId) return;
+    const shouldLaunch =
+      event.type === 'pointerup' &&
+      !gestureIsSparkler &&
+      activeRef.current &&
+      clickToLaunchRef.current;
+    resetGesture();
+    if (shouldLaunch) launchAt(gestureStartX, gestureStartY);
   };
 
   // iOS Safari 中 pointerdown 不一定被视为有效音频激活手势，需同时在 touchend / pointerup / click 中解锁
@@ -1251,6 +1306,9 @@ export function createFireworksEngine(deps: FireworksEngineDeps): FireworksEngin
     });
   };
   window.addEventListener('pointerdown', handlePointerDown, true);
+  window.addEventListener('pointermove', handlePointerMove, { capture: true, passive: true });
+  window.addEventListener('pointerup', handlePointerEnd, true);
+  window.addEventListener('pointercancel', handlePointerEnd, true);
   window.addEventListener('touchend', handleSoftGestureUnlock, true);
   window.addEventListener('pointerup', handleSoftGestureUnlock, true);
   window.addEventListener('click', handleCommittedGestureUnlock, true);
@@ -1338,6 +1396,9 @@ export function createFireworksEngine(deps: FireworksEngineDeps): FireworksEngin
       glows.length = 0;
       clearAuthorTimer();
       setAuthor(null);
+      gesturePointerId = null;
+      gestureIsSparkler = false;
+      sparkler.clear();
     }
 
     if (isActiveNow && !pausedRef.current && !document.hidden) {
@@ -1531,7 +1592,8 @@ export function createFireworksEngine(deps: FireworksEngineDeps): FireworksEngin
 
     ctx.clearRect(0, 0, width, height);
 
-    const hasParticles = rockets.length > 0 || sparks.length > 0 || glows.length > 0;
+    const hasParticles =
+      rockets.length > 0 || sparks.length > 0 || glows.length > 0 || sparkler.hasContent();
     if (!hasParticles) {
       inTick = false;
       if (isActiveNow && rafId === null) {
@@ -1935,6 +1997,8 @@ export function createFireworksEngine(deps: FireworksEngineDeps): FireworksEngin
         ctx.stroke();
       }
     }
+
+    sparkler.render(ctx, dt, isMobilePortrait);
     inTick = false;
   };
 
@@ -1951,6 +2015,9 @@ export function createFireworksEngine(deps: FireworksEngineDeps): FireworksEngin
     window.removeEventListener('orientationchange', resize);
     window.visualViewport?.removeEventListener('resize', resize);
     window.removeEventListener('pointerdown', handlePointerDown, true);
+    window.removeEventListener('pointermove', handlePointerMove, true);
+    window.removeEventListener('pointerup', handlePointerEnd, true);
+    window.removeEventListener('pointercancel', handlePointerEnd, true);
     window.removeEventListener('touchend', handleSoftGestureUnlock, true);
     window.removeEventListener('pointerup', handleSoftGestureUnlock, true);
     window.removeEventListener('click', handleCommittedGestureUnlock, true);

@@ -628,7 +628,7 @@ export const TRANSLATIONS: Record<Locale, TranslationDictionary> = {
       unitSeconds: '秒',
       clockUnavailable: '暂时无法校准网络时间，请检查网络连接',
       clockSyncing: '正在校准网络时间…',
-      skyTapHint: '点击夜空任意处即可点亮专属烟花',
+      skyTapHint: '点击夜空点亮专属烟花，按住滑动用仙女棒写字画画',
       backToClock: '返回正计时',
       replayShow: '重温烟花秀',
       debug: {
@@ -1020,7 +1020,7 @@ export const TRANSLATIONS: Record<Locale, TranslationDictionary> = {
       unitSeconds: ' seconds',
       clockUnavailable: 'Unable to sync network time. Please check your connection.',
       clockSyncing: 'Syncing network clock…',
-      skyTapHint: 'Tap anywhere in the night sky to launch a firework',
+      skyTapHint: 'Tap the sky to launch a firework, or drag to draw with a sparkler',
       backToClock: 'Back to Clock',
       replayShow: 'Replay Fireworks',
       debug: {
