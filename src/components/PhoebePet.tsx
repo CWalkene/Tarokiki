@@ -5,6 +5,7 @@ import { useLocale } from '../context/LocaleContext';
 import { useRadioActions } from '../context/RadioContext';
 import { useAnimatedMount, useDismissableLayer } from '../hooks/useOverlay';
 import { resolveAsset } from '../utils/assets';
+import { useHoliday } from '../utils/holidays';
 import { phoebeVoice } from '../utils/phoebeVoice';
 import { recordPhoebeTap, recordPhoebeThrow } from '../utils/siteTelemetry';
 import { collectTextPlatforms, type TextPlatform } from '../utils/textPlatforms';
@@ -52,6 +53,7 @@ export const PhoebePet: React.FC<PhoebePetProps> = ({ ready = true }) => {
   const { pathname } = useLocation();
   const { t } = useLocale();
   const { setDucking } = useRadioActions();
+  const isChristmas = useHoliday('christmas');
   const [phase, setPhase] = useState<PetPhase>('hidden');
   const [isDragging, setIsDragging] = useState(false);
   const [isDismissing, setIsDismissing] = useState(false);
@@ -1335,7 +1337,9 @@ export const PhoebePet: React.FC<PhoebePetProps> = ({ ready = true }) => {
             }
           >
             <img
-              src={resolveAsset('images/phoebe-chibi.webp')}
+              src={resolveAsset(
+                isChristmas ? 'images/phoebe-chibi-xmas.webp' : 'images/phoebe-chibi.webp',
+              )}
               alt={t.phoebe.imgAlt}
               draggable={false}
               decoding="async"

@@ -5,6 +5,7 @@ import { useLocale } from '../context/LocaleContext';
 import { useRadioActions } from '../context/RadioContext';
 import { ARTIST_LINKS } from '../data/siteData';
 import { ambientNoiseEngine } from '../utils/ambientNoiseAudio';
+import { useHoliday } from '../utils/holidays';
 import { preloadConcertBackdrop } from '../utils/concertBackdrop';
 import { scheduleIdleTask } from '../utils/idle';
 import { isRouteReady, preloadNonLiveRoutes, preloadRoute } from '../utils/routePreload';
@@ -17,6 +18,7 @@ import {
 import { forceScrollToTop } from '../utils/scroll';
 import { StarSparkle } from './EditorialOrnaments';
 import { LanguageToggle } from './LanguageToggle';
+import { SnowCap } from './SnowCap';
 
 const NAV_ROUTES = [
   { to: '/', key: 'home' },
@@ -57,6 +59,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
   const navigate = useNavigate();
   const { ensureTrackPlaying } = useRadioActions();
   const { locale, isEn, t } = useLocale();
+  const isChristmas = useHoliday('christmas');
 
   const navItems = useMemo(
     () => NAV_ROUTES.map((item) => ({ to: item.to, label: t.nav[item.key] })),
@@ -579,8 +582,9 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
         <nav
           data-primary-nav="true"
           aria-label={t.common.primaryNavAriaLabel}
-          className="glass-card mx-auto max-w-[460px] rounded-full p-1"
+          className="glass-card relative mx-auto max-w-[460px] rounded-full p-1"
         >
+          {isChristmas && <SnowCap variant="mobile-nav" />}
           <div ref={mobileNavRef} className="relative grid grid-cols-5 items-center">
             <span
               aria-hidden="true"
@@ -636,7 +640,8 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
         className="sticky top-0 z-40 hidden w-full pt-[env(safe-area-inset-top,0px)] md:block"
       >
         <div className="relative mx-auto max-w-[1200px] pt-4 pr-[max(2rem,env(safe-area-inset-right,0px))] pl-[max(2rem,env(safe-area-inset-left,0px))]">
-          <div className="glass-card flex h-[68px] items-center justify-between gap-6 rounded-full px-8">
+          <div className="glass-card relative flex h-[68px] items-center justify-between gap-6 rounded-full px-8">
+            {isChristmas && <SnowCap variant="desktop-header" />}
             <Link
               to="/"
               aria-label={t.common.homeAriaLabel}
@@ -749,7 +754,8 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
       {!isFocusedToolLayout && (
         <footer className="mt-24 pr-[max(1rem,env(safe-area-inset-right,0px))] pb-[calc(5.5rem+env(safe-area-inset-bottom,0px))] pl-[max(1rem,env(safe-area-inset-left,0px))] md:pr-[max(2rem,env(safe-area-inset-right,0px))] md:pb-[max(3rem,env(safe-area-inset-bottom,0px))] md:pl-[max(2rem,env(safe-area-inset-left,0px))]">
         <div className="mx-auto max-w-[1200px]">
-          <div className="glass-card-warm rounded-[2.5rem] p-7 sm:p-8 md:p-14">
+          <div className="glass-card-warm relative rounded-[2.5rem] p-7 sm:p-8 md:p-14">
+            {isChristmas && <SnowCap variant="footer" />}
             <div className="flex flex-col gap-10 md:flex-row md:items-center md:justify-between md:gap-12">
               <div className="min-w-0">
                 <div className="flex items-center gap-2">

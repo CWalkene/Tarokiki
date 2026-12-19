@@ -2,6 +2,7 @@ import React, { Suspense, lazy, useEffect, useLayoutEffect, useRef, useState } f
 import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { DreamyBackdrop } from './components/DreamyBackdrop';
 import { ErrorBoundary } from './components/ErrorBoundary';
+import { SnowEffect } from './components/SnowEffect';
 import { Layout } from './components/Layout';
 import { OpeningGate } from './components/OpeningGate';
 import { PomodoroTabSync } from './components/PomodoroTabSync';
@@ -108,6 +109,7 @@ const AppShell: React.FC = () => {
   return (
     <>
       <DreamyBackdrop />
+      <SnowEffect />
       {gatePhase !== 'entered' && (
         <OpeningGate onStartMorph={handleStartMorph} onMorphComplete={handleMorphComplete} />
       )}
