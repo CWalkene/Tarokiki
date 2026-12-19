@@ -857,7 +857,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
               href="https://beian.miit.gov.cn/"
               target="_blank"
               rel="noopener noreferrer"
-              className="transition-colors hover:text-[var(--color-ink-soft)]"
+              className="select-none transition-colors hover:text-[var(--color-ink-soft)]"
             >
               粤ICP备2026210615号
             </a>
