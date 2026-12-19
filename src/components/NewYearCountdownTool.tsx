@@ -813,7 +813,7 @@ export const NewYearCountdownTool: React.FC = () => {
           className="ny-stage-shell flex w-full flex-col items-center"
         >
           {/* 主标题（保持大字号渲染，跨年时纯 GPU 缩小，避免逐帧重排与发糊） */}
-          <div className="ny-header-scale">
+          <div className="ny-header-scale page-rise [--page-rise-delay:70ms]">
             <p className="script text-2xl text-[var(--color-rose)] sm:text-3xl">
               {isNewYear ? t.countdown.welcomeEyebrow : t.countdown.countingEyebrow}
             </p>
@@ -835,7 +835,7 @@ export const NewYearCountdownTool: React.FC = () => {
           {/* 全屏无边框通透悬浮滚轮计时（时 : 分 : 秒） */}
           <div
             aria-live="off"
-            className="ny-clock-scale ny-clock-glow mt-7 flex items-center justify-center gap-2 sm:mt-10 sm:gap-4 md:gap-6"
+            className="ny-clock-scale ny-clock-glow page-rise mt-7 flex items-center justify-center gap-2 [--page-rise-delay:140ms] sm:mt-10 sm:gap-4 md:gap-6"
           >
             <RollingSegment
               value={displayHours}
@@ -862,7 +862,7 @@ export const NewYearCountdownTool: React.FC = () => {
             />
           </div>
 
-          <div className="ny-footer-lift flex flex-col items-center">
+          <div className="ny-footer-lift page-rise flex flex-col items-center [--page-rise-delay:210ms]">
             {!clockReady && (
               <p role="status" className="font-body mt-4 text-xs text-[var(--color-ink-mute)]">
                 {clockUnavailable ? t.countdown.clockUnavailable : t.countdown.clockSyncing}

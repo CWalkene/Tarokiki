@@ -27,7 +27,7 @@ export const AboutPage: React.FC = () => {
   return (
     <div className="mt-10 md:mt-16">
       {/* 刊物式页眉与代表签名 */}
-      <header className="fade-up flex flex-col items-start gap-6 sm:flex-row sm:items-center sm:gap-9">
+      <header className="page-rise flex flex-col items-start gap-6 sm:flex-row sm:items-center sm:gap-9">
         <div className="relative shrink-0">
           <div
             data-tarokiki-avatar="true"
@@ -68,8 +68,8 @@ export const AboutPage: React.FC = () => {
       <div className="hairline my-10" />
 
       {/* 故事（首字下沉）+ 结构化档案卡 */}
-      <section className="grid items-start gap-8 md:grid-cols-12 md:gap-10">
-        <article className="glass-card-warm fade-up rounded-[2.5rem] p-8 md:col-span-7 md:p-12">
+      <section className="page-rise-list grid items-start gap-8 md:grid-cols-12 md:gap-10">
+        <article className="glass-card-warm rounded-[2.5rem] p-8 md:col-span-7 md:p-12">
           <p className="script text-xl text-[var(--color-rose)]">{t.about.storyEyebrow}</p>
           <h2 className="font-display mt-1 text-3xl font-medium text-[var(--color-ink)]">
             {t.about.storyTitle}
@@ -91,7 +91,7 @@ export const AboutPage: React.FC = () => {
           </div>
         </article>
 
-        <aside className="glass-card fade-up rounded-[2.5rem] p-8 md:col-span-5 md:p-10">
+        <aside className="glass-card rounded-[2.5rem] p-8 md:col-span-5 md:p-10">
           <p className="script text-xl text-[var(--color-rose)]">{t.about.factsEyebrow}</p>
           <h2 className="font-display mt-1 text-3xl font-medium text-[var(--color-ink)]">
             {t.about.factsTitle}
@@ -113,7 +113,7 @@ export const AboutPage: React.FC = () => {
       </section>
 
       {/* 音乐旅程时间线 */}
-      <section className="mt-20">
+      <section className="page-rise mt-20 [--page-rise-delay:280ms]">
         <p className="script text-xl text-[var(--color-rose)]">{t.about.timelineEyebrow}</p>
         <h2 className="font-display mt-1 text-3xl font-medium text-[var(--color-ink)]">
           {t.about.timelineTitle}
@@ -143,7 +143,7 @@ export const AboutPage: React.FC = () => {
       </section>
 
       {/* 外部收听与关注导航 */}
-      <section className="mt-20">
+      <section className="page-rise mt-20 [--page-rise-delay:350ms]">
         <p className="script text-xl text-[var(--color-rose)]">{t.about.channelsEyebrow}</p>
         <h2 className="font-display mt-1 text-3xl font-medium text-[var(--color-ink)]">
           {t.about.channelsTitle}

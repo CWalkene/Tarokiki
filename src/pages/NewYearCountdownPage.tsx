@@ -32,7 +32,7 @@ export const NewYearCountdownPage: React.FC = () => {
       className="ny-countdown-page relative flex flex-1 flex-col pt-4 pb-[calc(4.75rem+env(safe-area-inset-bottom,0px))] md:pt-8 md:pb-10"
     >
       {/* 顶部返回工具列表导航 */}
-      <div data-countdown-hideable="true" className="relative z-10 flex items-center">
+      <div data-countdown-hideable="true" className="page-rise relative z-10 flex items-center">
         <Link
           to="/tools"
           data-portal-to="/tools"

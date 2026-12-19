@@ -395,7 +395,7 @@ export const FeibaPomodoroPage: React.FC = () => {
   return (
     <div className="relative z-10 flex flex-1 flex-col pt-4 pb-[calc(5.25rem+env(safe-area-inset-bottom,0px))] md:pt-8 md:pb-12">
       {/* 顶部返回按钮 */}
-      <div className="flex flex-wrap items-center justify-between gap-2 sm:gap-3">
+      <div className="page-rise flex flex-wrap items-center justify-between gap-2 sm:gap-3">
         <Link
           to="/tools"
           className="glass-card inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-3.5 py-2 text-xs font-medium text-[var(--color-ink-soft)] transition-all hover:-translate-x-0.5 hover:text-[var(--color-ink)] sm:px-4 sm:text-[13px]"
@@ -410,7 +410,7 @@ export const FeibaPomodoroPage: React.FC = () => {
         aria-label={t.pomodoro.sectionAriaLabel}
         className="mx-auto flex w-full max-w-xl flex-1 flex-col items-center justify-center py-5 md:py-7"
       >
-        <header className="fade-up text-center">
+        <header className="page-rise text-center [--page-rise-delay:70ms]">
           <p className="eyebrow inline-flex items-center gap-2">
             <StarSparkle size={12} className="text-[var(--color-rose)]" />
             <span>{t.pomodoro.eyebrow}</span>
@@ -435,7 +435,7 @@ export const FeibaPomodoroPage: React.FC = () => {
           onPointerUp={(e) => finishDialPointer(e, false)}
           onPointerCancel={(e) => finishDialPointer(e, true)}
           onKeyDown={handleDialKeyDown}
-          className={`group relative mt-5 flex h-[336px] w-[336px] touch-none select-none items-center justify-center rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-rose)] sm:mt-6 sm:h-[428px] sm:w-[428px] ${
+          className={`page-rise group relative mt-5 flex h-[336px] w-[336px] touch-none select-none items-center justify-center rounded-full [--page-rise-delay:140ms] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-rose)] sm:mt-6 sm:h-[428px] sm:w-[428px] ${
             isDraggingDial
               ? 'cursor-grabbing'
               : canRotate
@@ -707,7 +707,7 @@ export const FeibaPomodoroPage: React.FC = () => {
         </div>
 
         {/* 倒计时数字与状态 */}
-        <div className="relative z-30 mt-4 text-center sm:mt-5">
+        <div className="page-rise relative z-30 mt-4 text-center [--page-rise-delay:210ms] sm:mt-5">
           <div
             role="timer"
             aria-live="off"
@@ -736,7 +736,7 @@ export const FeibaPomodoroPage: React.FC = () => {
           role="group"
           aria-label={t.pomodoro.presetsAriaLabel}
           aria-disabled={isLocked}
-          className={`mt-5 flex flex-wrap items-center justify-center gap-2 transition-opacity duration-300 ${
+          className={`mt-5 flex flex-wrap items-center justify-center gap-2 transition-opacity duration-300 *:[--page-rise-delay:280ms] ${
             isLocked ? 'pointer-events-none opacity-45' : 'opacity-100'
           }`}
         >
@@ -748,7 +748,7 @@ export const FeibaPomodoroPage: React.FC = () => {
                 type="button"
                 disabled={isLocked}
                 onClick={() => handleSelectPreset(minutes)}
-                className={`cursor-pointer rounded-full px-3.5 py-1.5 text-xs font-medium tabular-nums transition-all sm:px-4 sm:text-[13px] ${
+                className={`page-rise cursor-pointer rounded-full px-3.5 py-1.5 text-xs font-medium tabular-nums transition-all sm:px-4 sm:text-[13px] ${
                   active
                     ? 'border border-[var(--color-rose)]/80 bg-[linear-gradient(135deg,rgba(232,164,189,0.28),rgba(232,200,152,0.24))] text-[var(--color-ink)] shadow-[0_6px_18px_-8px_rgba(201,117,149,0.45)]'
                     : 'glass-card text-[var(--color-ink-soft)] hover:text-[var(--color-ink)]'
@@ -761,7 +761,7 @@ export const FeibaPomodoroPage: React.FC = () => {
         </div>
 
         {/* 主操作按钮组 */}
-        <div className="relative z-30 mt-6 flex flex-wrap items-center justify-center gap-3">
+        <div className="page-rise relative z-30 mt-6 flex flex-wrap items-center justify-center gap-3 [--page-rise-delay:350ms]">
           {isRinging ? (
             <button
               type="button"

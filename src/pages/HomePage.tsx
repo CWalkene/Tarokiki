@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowUpRight, Pause, Play } from 'lucide-react';
 import {
@@ -30,11 +30,12 @@ export const HomePage: React.FC<HomePageProps> = ({ gatePhase = 'entered' }) => 
   const featured = rawFeatured ? localizeTrack(rawFeatured, locale) : undefined;
   const isFeaturedPlaying = Boolean(featured && currentTrack?.id === featured.id && isPlaying);
   const hideSharedDuringMorph = gatePhase !== 'entered';
+  const [animateCover] = useState(() => gatePhase === 'entered');
 
   return (
     <div>
       {/* Hero：星尘暖玻璃杂志封面 */}
-      <section className="glass-card-warm relative mt-6 overflow-hidden rounded-[2.5rem] md:rounded-[3rem]">
+      <section className={`glass-card-warm relative mt-6 overflow-hidden rounded-[2.5rem] md:rounded-[3rem] ${animateCover ? 'page-rise' : ''}`}>
         {gatePhase !== 'idle' && <StarfieldCanvas />}
 
         <div className="relative px-6 pt-12 pb-24 text-center sm:pt-20 md:px-16 md:pt-32 md:pb-36">
@@ -141,7 +142,7 @@ export const HomePage: React.FC<HomePageProps> = ({ gatePhase = 'entered' }) => 
 
       {/* Featured Track：本期主打不对称杂志双栏 */}
       {featured && (
-        <section className="fade-up mt-20 grid items-center gap-10 md:mt-32 md:grid-cols-12 md:gap-12">
+        <section className={`mt-20 grid items-center gap-10 md:mt-32 md:grid-cols-12 md:gap-12 ${hideSharedDuringMorph ? '' : 'page-rise [--page-rise-delay:140ms]'}`}>
           <div className="md:col-span-5">
             <p className="script mb-3 text-2xl text-[var(--color-rose)]">
               {t.home.featuredTrackLabel}
@@ -260,7 +261,7 @@ export const HomePage: React.FC<HomePageProps> = ({ gatePhase = 'entered' }) => 
       )}
 
       {/* 诗意引言收尾卡片 */}
-      <section className="fade-up mt-24 mb-8 md:mt-32">
+      <section className={`mt-24 mb-8 md:mt-32 ${hideSharedDuringMorph ? '' : 'page-rise [--page-rise-delay:210ms]'}`}>
         <div className="glass-card-warm relative overflow-hidden rounded-[2.5rem] px-8 py-16 text-center md:px-16 md:py-24">
           <PaperPlaneIcon
             size={36}

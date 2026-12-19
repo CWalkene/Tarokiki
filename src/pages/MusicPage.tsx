@@ -45,7 +45,7 @@ export const MusicPage: React.FC = () => {
   return (
     <div className="mt-10 md:mt-16">
       {/* 刊物式页眉 */}
-      <header className="fade-up max-w-3xl">
+      <header className="page-rise max-w-3xl">
         <p className="eyebrow inline-flex items-center gap-2">
           <StarSparkle size={12} className="text-[var(--color-rose)]" />
           <span>{t.music.eyebrow}</span>
@@ -93,11 +93,11 @@ export const MusicPage: React.FC = () => {
 
       {/* 编号式作品档案列表 */}
       {isLoadingList ? (
-        <div className="glass-card rounded-[2rem] p-14 text-center text-sm text-[var(--color-ink-soft)]">
+        <div className="glass-card page-rise rounded-[2rem] p-14 text-center text-sm text-[var(--color-ink-soft)] [--page-rise-delay:140ms]">
           {t.music.loading}
         </div>
       ) : filteredTracks.length === 0 ? (
-        <div className="glass-card rounded-[2rem] px-8 py-14 text-center md:py-16">
+        <div className="glass-card page-rise rounded-[2rem] px-8 py-14 text-center [--page-rise-delay:140ms] md:py-16">
           <StarSparkle size={18} className="mx-auto text-[var(--color-rose)]" />
           <p className="font-display mt-3 text-xl font-medium text-[var(--color-ink)] md:text-2xl">
             {t.music.emptyTitle(filters.find((f) => f.value === activeCategory)?.label ?? '')}
@@ -114,7 +114,7 @@ export const MusicPage: React.FC = () => {
           </button>
         </div>
       ) : (
-        <section className="space-y-6">
+        <section className="page-rise-list space-y-6">
           {filteredTracks.map((track) => {
             const isCurrent = currentTrack?.id === track.id;
             return (

@@ -63,7 +63,7 @@ export const ToolsPage: React.FC = () => {
   return (
     <div className="mt-10 md:mt-16">
       {/* 极简刊物页眉 */}
-      <header className="fade-up max-w-3xl">
+      <header className="page-rise max-w-3xl">
         <p className="eyebrow inline-flex items-center gap-2">
           <StarSparkle size={12} className="text-[var(--color-rose)]" />
           <span>{t.tools.eyebrow}</span>
@@ -76,7 +76,7 @@ export const ToolsPage: React.FC = () => {
       <div className="hairline my-8 md:my-10" />
 
       {/* 极简工具列表网格 */}
-      <section aria-label={t.tools.listAriaLabel} className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+      <section aria-label={t.tools.listAriaLabel} className="page-rise-list grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
         {toolCards.map((tool) => (
           <Link
             key={tool.id}
@@ -90,7 +90,7 @@ export const ToolsPage: React.FC = () => {
             }}
             onMouseEnter={() => void preloadRoute(tool.to)}
             onFocus={() => void preloadRoute(tool.to)}
-            className={`glass-card group fade-up relative flex items-center justify-between gap-4 rounded-[1.5rem] px-6 py-5 transition-all duration-300 hover:-translate-y-0.5 hover:shadow-[0_20px_44px_-20px_rgba(184,154,196,0.44)] ${
+            className={`glass-card group relative flex items-center justify-between gap-4 rounded-[1.5rem] px-6 py-5 transition-all duration-300 hover:-translate-y-0.5 hover:shadow-[0_20px_44px_-20px_rgba(184,154,196,0.44)] ${
               tool.pinned ? '!border-2 !border-[var(--color-rose)]/85' : ''
             }`}
           >

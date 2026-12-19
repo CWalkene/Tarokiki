@@ -587,7 +587,7 @@ export const ReceiptPrinterPage: React.FC = () => {
 
   return (
     <div className="mt-6 md:mt-14">
-      <div className="fade-up flex flex-wrap items-center justify-between gap-3">
+      <div className="page-rise flex flex-wrap items-center justify-between gap-3">
         <Link
           to="/tools"
           className="inline-flex items-center gap-1.5 text-xs font-medium tracking-[0.14em] text-[var(--color-ink-muted)] transition-colors hover:text-[var(--color-rose-deep)]"
@@ -601,7 +601,7 @@ export const ReceiptPrinterPage: React.FC = () => {
         </span>
       </div>
 
-      <header className="fade-up mt-4 max-w-3xl">
+      <header className="page-rise mt-4 max-w-3xl [--page-rise-delay:70ms]">
         <h1 className="font-display page-title text-3xl font-medium text-[var(--color-ink)] sm:text-4xl md:text-5xl">
           {rp.title}
         </h1>
@@ -612,9 +612,9 @@ export const ReceiptPrinterPage: React.FC = () => {
 
       <div className="hairline my-6 md:my-9" />
 
-      <div className="grid items-start gap-7 lg:grid-cols-[380px_minmax(0,1fr)] lg:gap-8">
+      <div className="page-rise-list grid items-start gap-7 lg:grid-cols-[380px_minmax(0,1fr)] lg:gap-8">
         {/* 左侧：复古热敏小票机 */}
-        <section className="fade-up flex flex-col items-center">
+        <section className="flex flex-col items-center">
           <div
             className={`receipt-printer-body relative z-20 w-full max-w-[360px] rounded-[1.6rem] p-4 pb-5 sm:rounded-[1.75rem] sm:p-5 sm:pb-6 ${
               status === 'printing' ? 'is-printing' : ''
@@ -849,7 +849,7 @@ export const ReceiptPrinterPage: React.FC = () => {
         </section>
 
         {/* 右侧：桌面已撕下的小票堆 */}
-        <section className="receipt-desk glass-card fade-up min-h-[340px] min-w-0 rounded-[1.6rem] p-4 sm:rounded-[1.75rem] sm:p-6 md:p-7">
+        <section className="receipt-desk glass-card min-h-[340px] min-w-0 rounded-[1.6rem] p-4 sm:rounded-[1.75rem] sm:p-6 md:p-7">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <h2 className="font-display text-xl font-medium text-[var(--color-ink)] sm:text-2xl">

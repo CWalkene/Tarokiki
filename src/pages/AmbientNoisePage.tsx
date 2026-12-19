@@ -127,7 +127,7 @@ export const AmbientNoisePage: React.FC = () => {
 
       <div className="relative z-10 flex flex-1 flex-col pt-4 pb-[calc(5.25rem+env(safe-area-inset-bottom,0px))] md:pt-8 md:pb-12">
         {/* 顶部返回与全局控制栏 */}
-        <div className="flex flex-wrap items-center justify-between gap-2 sm:gap-3">
+        <div className="page-rise flex flex-wrap items-center justify-between gap-2 sm:gap-3">
           <Link
             to="/tools"
             data-portal-to="/tools"
@@ -181,7 +181,7 @@ export const AmbientNoisePage: React.FC = () => {
         </div>
 
         {/* 刊物风页眉 */}
-        <header className="fade-up mt-8 max-w-2xl md:mt-12">
+        <header className="page-rise mt-8 max-w-2xl [--page-rise-delay:70ms] md:mt-12">
           <p className="eyebrow inline-flex items-center gap-2">
             <StarSparkle size={12} className="text-[var(--color-rose)]" />
             <span>{t.ambient.eyebrow}</span>
@@ -197,7 +197,7 @@ export const AmbientNoisePage: React.FC = () => {
         {/* 四选一声音场景卡片 */}
         <section
           aria-label={t.ambient.sectionAriaLabel}
-          className="mt-8 grid gap-4 sm:grid-cols-2 lg:mt-10 lg:gap-5"
+          className="page-rise-list mt-8 grid gap-4 sm:grid-cols-2 lg:mt-10 lg:gap-5"
         >
           {scenes.map((scene) => {
             const isSelected = activeScene === scene.id;

@@ -710,7 +710,7 @@ export const RadixLabPage: React.FC = () => {
 
       <div className="relative z-10 flex flex-1 flex-col pt-4 pb-[calc(5.5rem+env(safe-area-inset-bottom,0px))] md:pt-8 md:pb-16">
         {/* 顶部返回按钮 */}
-        <div className="flex items-center">
+        <div className="page-rise flex items-center">
           <Link
             to="/tools"
             data-portal-to="/tools"
@@ -722,7 +722,7 @@ export const RadixLabPage: React.FC = () => {
         </div>
 
         {/* 刊物风暗夜页眉 */}
-        <header className="fade-up mt-7 max-w-3xl md:mt-10">
+        <header className="page-rise mt-7 max-w-3xl [--page-rise-delay:70ms] md:mt-10">
           <p className="eyebrow inline-flex items-center gap-2">
             <StarSparkle size={12} className="text-[var(--color-rose)]" />
             <span>{t.radix.eyebrow}</span>
@@ -738,7 +738,7 @@ export const RadixLabPage: React.FC = () => {
         {/* 主交互区 */}
         <div
           aria-label={t.radix.sectionAriaLabel}
-          className="mt-7 flex flex-col gap-5 lg:mt-9 lg:gap-6"
+          className="page-rise-list mt-7 flex flex-col gap-5 lg:mt-9 lg:gap-6"
         >
           {/* 核心星轨输入控制台 */}
           <section className="glass-card-strong relative overflow-hidden rounded-[1.85rem] p-5 sm:p-6 md:p-7">
