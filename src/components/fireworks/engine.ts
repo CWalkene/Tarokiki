@@ -50,6 +50,7 @@ export interface FireworksEngineDeps {
   pausedRef: React.MutableRefObject<boolean>;
   clickToLaunchRef: React.MutableRefObject<boolean>;
   enableMessagesRef: React.MutableRefObject<boolean>;
+  getMessageBounds: () => { left: number; right: number; top: number; bottom: number } | null;
   getElapsedSecRef: React.MutableRefObject<(() => number | null) | undefined>;
   onMessagesFinishedRef: React.MutableRefObject<((alreadyFinished?: boolean) => void) | undefined>;
   soundEngineRef: React.MutableRefObject<FireworkSoundEngine | null>;
@@ -73,6 +74,7 @@ export function createFireworksEngine(deps: FireworksEngineDeps): FireworksEngin
     pausedRef,
     clickToLaunchRef,
     enableMessagesRef,
+    getMessageBounds,
     getElapsedSecRef,
     onMessagesFinishedRef,
     soundEngineRef,
@@ -1006,13 +1008,39 @@ export function createFireworksEngine(deps: FireworksEngineDeps): FireworksEngin
     const widestRow = Math.max(1, ...rows.map(({ units }) => units));
     const rowStepRatio = portraitCompact ? 1.24 : 1.18;
     const maxBlockHeight = height * (portraitCompact ? 0.35 : 0.24);
-    const verticalUnitCap =
-      maxBlockHeight / (rows.length === 1 ? 1 : (rows.length - 1) * rowStepRatio + 1);
-    const unitPx = Math.min(maxRowWidth / (widestRow + 2 * sideUnits), verticalUnitCap, maxUnitPx);
-    const rowStep = unitPx * rowStepRatio;
-    const textCenterY = portraitCompact
+    const rowSpacingUnits = Math.max(0, rows.length - 1) * rowStepRatio;
+    const verticalUnitCap = maxBlockHeight / (rowSpacingUnits + 1);
+    const totalWidthUnits = widestRow + 2 * sideUnits;
+    let unitPx = Math.min(maxRowWidth / totalWidthUnits, verticalUnitCap, maxUnitPx);
+    let textCenterX = width / 2;
+    let textCenterY = portraitCompact
       ? height * (rows.length >= 4 ? 0.28 : message.author ? 0.295 : 0.31)
       : height * (compact ? 0.28 : 0.31);
+    const bounds = rows.length === 4 ? getMessageBounds() : null;
+    let authorBounds: { left: number; right: number; bottom: number } | null = null;
+    if (bounds) {
+      const left = Math.max(0, bounds.left) + 12;
+      const right = Math.min(width, bounds.right) - 12;
+      const top = Math.max(0, bounds.top) + 12;
+      const bottom = Math.min(height, bounds.bottom) - 12;
+      const authorSpace = message.author ? (portraitCompact ? 32 : 44) : 0;
+      // 署名单独占一行，字号和中心点都要为它留出空间。
+      const heightUnits = rowSpacingUnits + 1.3;
+      unitPx = Math.min(
+        unitPx * 1.25,
+        maxRowWidth / totalWidthUnits,
+        (right - left) / totalWidthUnits,
+        (bottom - top - authorSpace) / heightUnits,
+      );
+      if (unitPx <= 0) return;
+
+      const halfWidth = (totalWidthUnits * unitPx) / 2;
+      const halfHeight = (heightUnits * unitPx) / 2;
+      textCenterX = Math.min(right - halfWidth, Math.max(left + halfWidth, textCenterX));
+      textCenterY = Math.min(bottom - authorSpace - halfHeight, Math.max(top + halfHeight, textCenterY));
+      authorBounds = { left, right, bottom };
+    }
+    const rowStep = unitPx * rowStepRatio;
     const firstRowY = textCenterY - ((rows.length - 1) * rowStep) / 2;
     const lastIndex = rows.reduce((count, line) => count + line.glyphs.length, 0) - 1;
     const heartDelayMs = message.heart ? 310 : 0;
@@ -1065,13 +1093,17 @@ export function createFireworksEngine(deps: FireworksEngineDeps): FireworksEngin
           const id = ++authorSeq;
           const authorMaxFont = portraitCompact ? Math.min(22, Math.max(15, unitPx * 0.56)) : 32;
           const authorLen = Array.from(`——${message.author}`).length;
-          const authorFontSize = Math.min(authorMaxFont, (width * 0.88) / authorLen);
-          const rawAuthorX = (width + lastRow.units * unitPx) / 2;
-          const authorX = portraitCompact
+          const rawAuthorX = textCenterX + (lastRow.units * unitPx) / 2;
+          const preferredAuthorX = portraitCompact
             ? Math.min(width * 0.94, Math.max(width * 0.58, rawAuthorX))
             : rawAuthorX;
+          const authorX = authorBounds ? Math.min(authorBounds.right, preferredAuthorX) : preferredAuthorX;
+          const authorWidth = authorBounds ? authorX - authorBounds.left : width * 0.88;
+          const authorFontSize = Math.min(authorMaxFont, authorWidth / authorLen);
           const rawAuthorY = firstRowY + (rows.length - 1) * rowStep + unitPx * 0.58 + 5;
-          const authorY = portraitCompact ? Math.min(rawAuthorY, height * 0.51) : rawAuthorY;
+          const authorY = authorBounds
+            ? Math.min(rawAuthorY, authorBounds.bottom - authorFontSize * 1.2)
+            : portraitCompact ? Math.min(rawAuthorY, height * 0.51) : rawAuthorY;
 
           setAuthor({
             id,
@@ -1092,7 +1124,7 @@ export function createFireworksEngine(deps: FireworksEngineDeps): FireworksEngin
     let catchupCount = 0;
     let index = 0;
     preparedRows.forEach((line, lineIndex) => {
-      const rowLeft = (width - line.units * unitPx) / 2;
+      const rowLeft = textCenterX - (line.units * unitPx) / 2;
       const rowY = firstRowY + lineIndex * rowStep;
       const lineStepMs = line.glyphs.length > 1 ? lineRevealMs / (line.glyphs.length - 1) : 0;
       line.glyphs.forEach(({ glyph, center, points }, glyphIndex) => {
@@ -1146,7 +1178,7 @@ export function createFireworksEngine(deps: FireworksEngineDeps): FireworksEngin
         schedule(() => {
           if (!activeRef.current || runId !== activeMessageRunId) return;
           for (const side of [-1, 1]) {
-            const targetX = width / 2 + side * heartOffsetX;
+            const targetX = textCenterX + side * heartOffsetX;
             spawnRocket({
               startX: targetX,
               targetX,

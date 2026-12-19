@@ -20,12 +20,14 @@ export const FireworksCanvas = React.forwardRef<FireworksCanvasHandle, Fireworks
       soundEnabled = false,
       clickToLaunch = true,
       enableMessages = true,
+      messageClockRef,
       getElapsedSec,
       onMessagesFinished,
     },
     ref,
   ) => {
     const canvasRef = useRef<HTMLCanvasElement | null>(null);
+    const safeAreaRef = useRef<HTMLDivElement | null>(null);
     const activeRef = useRef(active);
     const pausedRef = useRef(paused);
     const clickToLaunchRef = useRef(clickToLaunch);
@@ -89,6 +91,19 @@ export const FireworksCanvas = React.forwardRef<FireworksCanvasHandle, Fireworks
         pausedRef,
         clickToLaunchRef,
         enableMessagesRef,
+        getMessageBounds: () => {
+          const safeArea = safeAreaRef.current?.getBoundingClientRect();
+          if (!safeArea) return null;
+
+          const { left, top } = canvas.getBoundingClientRect();
+          const clockTop = messageClockRef.current?.getBoundingClientRect().top;
+          return {
+            left: safeArea.left - left,
+            right: safeArea.right - left,
+            top: safeArea.top - top,
+            bottom: Math.min(safeArea.bottom, clockTop ?? safeArea.bottom) - top,
+          };
+        },
         getElapsedSecRef,
         onMessagesFinishedRef,
         soundEngineRef,
@@ -100,10 +115,11 @@ export const FireworksCanvas = React.forwardRef<FireworksCanvasHandle, Fireworks
         engine.dispose();
         engineRef.current = null;
       };
-    }, []);
+    }, [messageClockRef]);
 
     return (
       <>
+        <div ref={safeAreaRef} className="ny-firework-message-safe-area" aria-hidden="true" />
         <canvas
           ref={canvasRef}
           aria-hidden="true"

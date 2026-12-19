@@ -12,6 +12,7 @@ export interface FireworksCanvasProps {
   soundEnabled?: boolean;
   clickToLaunch?: boolean;
   enableMessages?: boolean;
+  messageClockRef: { readonly current: HTMLElement | null };
   getElapsedSec?: () => number | null;
   onMessagesFinished?: (alreadyFinished?: boolean) => void;
 }
