@@ -18,6 +18,7 @@ import {
 import { forceScrollToTop } from '../utils/scroll';
 import { StarSparkle } from './EditorialOrnaments';
 import { LanguageToggle } from './LanguageToggle';
+import { SiteAnnouncementBanner } from './SiteAnnouncementBanner';
 import { SnowCap } from './SnowCap';
 
 const NAV_ROUTES = [
@@ -732,6 +733,8 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
           </div>
         </div>
       </header>
+
+      {!isFullScreenToolPage && <SiteAnnouncementBanner />}
 
       {/* 页面主体 */}
       <div

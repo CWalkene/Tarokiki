@@ -1,10 +1,14 @@
 import { handleTimeApiRequest } from '../shared/serverTime.js';
+import { handleSiteConfigRequest } from '../shared/siteConfigApi.js';
 
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
     if (url.pathname === '/api/time' || url.pathname.endsWith('/api/time')) {
       return handleTimeApiRequest(request);
+    }
+    if (url.pathname === '/api/site-config' || url.pathname.endsWith('/api/site-config')) {
+      return handleSiteConfigRequest(request, env);
     }
 
     return env.ASSETS.fetch(request);

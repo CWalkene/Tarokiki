@@ -27,11 +27,29 @@ const forcedHoliday: string | null =
     ? new URLSearchParams(window.location.search).get('holiday')
     : null;
 
+export type HolidayOverrideMode = 'auto' | 'on' | 'off';
+
+const holidayOverrides = new Map<HolidayId, HolidayOverrideMode>();
+
 function computeActiveKey(): string {
   const now = new Date();
-  return HOLIDAYS.filter((h) => h.id === forcedHoliday || h.isActive(now))
+  return HOLIDAYS.filter((h) => {
+    const override = holidayOverrides.get(h.id);
+    if (override === 'on') return true;
+    if (override === 'off') return false;
+    return h.id === forcedHoliday || h.isActive(now);
+  })
     .map((h) => h.id)
     .join(',');
+}
+
+export function setHolidayOverride(id: HolidayId, mode: HolidayOverrideMode): void {
+  if (mode === 'auto') {
+    holidayOverrides.delete(id);
+  } else {
+    holidayOverrides.set(id, mode);
+  }
+  refresh();
 }
 
 let activeKey = computeActiveKey();
