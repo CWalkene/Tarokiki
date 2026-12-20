@@ -97,19 +97,49 @@ async function countTableRows(config, table, filter = '', selectCol = '*') {
     method: 'GET',
     headers: { Prefer: 'count=exact' },
   });
-  if (!res.ok) {
+  if (res.ok) {
+    const total = parseContentRangeTotal(res.headers.get('Content-Range'));
+    if (total !== null) {
+      return { ready: true, count: total };
+    }
+  } else {
     const errBody = await readJsonSafe(res);
     if (isMissingTableError(res.status, errBody)) {
       return { ready: false, count: 0 };
     }
-    throw new Error(`Supabase COUNT ${table} failed: ${res.status} ${errBody?.code ?? ''}`.trim());
   }
-  const total = parseContentRangeTotal(res.headers.get('Content-Range'));
-  if (total === null) {
-    console.warn(`[admin/status] Missing Content-Range header for ${table}`);
-    throw new Error(`Supabase COUNT ${table} missing Content-Range header`);
+
+  // 回退：按页拉取主键列计数，避开部分边缘运行时对 limit=0 / Content-Range 的兼容问题及 PostgREST 1000 行上限
+  const pageSize = 500;
+  const maxRows = 20000;
+  const orderClause =
+    selectCol && selectCol !== '*' ? `&order=${encodeURIComponent(selectCol)}.asc` : '';
+  let totalCount = 0;
+  for (let offset = 0; offset < maxRows; offset += pageSize) {
+    const fallbackQuery = `/rest/v1/${table}?select=${selectCol}${filter ? `&${filter}` : ''}${orderClause}&limit=${pageSize}&offset=${offset}`;
+    const fbRes = await supabaseFetch(config, fallbackQuery, { method: 'GET' });
+    if (!fbRes.ok) {
+      const fbErr = await readJsonSafe(fbRes);
+      if (isMissingTableError(fbRes.status, fbErr)) {
+        return { ready: false, count: 0 };
+      }
+      throw new Error(
+        `Supabase COUNT ${table} failed: ${res.status}/${fbRes.status} ${fbErr?.code ?? ''}`.trim(),
+      );
+    }
+    const rows = await readJsonSafe(fbRes);
+    if (!Array.isArray(rows)) {
+      throw new Error(`Supabase COUNT ${table} returned invalid payload`);
+    }
+    totalCount += rows.length;
+    if (rows.length < pageSize) {
+      break;
+    }
   }
-  return { ready: true, count: total };
+  return {
+    ready: true,
+    count: totalCount,
+  };
 }
 
 async function fetchAdminStatus(config) {
@@ -137,6 +167,12 @@ async function fetchAdminStatus(config) {
     fetchSiteConfigFromDb(config),
   ]);
 
+  if (lbTotal.status === 'rejected') {
+    console.error('[admin/status] merge_leaderboard failed:', lbTotal.reason);
+  }
+  if (lbHidden.status === 'rejected') {
+    console.error('[admin/status] merge_leaderboard hidden count failed:', lbHidden.reason);
+  }
   if (wordsCount.status === 'rejected') {
     console.error('[admin/status] merge_banned_words failed:', wordsCount.reason);
   }
@@ -222,10 +258,24 @@ async function fetchLeaderboardList(config, params) {
     throw new Error(`Supabase admin leaderboard query failed: ${res.status}`);
   }
   const rows = await readJsonSafe(res);
-  const total = parseContentRangeTotal(res.headers.get('Content-Range')) ?? 0;
+  const items = Array.isArray(rows) ? rows.map(mapAdminLeaderboardRow) : [];
+  let total = parseContentRangeTotal(res.headers.get('Content-Range'));
+  if (total === null) {
+    if (items.length < limit) {
+      total = offset + items.length;
+    } else {
+      const countResult = await countTableRows(
+        config,
+        'merge_leaderboard',
+        clauses.join('&'),
+        'name_norm',
+      );
+      total = countResult.ready ? countResult.count : offset + items.length;
+    }
+  }
   return {
     tableReady: true,
-    items: Array.isArray(rows) ? rows.map(mapAdminLeaderboardRow) : [],
+    items,
     total,
   };
 }
