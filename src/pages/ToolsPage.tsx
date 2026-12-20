@@ -58,6 +58,12 @@ export const ToolsPage: React.FC = () => {
         title: t.tools.cards.receiptPrinter.title,
         subtitle: t.tools.cards.receiptPrinter.subtitle,
       },
+      {
+        id: 'merge-tarokiki',
+        to: '/tools/merge-tarokiki',
+        title: t.tools.cards.mergeTarokiki.title,
+        subtitle: t.tools.cards.mergeTarokiki.subtitle,
+      },
     ],
     [t],
   );

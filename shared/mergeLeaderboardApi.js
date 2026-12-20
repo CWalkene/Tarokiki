@@ -1,0 +1,213 @@
+import { normalizeForWordFilter, normalizePlayerKey, validatePlayerName } from './playerNameGuard.js';
+import { fetchSiteConfigFromDb } from './siteConfigApi.js';
+import {
+  getSupabaseConfig,
+  isAllowedOrigin,
+  jsonResponse,
+  parseContentRangeTotal,
+  supabaseFetch,
+} from './supabaseClient.js';
+
+const TOP_LIMIT = 20;
+const MAX_SCORE = 999999;
+
+const ALLOWED_METHODS_HEADERS = {
+  Allow: 'GET, POST, OPTIONS',
+  'Cache-Control': 'no-store',
+};
+
+function mapRow(row) {
+  return {
+    displayName: String(row.display_name ?? ''),
+    score: Number(row.score ?? 0),
+    updatedAt: String(row.updated_at ?? ''),
+  };
+}
+
+async function fetchTopEntries(config) {
+  const query =
+    `/rest/v1/merge_leaderboard` +
+    `?select=display_name,score,updated_at` +
+    `&is_hidden=eq.false` +
+    `&order=score.desc,updated_at.asc` +
+    `&limit=${TOP_LIMIT}`;
+  const res = await supabaseFetch(config, query);
+  if (!res.ok) {
+    throw new Error(`Supabase top query failed: ${res.status}`);
+  }
+  const rows = await res.json();
+  return Array.isArray(rows) ? rows.map(mapRow) : [];
+}
+
+async function fetchPlayerStanding(config, nameNorm, entries) {
+  const idx = entries.findIndex((entry) => normalizePlayerKey(entry.displayName) === nameNorm);
+  if (idx >= 0) {
+    return {
+      ...entries[idx],
+      rank: idx + 1,
+    };
+  }
+
+  const rowQuery =
+    `/rest/v1/merge_leaderboard` +
+    `?select=display_name,score,updated_at,is_hidden` +
+    `&name_norm=eq.${encodeURIComponent(nameNorm)}` +
+    `&limit=1`;
+  const rowRes = await supabaseFetch(config, rowQuery);
+  if (!rowRes.ok) return null;
+
+  const rows = await rowRes.json();
+  const row = Array.isArray(rows) ? rows[0] : null;
+  if (!row || row.is_hidden) return null;
+
+  const score = Number(row.score ?? 0);
+  const updatedAt = String(row.updated_at ?? '');
+  const filter = `or=(score.gt.${score},and(score.eq.${score},updated_at.lt.${encodeURIComponent(updatedAt)}))`;
+  const countQuery =
+    `/rest/v1/merge_leaderboard?select=name_norm&is_hidden=eq.false&${filter}&limit=1`;
+  const countRes = await supabaseFetch(config, countQuery, {
+    method: 'HEAD',
+    headers: { Prefer: 'count=exact' },
+  });
+
+  const ahead = countRes.ok ? parseContentRangeTotal(countRes.headers.get('Content-Range')) : null;
+  return {
+    displayName: String(row.display_name ?? ''),
+    score,
+    updatedAt,
+    rank: ahead !== null ? ahead + 1 : null,
+  };
+}
+
+async function checkLeaderboardWriteAllowed(config) {
+  try {
+    const result = await fetchSiteConfigFromDb(config);
+    const mode = result.config?.leaderboard?.mode;
+    if (mode === 'readonly' || mode === 'hidden') {
+      return mode;
+    }
+  } catch {
+    // 动态配置异常时不阻断主流程
+  }
+  return 'open';
+}
+
+export async function handleMergeLeaderboardRequest(request, env) {
+  const method = (request?.method || 'GET').toUpperCase();
+
+  if (method === 'OPTIONS') {
+    return new Response(null, { status: 204, headers: ALLOWED_METHODS_HEADERS });
+  }
+
+  if (method !== 'GET' && method !== 'POST') {
+    return new Response(null, { status: 405, headers: ALLOWED_METHODS_HEADERS });
+  }
+
+  const config = getSupabaseConfig(env);
+  if (!config) {
+    return jsonResponse({ error: 'service-unconfigured' }, 503);
+  }
+
+  try {
+    if (method === 'GET') {
+      const url = new URL(request.url);
+      const rawName = url.searchParams.get('name') || '';
+      const entries = await fetchTopEntries(config);
+
+      let player = null;
+      if (rawName.trim()) {
+        const check = validatePlayerName(rawName);
+        if (check.ok) {
+          player = await fetchPlayerStanding(config, check.normalizedKey, entries);
+        }
+      }
+      return jsonResponse({ entries, player }, 200);
+    }
+
+    // POST：校验来源、动态开关、昵称和分数后通过数据库原子 RPC 更新
+    if (!isAllowedOrigin(request)) {
+      return jsonResponse({ error: 'forbidden-origin' }, 403);
+    }
+
+    const mode = await checkLeaderboardWriteAllowed(config);
+    if (mode !== 'open') {
+      return jsonResponse({ error: 'leaderboard-readonly', mode }, 403);
+    }
+
+    let body;
+    try {
+      body = await request.json();
+    } catch {
+      return jsonResponse({ error: 'invalid-json' }, 400);
+    }
+
+    const nameCheck = validatePlayerName(body?.name);
+    if (!nameCheck.ok) {
+      return jsonResponse({ error: 'invalid-name', reason: nameCheck.reason }, 400);
+    }
+
+    const rawScore = body?.score;
+    if (
+      typeof rawScore !== 'number' ||
+      !Number.isFinite(rawScore) ||
+      !Number.isInteger(rawScore) ||
+      rawScore <= 0 ||
+      rawScore > MAX_SCORE
+    ) {
+      return jsonResponse({ error: 'invalid-score' }, 400);
+    }
+
+    const rpcRes = await supabaseFetch(config, '/rest/v1/rpc/submit_merge_score', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        p_name_norm: nameCheck.normalizedKey,
+        p_display_name: nameCheck.name,
+        p_score: rawScore,
+        p_compact_name: normalizeForWordFilter(nameCheck.name),
+      }),
+    });
+
+    if (!rpcRes.ok) {
+      if (rpcRes.status === 400) {
+        try {
+          const errBody = await rpcRes.json();
+          const msg = String(errBody?.message ?? '');
+          if (msg.includes('BANNED_WORD')) {
+            return jsonResponse({ error: 'invalid-name', reason: 'banned-word' }, 400);
+          }
+        } catch {
+          // 忽略异常错误体
+        }
+      }
+      throw new Error(`Supabase RPC failed: ${rpcRes.status}`);
+    }
+
+    const rpcRows = await rpcRes.json();
+    const row = Array.isArray(rpcRows) ? rpcRows[0] : rpcRows;
+    const entries = await fetchTopEntries(config);
+
+    const entry = {
+      displayName: String(row?.display_name ?? nameCheck.name),
+      score: Number(row?.score ?? rawScore),
+      updatedAt: String(row?.updated_at ?? new Date().toISOString()),
+    };
+    const rank =
+      row?.rank !== null && row?.rank !== undefined && Number.isFinite(Number(row.rank))
+        ? Number(row.rank)
+        : null;
+
+    return jsonResponse(
+      {
+        updated: Boolean(row?.updated),
+        entry,
+        rank,
+        entries,
+      },
+      200,
+    );
+  } catch (err) {
+    console.error('[merge-leaderboard]', err);
+    return jsonResponse({ error: 'upstream-error' }, 502);
+  }
+}

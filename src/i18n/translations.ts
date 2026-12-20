@@ -128,6 +128,58 @@ export interface TranslationDictionary {
         title: string;
         subtitle: string;
       };
+      mergeTarokiki: {
+        title: string;
+        subtitle: string;
+      };
+    };
+  };
+  mergeTarokiki: {
+    eyebrow: string;
+    title: string;
+    scoreLabel: string;
+    bestLabel: string;
+    topLabel: string;
+    nextLabel: string;
+    restart: string;
+    mute: string;
+    unmute: string;
+    gameOverTitle: string;
+    newRecord: string;
+    finalScore: string;
+    maxMergeCount: (count: number) => string;
+    playAgain: string;
+    canvasAriaLabel: string;
+    tierAlt: (tier: number) => string;
+    leaderboard: {
+      button: string;
+      title: string;
+      refresh: string;
+      close: string;
+      loading: string;
+      empty: string;
+      topEmpty: string;
+      topUnavailable: string;
+      unavailableTitle: string;
+      unavailableDesc: string;
+      ruleNote: string;
+      currentPlayer: (name: string) => string;
+      noPlayerYet: string;
+      editName: string;
+      setName: string;
+      saveName: string;
+      namePlaceholder: string;
+      youBadge: string;
+      promptTitle: string;
+      promptSubmit: string;
+      submitting: string;
+      submittedUpdated: (rank: number | null) => string;
+      submittedKept: (bestScore: number) => string;
+      submitUnavailable: string;
+      nameInvalid: string;
+      nameTooLong: string;
+      nameBanned: string;
+      nameSpamLink: string;
     };
   };
   receiptPrinter: {
@@ -480,6 +532,59 @@ export const TRANSLATIONS: Record<Locale, TranslationDictionary> = {
           title: '热敏小票机',
           subtitle: 'Thermal Receipt',
         },
+        mergeTarokiki: {
+          title: '合成芋圆子',
+          subtitle: 'Merge Tarokiki',
+        },
+      },
+    },
+    mergeTarokiki: {
+      eyebrow: 'Merge-Tarokiki',
+      title: '合成芋圆子',
+      scoreLabel: '得分',
+      bestLabel: '我的最高分',
+      topLabel: '榜首',
+      nextLabel: '下一个',
+      restart: '重开',
+      mute: '静音',
+      unmute: '开启音效',
+      gameOverTitle: '罐子满啦',
+      newRecord: '新纪录',
+      finalScore: '本局得分',
+      maxMergeCount: (count) => `已合成大芋圆子 ×${count}`,
+      playAgain: '再来一局',
+      canvasAriaLabel: '合成芋圆子游戏画布，支持鼠标、触屏滑动落球或键盘方向键与空格操作',
+      tierAlt: (tier) => `等级 ${tier} 芋圆子`,
+      leaderboard: {
+        button: '排行榜',
+        title: '全网排行榜',
+        refresh: '刷新排行榜',
+        close: '关闭排行榜',
+        loading: '正在同步榜单…',
+        empty: '还没有人上榜，来抢占第一名吧！',
+        topEmpty: '虚位以待，等你登顶',
+        topUnavailable: '榜单暂未连接',
+        unavailableTitle: '排行榜服务尚未就绪',
+        unavailableDesc: '本地最高分仍会正常保存，后端数据库接入后将自动同步全网榜单。',
+        ruleNote: '仅保留每位昵称的历史最高分，低分不会覆盖高分',
+        currentPlayer: (name) => `当前昵称：${name}`,
+        noPlayerYet: '尚未设置上榜昵称',
+        editName: '修改昵称',
+        setName: '设置昵称',
+        saveName: '保存',
+        namePlaceholder: '输入昵称（1–16字）',
+        youBadge: '我',
+        promptTitle: '留下昵称，将本局最高分记入排行榜',
+        promptSubmit: '提交上榜',
+        submitting: '正在同步分数…',
+        submittedUpdated: (rank) =>
+          rank ? `已刷新榜单纪录 · 当前第 ${rank} 名` : '已刷新榜单纪录',
+        submittedKept: (bestScore) => `已保留更高纪录（${bestScore} 分）`,
+        submitUnavailable: '云端暂未连接，本局分数已保存在本地',
+        nameInvalid: '请输入有效的昵称',
+        nameTooLong: '昵称最多 16 个字符',
+        nameBanned: '昵称包含不适宜词汇，请换一个吧',
+        nameSpamLink: '昵称不能包含链接或联系方式',
       },
     },
     receiptPrinter: {
@@ -854,6 +959,60 @@ export const TRANSLATIONS: Record<Locale, TranslationDictionary> = {
           title: 'Thermal Receipt',
           subtitle: 'POS-88 Printer',
         },
+        mergeTarokiki: {
+          title: 'Merge Tarokiki',
+          subtitle: 'Suika Mini Game',
+        },
+      },
+    },
+    mergeTarokiki: {
+      eyebrow: 'Merge-Tarokiki',
+      title: 'Merge Tarokiki',
+      scoreLabel: 'Score',
+      bestLabel: 'My Best',
+      topLabel: 'Top',
+      nextLabel: 'Next',
+      restart: 'Restart',
+      mute: 'Mute',
+      unmute: 'Unmute',
+      gameOverTitle: 'Jar Is Full',
+      newRecord: 'New Best',
+      finalScore: 'Final Score',
+      maxMergeCount: (count) => `Max merges ×${count}`,
+      playAgain: 'Play Again',
+      canvasAriaLabel: 'Merge Tarokiki game canvas. Supports mouse, touch drag-and-release, or arrow keys and space.',
+      tierAlt: (tier) => `Tarokiki tier ${tier}`,
+      leaderboard: {
+        button: 'Board',
+        title: 'Global Leaderboard',
+        refresh: 'Refresh leaderboard',
+        close: 'Close leaderboard',
+        loading: 'Syncing scores…',
+        empty: 'No scores yet. Claim the #1 spot!',
+        topEmpty: 'Claim the #1 spot',
+        topUnavailable: 'Board offline',
+        unavailableTitle: 'Leaderboard not connected yet',
+        unavailableDesc:
+          'Your local best score is still saved. Global rankings will sync once the database is connected.',
+        ruleNote: 'Only each nickname’s highest score is kept; lower scores never overwrite.',
+        currentPlayer: (name) => `Player: ${name}`,
+        noPlayerYet: 'No nickname set yet',
+        editName: 'Edit',
+        setName: 'Set Name',
+        saveName: 'Save',
+        namePlaceholder: 'Nickname (1–16 chars)',
+        youBadge: 'You',
+        promptTitle: 'Enter a nickname to post your score',
+        promptSubmit: 'Submit',
+        submitting: 'Submitting…',
+        submittedUpdated: (rank) =>
+          rank ? `New board record · Rank #${rank}` : 'New board record!',
+        submittedKept: (bestScore) => `Higher record kept (${bestScore})`,
+        submitUnavailable: 'Cloud offline — score saved locally',
+        nameInvalid: 'Please enter a valid nickname',
+        nameTooLong: 'Nickname must be 16 characters or fewer',
+        nameBanned: 'Nickname contains inappropriate words',
+        nameSpamLink: 'Links and contact info are not allowed',
       },
     },
     receiptPrinter: {
