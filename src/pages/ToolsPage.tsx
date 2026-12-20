@@ -13,7 +13,6 @@ interface ToolCardItem {
   to: string;
   title: string;
   subtitle: string;
-  pinned?: boolean;
   usePortalTransition?: boolean;
 }
 
@@ -29,7 +28,6 @@ export const ToolsPage: React.FC = () => {
         to: '/tools/new-year-2027',
         title: t.tools.cards.newYear.title,
         subtitle: t.tools.cards.newYear.subtitle,
-        pinned: true,
         usePortalTransition: true,
       },
       {
@@ -68,10 +66,22 @@ export const ToolsPage: React.FC = () => {
     [t],
   );
 
-  const visibleTools = useMemo(
-    () => toolCards.filter((tool) => siteConfig.tools[tool.id]?.visible !== false),
-    [siteConfig.tools, toolCards],
-  );
+  const visibleTools = useMemo(() => {
+    const orderMap = new Map<ManagedToolId, number>(
+      siteConfig.toolOrder.map((id, index) => [id, index]),
+    );
+    return [...toolCards]
+      .sort((a, b) => {
+        const aPinned = siteConfig.tools[a.id]?.pinned ? 1 : 0;
+        const bPinned = siteConfig.tools[b.id]?.pinned ? 1 : 0;
+        if (aPinned !== bPinned) return bPinned - aPinned;
+        return (
+          (orderMap.get(a.id) ?? Number.MAX_SAFE_INTEGER) -
+          (orderMap.get(b.id) ?? Number.MAX_SAFE_INTEGER)
+        );
+      })
+      .filter((tool) => siteConfig.tools[tool.id]?.visible !== false);
+  }, [siteConfig.toolOrder, siteConfig.tools, toolCards]);
 
   return (
     <div className="mt-10 md:mt-16">
@@ -92,6 +102,7 @@ export const ToolsPage: React.FC = () => {
       <section aria-label={t.tools.listAriaLabel} className="page-rise-list grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
         {visibleTools.map((tool) => {
           const toolCfg = siteConfig.tools[tool.id];
+          const isPinned = Boolean(toolCfg?.pinned);
           const inMaintenance = Boolean(toolCfg?.maintenance);
           const maintenanceNote = isEn
             ? toolCfg?.maintenanceNoteEn || toolCfg?.maintenanceNoteZh || 'Under maintenance'
@@ -136,10 +147,10 @@ export const ToolsPage: React.FC = () => {
               onMouseEnter={() => void preloadRoute(tool.to)}
               onFocus={() => void preloadRoute(tool.to)}
               className={`glass-card group relative flex items-center justify-between gap-4 rounded-[1.5rem] px-6 py-5 transition-all duration-300 hover:-translate-y-0.5 hover:shadow-[0_20px_44px_-20px_rgba(184,154,196,0.44)] ${
-                tool.pinned ? '!border-2 !border-[var(--color-rose)]/85' : ''
+                isPinned ? '!border-2 !border-[var(--color-rose)]/85' : ''
               }`}
             >
-              {tool.pinned && (
+              {isPinned && (
                 <span className="absolute -top-2.5 left-5 inline-flex items-center gap-1 rounded-full border border-[var(--color-rose)]/65 bg-[var(--color-cream)] px-2.5 py-0.5 text-[11px] font-medium tracking-wide text-[var(--color-rose-deep)]">
                   <Pin className="h-3 w-3 rotate-45" aria-hidden="true" />
                   <span>{t.tools.featuredBadge}</span>

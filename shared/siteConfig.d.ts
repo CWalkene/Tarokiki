@@ -22,6 +22,7 @@ export interface SiteAnnouncementConfig {
 
 export interface SiteToolConfig {
   visible: boolean;
+  pinned: boolean;
   maintenance: boolean;
   maintenanceNoteZh: string;
   maintenanceNoteEn: string;
@@ -37,6 +38,7 @@ export interface SiteConfig {
     noticeZh: string;
     noticeEn: string;
   };
+  toolOrder: ManagedToolId[];
   tools: Record<ManagedToolId, SiteToolConfig>;
 }
 

@@ -9,11 +9,32 @@ export const MANAGED_TOOL_IDS = [
 
 export const SITE_CONFIG_KEY = 'global';
 
+function normalizeToolOrder(rawOrder) {
+  const validIds = new Set(MANAGED_TOOL_IDS);
+  const result = [];
+  const seen = new Set();
+  if (Array.isArray(rawOrder)) {
+    for (const item of rawOrder) {
+      if (typeof item === 'string' && validIds.has(item) && !seen.has(item)) {
+        seen.add(item);
+        result.push(item);
+      }
+    }
+  }
+  for (const id of MANAGED_TOOL_IDS) {
+    if (!seen.has(id)) {
+      result.push(id);
+    }
+  }
+  return result;
+}
+
 export function createDefaultSiteConfig() {
   const tools = {};
   for (const id of MANAGED_TOOL_IDS) {
     tools[id] = {
       visible: true,
+      pinned: id === 'new-year-2027',
       maintenance: false,
       maintenanceNoteZh: '',
       maintenanceNoteEn: '',
@@ -37,6 +58,7 @@ export function createDefaultSiteConfig() {
       noticeZh: '',
       noticeEn: '',
     },
+    toolOrder: [...MANAGED_TOOL_IDS],
     tools,
   };
 }
@@ -88,15 +110,34 @@ export function sanitizeSiteConfig(raw) {
       : 'open';
 
   const rawTools = raw.tools && typeof raw.tools === 'object' ? raw.tools : {};
+  const hasExplicitPinned = MANAGED_TOOL_IDS.some((id) => {
+    const entry = rawTools[id];
+    return entry && typeof entry === 'object' && typeof entry.pinned === 'boolean';
+  });
+  const toolOrder = normalizeToolOrder(raw.toolOrder);
   const tools = {};
   for (const id of MANAGED_TOOL_IDS) {
     const entry = rawTools[id] && typeof rawTools[id] === 'object' ? rawTools[id] : {};
     tools[id] = {
       visible: typeof entry.visible === 'boolean' ? entry.visible : true,
+      pinned: hasExplicitPinned ? Boolean(entry.pinned) : id === 'new-year-2027',
       maintenance: typeof entry.maintenance === 'boolean' ? entry.maintenance : false,
       maintenanceNoteZh: cleanText(entry.maintenanceNoteZh, 80),
       maintenanceNoteEn: cleanText(entry.maintenanceNoteEn, 120),
     };
+  }
+
+  // 唯一置顶约束：若出现多个置顶项，按排序保留最前者并固定在第一位
+  const pinnedId = toolOrder.find((id) => tools[id].pinned) ?? null;
+  if (pinnedId) {
+    for (const id of MANAGED_TOOL_IDS) {
+      tools[id].pinned = id === pinnedId;
+    }
+    const pinnedIdx = toolOrder.indexOf(pinnedId);
+    if (pinnedIdx > 0) {
+      toolOrder.splice(pinnedIdx, 1);
+      toolOrder.unshift(pinnedId);
+    }
   }
 
   return {
@@ -117,6 +158,7 @@ export function sanitizeSiteConfig(raw) {
       noticeZh: cleanText(rawLb.noticeZh, 120),
       noticeEn: cleanText(rawLb.noticeEn, 180),
     },
+    toolOrder,
     tools,
   };
 }
