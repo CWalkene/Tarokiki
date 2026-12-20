@@ -5,6 +5,7 @@ import {
   validatePlayerName,
   type PlayerNameInvalidReason,
 } from '../../shared/playerNameGuard';
+import { isJsonResponse } from './http';
 
 export {
   MAX_PLAYER_NAME_LENGTH,
@@ -252,11 +253,8 @@ function parseEntries(raw: unknown): LeaderboardEntry[] {
   return result;
 }
 
-/** 静态托管尚未挂载 /api/* 时可能返回 SPA 的 HTML 200 页，这里严格校验 JSON Content-Type */
 async function readJsonResponse(response: Response): Promise<Record<string, unknown> | null> {
-  if (!response.ok) return null;
-  const contentType = response.headers.get('content-type') || '';
-  if (!contentType.toLowerCase().includes('application/json')) return null;
+  if (!response.ok || !isJsonResponse(response)) return null;
   try {
     const data: unknown = await response.json();
     return isRecord(data) ? data : null;
@@ -367,8 +365,7 @@ export async function validatePlayerNameRemotely(
       body: JSON.stringify({ action: 'validate-name', name }),
     });
     if (res.status === 400) {
-      const contentType = res.headers.get('content-type') || '';
-      if (contentType.toLowerCase().includes('application/json')) {
+      if (isJsonResponse(res)) {
         try {
           const errBody: unknown = await res.json();
           if (
@@ -416,8 +413,7 @@ export async function submitLeaderboardScore(
       body: JSON.stringify({ name, score }),
     });
     if (res.status === 403) {
-      const contentType = res.headers.get('content-type') || '';
-      if (contentType.toLowerCase().includes('application/json')) {
+      if (isJsonResponse(res)) {
         try {
           const errBody: unknown = await res.json();
           if (isRecord(errBody) && errBody.error === 'leaderboard-readonly') {
@@ -433,8 +429,7 @@ export async function submitLeaderboardScore(
       return { status: 'unavailable' };
     }
     if (res.status === 400) {
-      const contentType = res.headers.get('content-type') || '';
-      if (contentType.toLowerCase().includes('application/json')) {
+      if (isJsonResponse(res)) {
         try {
           const errBody: unknown = await res.json();
           if (

@@ -1,3 +1,5 @@
+import { clamp } from './random';
+
 export interface TierConfig {
   tier: number;
   radius: number;
@@ -102,7 +104,7 @@ export const TIER_CONFIGS: readonly TierConfig[] = [
 ] as const;
 
 export function getTierConfig(tier: number): TierConfig {
-  const index = Math.min(TIER_CONFIGS.length - 1, Math.max(0, tier - 1));
+  const index = clamp(tier - 1, 0, TIER_CONFIGS.length - 1);
   return TIER_CONFIGS[index];
 }
 
@@ -376,7 +378,7 @@ export function clampAimX(x: number, tier: number): number {
   const r = getTierConfig(tier).radius;
   const minX = WALL_PADDING + r;
   const maxX = WORLD_WIDTH - WALL_PADDING - r;
-  return Math.min(maxX, Math.max(minX, x));
+  return clamp(x, minX, maxX);
 }
 
 export function createInitialWorld(): MergeWorldState {
@@ -470,8 +472,8 @@ function spawnMergeEffects(
   const desiredCount = grand ? 28 : 12 + cfg.tier * 2;
   const available = MAX_PARTICLES - state.particles.length;
   const count = grand
-    ? Math.min(desiredCount, Math.max(12, available))
-    : Math.min(desiredCount, Math.max(0, available));
+    ? clamp(available, 12, desiredCount)
+    : clamp(available, 0, desiredCount);
   if (grand && state.particles.length + count > MAX_PARTICLES) {
     state.particles.splice(0, state.particles.length + count - MAX_PARTICLES);
   }
@@ -503,7 +505,7 @@ function spawnMergeEffects(
   }
   const label = combo >= 4 ? `+${scoreAdded} ×2` : `+${scoreAdded}`;
   state.popups.push({
-    x: Math.min(WORLD_WIDTH - 48, Math.max(48, x)),
+    x: clamp(x, 48, WORLD_WIDTH - 48),
     y: Math.max(DROP_Y, y - cfg.radius * 0.3),
     vy: grand ? -72 : -54,
     text: grand ? `★ ${label}` : label,
@@ -518,7 +520,7 @@ function spawnMergeEffects(
 }
 
 function clampAngVel(angVel: number): number {
-  return Math.max(-MAX_ANG_VEL, Math.min(MAX_ANG_VEL, angVel));
+  return clamp(angVel, -MAX_ANG_VEL, MAX_ANG_VEL);
 }
 
 function handleWallCollisions(ball: MergeBall, applyContactDynamics: boolean): number {
@@ -537,7 +539,7 @@ function handleWallCollisions(ball: MergeBall, applyContactDynamics: boolean): n
         const jn = ball.vx - prevVx;
         const vt = ball.vy - ball.angVel * ball.radius;
         const maxJt = jn * WALL_FRICTION;
-        const clampedJt = Math.max(-maxJt, Math.min(maxJt, -vt / 3));
+        const clampedJt = clamp(-vt / 3, -maxJt, maxJt);
         ball.vy += clampedJt;
         ball.angVel = clampAngVel(ball.angVel - (2 * clampedJt) / ball.radius);
       }
@@ -552,7 +554,7 @@ function handleWallCollisions(ball: MergeBall, applyContactDynamics: boolean): n
         const jn = prevVx - ball.vx;
         const vt = ball.vy + ball.angVel * ball.radius;
         const maxJt = jn * WALL_FRICTION;
-        const clampedJt = Math.max(-maxJt, Math.min(maxJt, -vt / 3));
+        const clampedJt = clamp(-vt / 3, -maxJt, maxJt);
         ball.vy += clampedJt;
         ball.angVel = clampAngVel(ball.angVel + (2 * clampedJt) / ball.radius);
       }
@@ -575,7 +577,7 @@ function handleWallCollisions(ball: MergeBall, applyContactDynamics: boolean): n
       if (jn > 0) {
         const vt = ball.vx - ball.angVel * ball.radius;
         const maxJt = jn * WALL_FRICTION;
-        const clampedJt = Math.max(-maxJt, Math.min(maxJt, -vt / 3));
+        const clampedJt = clamp(-vt / 3, -maxJt, maxJt);
         ball.vx += clampedJt;
         ball.angVel = clampAngVel(ball.angVel - (2 * clampedJt) / ball.radius);
       }
@@ -743,9 +745,10 @@ export function stepWorld(state: MergeWorldState, dt: number): StepResult {
             state.score += scoreAdded;
             if (nextTier > state.highestTier) state.highestTier = nextTier;
 
-            const safeX = Math.min(
+            const safeX = clamp(
+              mx,
+              WALL_PADDING + cfg.radius,
               WORLD_WIDTH - WALL_PADDING - cfg.radius,
-              Math.max(WALL_PADDING + cfg.radius, mx),
             );
             const safeY = Math.min(WORLD_HEIGHT - WALL_PADDING - cfg.radius, my);
 
@@ -759,7 +762,7 @@ export function stepWorld(state: MergeWorldState, dt: number): StepResult {
               radius: cfg.radius,
               mass: cfg.mass,
               angle: (a.angle + b.angle) * 0.5,
-              angVel: Math.max(-3.0, Math.min(3.0, (a.angVel + b.angVel) * 0.3)),
+              angVel: clamp((a.angVel + b.angVel) * 0.3, -3.0, 3.0),
               age: 0.45,
               scale: 0.42,
               scaleVel: 4.2,
@@ -859,7 +862,7 @@ export function stepWorld(state: MergeWorldState, dt: number): StepResult {
           const vt = rvx * tx + rvy * ty - a.angVel * a.radius - b.angVel * b.radius;
           const jt = -vt / (3 * invMassSum);
           const maxFrictionImpulse = impulseMag * FRICTION;
-          const clampedJt = Math.max(-maxFrictionImpulse, Math.min(maxFrictionImpulse, jt));
+          const clampedJt = clamp(jt, -maxFrictionImpulse, maxFrictionImpulse);
           if (clampedJt !== 0) {
             const fx = tx * clampedJt;
             const fy = ty * clampedJt;
@@ -1025,7 +1028,7 @@ export function stepWorld(state: MergeWorldState, dt: number): StepResult {
 
   return {
     merges: merges ?? EMPTY_MERGES,
-    maxImpact: Math.min(1, Math.max(0, (maxImpactSpeed - 110) / 460)),
+    maxImpact: clamp((maxImpactSpeed - 110) / 460, 0, 1),
     justGameOver,
   };
 }

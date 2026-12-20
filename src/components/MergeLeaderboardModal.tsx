@@ -1,6 +1,7 @@
 import React, { memo, useEffect, useMemo, useState } from 'react';
 import { Check, Crown, Loader2, Pencil, RefreshCw, Trophy, X } from 'lucide-react';
 import { useLocale } from '../context/LocaleContext';
+import { useAnimatedMount, useDismissableLayer } from '../hooks/useOverlay';
 import {
   MAX_PLAYER_NAME_LENGTH,
   formatLeaderboardRank,
@@ -15,6 +16,31 @@ import {
 } from '../utils/mergeLeaderboard';
 
 export type LeaderboardViewStatus = 'idle' | 'loading' | 'ready' | 'unavailable';
+
+export interface LeaderboardNameErrorMessages {
+  nameInvalid: string;
+  nameTooLong: string;
+  nameBanned: string;
+  nameSpamLink: string;
+}
+
+export function getPlayerNameErrorText(
+  reason: PlayerNameInvalidReason | null,
+  messages: LeaderboardNameErrorMessages,
+): string {
+  switch (reason) {
+    case 'banned-word':
+      return messages.nameBanned;
+    case 'spam-link':
+      return messages.nameSpamLink;
+    case 'too-long':
+      return messages.nameTooLong;
+    case 'empty':
+      return messages.nameInvalid;
+    default:
+      return '';
+  }
+}
 
 interface LeaderboardPanelProps {
   status: LeaderboardViewStatus;
@@ -89,16 +115,7 @@ const LeaderboardPanelInner: React.FC<LeaderboardPanelProps> = ({
     [inPreviewList, playerKey, playerStanding],
   );
 
-  const nameErrorText =
-    nameError === 'banned-word'
-      ? t.mergeTarokiki.leaderboard.nameBanned
-      : nameError === 'spam-link'
-        ? t.mergeTarokiki.leaderboard.nameSpamLink
-        : nameError === 'too-long'
-          ? t.mergeTarokiki.leaderboard.nameTooLong
-          : nameError === 'empty'
-            ? t.mergeTarokiki.leaderboard.nameInvalid
-            : '';
+  const nameErrorText = getPlayerNameErrorText(nameError, t.mergeTarokiki.leaderboard);
 
   const handleSaveName = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -352,6 +369,7 @@ interface MergeLeaderboardModalProps {
 }
 
 const RISE_EASING = 'cubic-bezier(0.22, 1, 0.36, 1)';
+const OVERLAY_OPEN_DURATION_MS = 260;
 const OPEN_DURATION_MS = 380;
 const CLOSE_DURATION_MS = 260;
 
@@ -367,108 +385,50 @@ export const MergeLeaderboardModal: React.FC<MergeLeaderboardModalProps> = ({
   readOnlyNotice,
 }) => {
   const { t } = useLocale();
-  const [mounted, setMounted] = useState(open);
-  const overlayRef = React.useRef<HTMLDivElement | null>(null);
-  const dialogRef = React.useRef<HTMLDivElement | null>(null);
-  const animSeqRef = React.useRef(0);
+  const reduced =
+    typeof window !== 'undefined' &&
+    window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const { mounted, visible } = useAnimatedMount(open, {
+    exitMs: CLOSE_DURATION_MS,
+    doubleRaf: true,
+    immediate: reduced,
+  });
 
-  useEffect(() => {
-    if (open) {
-      setMounted(true);
-    }
-  }, [open]);
-
-  // 复用站点 page-rise 同款淡入上浮 / 下沉淡出动画
-  useEffect(() => {
-    if (!mounted) return;
-    const overlay = overlayRef.current;
-    const dialog = dialogRef.current;
-    if (!overlay || !dialog) return;
-
-    const seq = ++animSeqRef.current;
-    const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    if (reduced || typeof dialog.animate !== 'function') {
-      if (!open) setMounted(false);
-      return;
-    }
-
-    const overlayAnim = overlay.animate(
-      open ? [{ opacity: 0 }, { opacity: 1 }] : [{ opacity: 1 }, { opacity: 0 }],
-      {
-        duration: open ? 260 : CLOSE_DURATION_MS,
-        easing: RISE_EASING,
-        fill: 'forwards',
-      },
-    );
-
-    const dialogAnim = dialog.animate(
-      open
-        ? [
-            { opacity: 0, translate: '0 14px' },
-            { opacity: 1, translate: '0 0' },
-          ]
-        : [
-            { opacity: 1, translate: '0 0' },
-            { opacity: 0, translate: '0 14px' },
-          ],
-      {
-        duration: open ? OPEN_DURATION_MS : CLOSE_DURATION_MS,
-        easing: RISE_EASING,
-        fill: 'forwards',
-      },
-    );
-
-    dialogAnim.finished
-      .then(() => {
-        if (animSeqRef.current !== seq) return;
-        if (open) {
-          overlay.style.opacity = '';
-          dialog.style.opacity = '';
-          dialog.style.translate = '';
-        } else {
-          setMounted(false);
-        }
-      })
-      .catch(() => {
-        // 动画被快速切换打断时忽略
-      });
-
-    return () => {
-      overlayAnim.cancel();
-      dialogAnim.cancel();
-    };
-  }, [mounted, open]);
-
-  useEffect(() => {
-    if (!open) return;
-    const handleKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        onClose();
-      }
-    };
-    window.addEventListener('keydown', handleKey);
-    return () => window.removeEventListener('keydown', handleKey);
-  }, [open, onClose]);
+  useDismissableLayer({
+    enabled: open,
+    onEscape: onClose,
+    preventDefaultOnEscape: true,
+  });
 
   if (!mounted) return null;
 
   return (
     <div
-      ref={overlayRef}
       className={`fixed inset-0 z-50 flex items-center justify-center bg-[rgba(74,52,56,0.28)] p-4 backdrop-blur-[4px] ${
         open ? '' : 'pointer-events-none'
       }`}
+      style={{
+        opacity: visible ? 1 : 0,
+        transition: reduced
+          ? 'none'
+          : `opacity ${open ? OVERLAY_OPEN_DURATION_MS : CLOSE_DURATION_MS}ms ${RISE_EASING}`,
+      }}
       onClick={onClose}
       role="presentation"
     >
       <div
-        ref={dialogRef}
         role="dialog"
         aria-modal="true"
         aria-label={t.mergeTarokiki.leaderboard.title}
         onClick={(e) => e.stopPropagation()}
         className="w-full max-w-[392px]"
+        style={{
+          opacity: visible ? 1 : 0,
+          translate: visible ? '0 0' : '0 14px',
+          transition: reduced
+            ? 'none'
+            : `opacity ${open ? OPEN_DURATION_MS : CLOSE_DURATION_MS}ms ${RISE_EASING}, translate ${open ? OPEN_DURATION_MS : CLOSE_DURATION_MS}ms ${RISE_EASING}`,
+        }}
       >
         <LeaderboardPanel
           status={status}
