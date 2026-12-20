@@ -1,32 +1,34 @@
-.ny-countdown-page,
-.ny-countdown-page * {
-  -webkit-user-select: none;
-  user-select: none;
-  -webkit-touch-callout: none;
+@layer components {
+  .ny-countdown-page,
+  .ny-countdown-page * {
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-touch-callout: none;
+  }
+
+  .ny-firework-message-safe-area {
+    position: fixed;
+    inset:
+      env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px)
+      env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px);
+    visibility: hidden;
+    pointer-events: none;
+  }
+
+  .ny-firework-author {
+    animation: ny-firework-author-fade 4s ease both;
+    font-family: "Firework Handwriting", "Footer Motto Handwriting", "Kaiti SC", "STKaiti",
+      "KaiTi", cursive;
+    font-size: 2rem;
+    line-height: 1.2;
+    white-space: nowrap;
+  }
 }
 
 /* 仅锁定倒计时主画布区域触控手势，避免 Chromium/ArkWeb 提前触发 pointercancel，同时保留电台弹窗列表滚动 */
 html.theme-tools #main-content,
 .ny-countdown-page {
   touch-action: none;
-}
-
-.ny-firework-message-safe-area {
-  position: fixed;
-  inset:
-    env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px)
-    env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px);
-  visibility: hidden;
-  pointer-events: none;
-}
-
-.ny-firework-author {
-  animation: ny-firework-author-fade 4s ease both;
-  font-family: "Firework Handwriting", "Footer Motto Handwriting", "Kaiti SC", "STKaiti",
-    "KaiTi", cursive;
-  font-size: 2rem;
-  line-height: 1.2;
-  white-space: nowrap;
 }
 
 @keyframes ny-firework-author-fade {
@@ -175,16 +177,20 @@ html.theme-tools #main-content,
     0 0 0 4px rgba(239, 177, 201, 0.22);
 }
 
-/* 等宽稳定现代数字字体，彻底消除数字跳宽抖动 */
-.font-countdown-num {
-  font-family: ui-sans-serif, -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", system-ui, sans-serif;
-  font-variant-numeric: tabular-nums lining-nums;
-  font-feature-settings: "tnum" 1, "lnum" 1;
-}
+@layer components {
+  /* 等宽稳定现代数字字体，彻底消除数字跳宽抖动 */
+  .font-countdown-num {
+    font-family: ui-sans-serif, -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", system-ui, sans-serif;
+    font-variant-numeric: tabular-nums lining-nums;
+    font-feature-settings: "tnum" 1, "lnum" 1;
+  }
 
-.ny-countdown-page .font-countdown-num {
-  font-family: "Google Sans Flex", ui-sans-serif, sans-serif;
-  font-weight: 400;
+  /* 仅加载了 400 字重子集，关闭合成加粗避免倒计时数字发糊 */
+  .ny-countdown-page .font-countdown-num {
+    font-family: "Google Sans Flex", ui-sans-serif, sans-serif;
+    font-weight: 400;
+    font-synthesis: none;
+  }
 }
 
 html [data-countdown-hideable="true"],
@@ -229,11 +235,13 @@ html.ny-countdown-chrome-hidden [data-phoebe-pet="true"] {
     visibility 0s linear 1.1s;
 }
 
-/* 滚轮数字槽：仅在上下边缘柔和渐隐，不产生矩形裁切黑边 */
-.ny-digit-viewport {
-  clip-path: inset(0 -1em 0 -1em);
-  -webkit-mask-image: linear-gradient(180deg, transparent 0%, #000 16%, #000 84%, transparent 100%);
-  mask-image: linear-gradient(180deg, transparent 0%, #000 16%, #000 84%, transparent 100%);
+@layer components {
+  /* 滚轮数字槽：仅在上下边缘柔和渐隐，不产生矩形裁切黑边 */
+  .ny-digit-viewport {
+    clip-path: inset(0 -1em 0 -1em);
+    -webkit-mask-image: linear-gradient(180deg, transparent 0%, #000 16%, #000 84%, transparent 100%);
+    mask-image: linear-gradient(180deg, transparent 0%, #000 16%, #000 84%, transparent 100%);
+  }
 }
 
 @keyframes ny-roll-out-down {
@@ -280,20 +288,22 @@ html.ny-countdown-chrome-hidden [data-phoebe-pet="true"] {
   }
 }
 
-.ny-roll-out-down {
-  animation: ny-roll-out-down 0.42s cubic-bezier(0.16, 1, 0.3, 1) forwards;
-}
+@layer components {
+  .ny-roll-out-down {
+    animation: ny-roll-out-down 0.42s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  }
 
-.ny-roll-in-down {
-  animation: ny-roll-in-down 0.42s cubic-bezier(0.16, 1, 0.3, 1) forwards;
-}
+  .ny-roll-in-down {
+    animation: ny-roll-in-down 0.42s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  }
 
-.ny-roll-out-up {
-  animation: ny-roll-out-up 0.42s cubic-bezier(0.16, 1, 0.3, 1) forwards;
-}
+  .ny-roll-out-up {
+    animation: ny-roll-out-up 0.42s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  }
 
-.ny-roll-in-up {
-  animation: ny-roll-in-up 0.42s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  .ny-roll-in-up {
+    animation: ny-roll-in-up 0.42s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  }
 }
 
 @keyframes ny-celebrate-enter {
@@ -307,96 +317,98 @@ html.ny-countdown-chrome-hidden [data-phoebe-pet="true"] {
   }
 }
 
-.ny-celebrate-enter {
-  animation: ny-celebrate-enter 0.72s cubic-bezier(0.22, 1, 0.36, 1) both;
-}
+@layer components {
+  .ny-celebrate-enter {
+    animation: ny-celebrate-enter 0.72s cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
 
-/* 归零跨年时：保持最大字号并用 GPU 缩小，避免烟花开场期间逐帧 Layout */
-.ny-stage-shell {
-  --ny-footer-lift: 2.35rem;
-  transform: translate3d(0, 0, 0);
-  transition: transform 1.1s cubic-bezier(0.22, 1, 0.36, 1);
-  will-change: transform;
-}
-
-/* 舞台布局底边还要加回底部提示的上移量，才能对齐动画结束时的视觉底边。 */
-.ny-stage-shell[data-celebrating="true"] {
-  transform: translate3d(
-    0,
-    calc(var(--ny-stage-room, 0px) + var(--ny-footer-lift) - env(safe-area-inset-bottom, 0px) - 0.5rem),
-    0
-  );
-}
-
-.ny-header-scale {
-  transform-origin: center bottom;
-  transform: translate3d(0, 0, 0) scale(1);
-  transition: transform 1.05s cubic-bezier(0.22, 1, 0.36, 1);
-  will-change: transform;
-}
-
-.ny-stage-shell[data-celebrating="true"] .ny-header-scale {
-  transform: translate3d(0, 8px, 0) scale(0.64);
-}
-
-.ny-clock-scale {
-  transform-origin: center top;
-  transform: translate3d(0, 0, 0) scale(1);
-  transition: transform 1.05s cubic-bezier(0.22, 1, 0.36, 1);
-  will-change: transform;
-}
-
-.ny-stage-shell[data-celebrating="true"] .ny-clock-scale {
-  transform: translate3d(0, -10px, 0) scale(0.56);
-}
-
-@media (min-width: 640px) {
+  /* 归零跨年时：保持最大字号并用 GPU 缩小，避免烟花开场期间逐帧 Layout */
   .ny-stage-shell {
-    --ny-footer-lift: 3.75rem;
+    --ny-footer-lift: 2.35rem;
+    transform: translate3d(0, 0, 0);
+    transition: transform 1.1s cubic-bezier(0.22, 1, 0.36, 1);
+    will-change: transform;
+  }
+
+  /* 舞台布局底边还要加回底部提示的上移量，才能对齐动画结束时的视觉底边。 */
+  .ny-stage-shell[data-celebrating="true"] {
+    transform: translate3d(
+      0,
+      calc(var(--ny-stage-room, 0px) + var(--ny-footer-lift) - env(safe-area-inset-bottom, 0px) - 0.5rem),
+      0
+    );
+  }
+
+  .ny-header-scale {
+    transform-origin: center bottom;
+    transform: translate3d(0, 0, 0) scale(1);
+    transition: transform 1.05s cubic-bezier(0.22, 1, 0.36, 1);
+    will-change: transform;
+  }
+
+  .ny-stage-shell[data-celebrating="true"] .ny-header-scale {
+    transform: translate3d(0, 8px, 0) scale(0.64);
+  }
+
+  .ny-clock-scale {
+    transform-origin: center top;
+    transform: translate3d(0, 0, 0) scale(1);
+    transition: transform 1.05s cubic-bezier(0.22, 1, 0.36, 1);
+    will-change: transform;
   }
 
   .ny-stage-shell[data-celebrating="true"] .ny-clock-scale {
-    transform: translate3d(0, -14px, 0) scale(0.52);
-  }
-}
-
-@media (min-width: 768px) {
-  .ny-stage-shell {
-    --ny-footer-lift: 4.9rem;
+    transform: translate3d(0, -10px, 0) scale(0.56);
   }
 
-  .ny-stage-shell[data-celebrating="true"] .ny-clock-scale {
-    transform: translate3d(0, -18px, 0) scale(0.49);
+  @media (min-width: 640px) {
+    .ny-stage-shell {
+      --ny-footer-lift: 3.75rem;
+    }
+
+    .ny-stage-shell[data-celebrating="true"] .ny-clock-scale {
+      transform: translate3d(0, -14px, 0) scale(0.52);
+    }
   }
-}
 
-.ny-footer-lift {
-  transform: translate3d(0, 0, 0);
-  transition: transform 1.05s cubic-bezier(0.22, 1, 0.36, 1);
-}
+  @media (min-width: 768px) {
+    .ny-stage-shell {
+      --ny-footer-lift: 4.9rem;
+    }
 
-.ny-stage-shell[data-celebrating="true"] .ny-footer-lift {
-  transform: translate3d(0, calc(-1 * var(--ny-footer-lift)), 0);
-}
+    .ny-stage-shell[data-celebrating="true"] .ny-clock-scale {
+      transform: translate3d(0, -18px, 0) scale(0.49);
+    }
+  }
 
-.ny-sky-hint {
-  transform: translateY(calc(3px - var(--ny-hint-lift)));
-}
+  .ny-footer-lift {
+    transform: translate3d(0, 0, 0);
+    transition: transform 1.05s cubic-bezier(0.22, 1, 0.36, 1);
+  }
 
-@media (prefers-reduced-motion: no-preference) {
+  .ny-stage-shell[data-celebrating="true"] .ny-footer-lift {
+    transform: translate3d(0, calc(-1 * var(--ny-footer-lift)), 0);
+  }
+
   .ny-sky-hint {
-    animation: ny-sky-hint-lift 1.05s cubic-bezier(0.22, 1, 0.36, 1);
+    transform: translateY(calc(3px - var(--ny-hint-lift)));
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .ny-sky-hint {
+      animation: ny-sky-hint-lift 1.05s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+  }
+
+  /* 在外层时钟容器施加轮廓发光，彻底避免滚轮裁剪边界切断辉光 */
+  .ny-clock-glow {
+    filter: drop-shadow(0 2px 10px rgba(3, 2, 10, 0.9))
+      drop-shadow(0 0 18px rgba(239, 177, 201, 0.22));
   }
 }
 
 @keyframes ny-sky-hint-lift {
   from { transform: translateY(0); }
-}
-
-/* 在外层时钟容器施加轮廓发光，彻底避免滚轮裁剪边界切断辉光 */
-.ny-clock-glow {
-  filter: drop-shadow(0 2px 10px rgba(3, 2, 10, 0.9))
-    drop-shadow(0 0 18px rgba(239, 177, 201, 0.22));
 }
 
 @media (max-width: 767px) {
