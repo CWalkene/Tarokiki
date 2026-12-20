@@ -1,4 +1,4 @@
-import React, { lazy } from 'react';
+import React, { lazy, useRef } from 'react';
 
 type PageModule = { default: React.ComponentType };
 type PageLoader = () => Promise<PageModule>;
@@ -31,9 +31,12 @@ function createPreloadablePage(loader: PageLoader): PreloadablePage {
 
   const LazyComponent = lazy(loadOnce);
 
-  // 预热完成后直接同步渲染真实组件，避免 View Transition 捕获到 Suspense 空占位帧
-  const Component: React.FC = () =>
-    React.createElement(resolved ?? LazyComponent);
+  // 预热完成后直接同步渲染真实组件，避免 View Transition 捕获到 Suspense 空占位帧；
+  // 单个挂载实例内锁定组件类型，防止冷加载完成后父组件重渲染导致整页卸载重挂。
+  const Component: React.FC = () => {
+    const targetRef = useRef<React.ComponentType>(resolved ?? LazyComponent);
+    return React.createElement(targetRef.current);
+  };
 
   return {
     Component,
