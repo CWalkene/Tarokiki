@@ -201,34 +201,81 @@ export interface StepResult {
 
 const GRAVITY = 1080;
 const SUBSTEPS = 8;
-const RESTITUTION = 0.16;
-const FRICTION = 0.34;
-const WALL_BOUNCE = 0.24;
-const FLOOR_BOUNCE = 0.14;
+// 对齐原版 H5《合成大西瓜》(Cocos Creator + Box2D) 实锤参数及 Box2D 混合规则
+const RESTITUTION = 0.1;
+const FRICTION = 1.0;
+const WALL_FRICTION = Math.sqrt(1.0 * 0.2);
+const WALL_BOUNCE = 0.1;
+const FLOOR_BOUNCE = 0.1;
+const FLOOR_ROLL_DRAG = 0.6;
+const ANG_DAMPING_RATE = 0.6;
 const CORRECTION_PERCENT = 0.78;
 const CORRECTION_SLOP = 0.22;
 const COMBO_WINDOW_SECONDS = 1.25;
 const GRAND_MERGE_BASE_SCORE = 55;
 const MAX_ANG_VEL = 7.5;
+const SLEEP_RADIUS = 1.6;
+const SLEEP_DELAY_SECONDS = 0.35;
+const WAKE_IMPACT_SPEED = 28;
 const MAX_PARTICLES = 96;
 const MAX_RIPPLES = 10;
 const MAX_POPUPS = 8;
 
+interface SleepEntry {
+  anchorX: number;
+  anchorY: number;
+  anchorAngle: number;
+  timer: number;
+  sleeping: boolean;
+}
+
 const EMPTY_MERGES: MergeEvent[] = [];
 const spawnedBuffer: MergeBall[] = [];
+const prevXMap = new Map<number, number>();
+const prevYMap = new Map<number, number>();
+const prevAngleMap = new Map<number, number>();
+const sleepStatesByWorld = new WeakMap<MergeWorldState, Map<number, SleepEntry>>();
+
+function getSleepMap(state: MergeWorldState): Map<number, SleepEntry> {
+  let map = sleepStatesByWorld.get(state);
+  if (!map) {
+    map = new Map<number, SleepEntry>();
+    sleepStatesByWorld.set(state, map);
+  }
+  return map;
+}
+
+function wakeAllBalls(sleepMap: Map<number, SleepEntry>, balls: MergeBall[]): void {
+  for (let i = 0; i < balls.length; i += 1) {
+    const b = balls[i];
+    const entry = sleepMap.get(b.id);
+    if (entry) {
+      entry.anchorX = b.x;
+      entry.anchorY = b.y;
+      entry.anchorAngle = b.angle;
+      entry.timer = 0;
+      entry.sleeping = false;
+    }
+  }
+}
 
 // 缓存固定步长对应的指数衰减因子，避免每帧对每个球重复调用 Math.exp
 let cachedDecayDt = -1;
 let cachedAngDamp = 1;
 let cachedScaleDamp = 1;
 let cachedSquashDamp = 1;
+let cachedFloorRollDamp = 1;
+let cachedFloorIdleDamp = 1;
 
 function syncDecayFactors(dt: number): void {
   if (dt === cachedDecayDt) return;
   cachedDecayDt = dt;
-  cachedAngDamp = Math.exp(-3.8 * dt);
+  cachedAngDamp = Math.exp(-ANG_DAMPING_RATE * dt);
   cachedScaleDamp = Math.exp(-13 * dt);
   cachedSquashDamp = Math.exp(-16 * dt);
+  const subDt = dt / SUBSTEPS;
+  cachedFloorRollDamp = Math.exp(-FLOOR_ROLL_DRAG * subDt);
+  cachedFloorIdleDamp = Math.exp(-8 * subDt);
 }
 
 function swapPop<T>(list: T[], index: number): void {
@@ -410,7 +457,11 @@ function spawnMergeEffects(
   state.shakeStrength = grand ? 5.5 : 1.1 + cfg.tier * 0.32;
 }
 
-function handleWallCollisions(ball: MergeBall): number {
+function clampAngVel(angVel: number): number {
+  return Math.max(-MAX_ANG_VEL, Math.min(MAX_ANG_VEL, angVel));
+}
+
+function handleWallCollisions(ball: MergeBall, applyContactDynamics: boolean): number {
   let maxImpact = 0;
   const left = WALL_PADDING + ball.radius;
   const right = WORLD_WIDTH - WALL_PADDING - ball.radius;
@@ -419,35 +470,63 @@ function handleWallCollisions(ball: MergeBall): number {
   if (ball.x < left) {
     ball.x = left;
     if (ball.vx < 0) {
-      maxImpact = Math.max(maxImpact, Math.abs(ball.vx));
-      ball.vx = -ball.vx * WALL_BOUNCE;
+      const prevVx = ball.vx;
+      maxImpact = Math.max(maxImpact, Math.abs(prevVx));
+      ball.vx = -prevVx * WALL_BOUNCE;
+      if (applyContactDynamics) {
+        const jn = ball.vx - prevVx;
+        const vt = ball.vy - ball.angVel * ball.radius;
+        const maxJt = jn * WALL_FRICTION;
+        const clampedJt = Math.max(-maxJt, Math.min(maxJt, -vt / 3));
+        ball.vy += clampedJt;
+        ball.angVel = clampAngVel(ball.angVel - (2 * clampedJt) / ball.radius);
+      }
     }
   } else if (ball.x > right) {
     ball.x = right;
     if (ball.vx > 0) {
-      maxImpact = Math.max(maxImpact, Math.abs(ball.vx));
-      ball.vx = -ball.vx * WALL_BOUNCE;
+      const prevVx = ball.vx;
+      maxImpact = Math.max(maxImpact, Math.abs(prevVx));
+      ball.vx = -prevVx * WALL_BOUNCE;
+      if (applyContactDynamics) {
+        const jn = prevVx - ball.vx;
+        const vt = ball.vy + ball.angVel * ball.radius;
+        const maxJt = jn * WALL_FRICTION;
+        const clampedJt = Math.max(-maxJt, Math.min(maxJt, -vt / 3));
+        ball.vy += clampedJt;
+        ball.angVel = clampAngVel(ball.angVel + (2 * clampedJt) / ball.radius);
+      }
     }
   }
 
   if (ball.y > floor) {
     ball.y = floor;
-    if (ball.vy > 95) {
-      ball.squash = Math.min(0.16, ball.vy / 2600);
-      maxImpact = Math.max(maxImpact, ball.vy);
+    const prevVy = ball.vy;
+    if (applyContactDynamics && prevVy > 95) {
+      ball.squash = Math.min(0.16, prevVy / 2600);
+      maxImpact = Math.max(maxImpact, prevVy);
     }
-    if (ball.vy > 0) {
-      ball.vy = ball.vy > 32 ? -ball.vy * FLOOR_BOUNCE : 0;
+    if (prevVy > 0) {
+      ball.vy = prevVy > 32 ? -prevVy * FLOOR_BOUNCE : 0;
     }
-    // 真实滚动耦合：仅在明显水平滚动时带动旋转，静止后不再打转
-    if (Math.abs(ball.vx) > 12) {
-      const targetVel = Math.max(-MAX_ANG_VEL, Math.min(MAX_ANG_VEL, ball.vx / ball.radius));
-      ball.angVel += (targetVel - ball.angVel) * 0.28;
-    } else {
-      ball.angVel *= 0.82;
+    if (applyContactDynamics) {
+      // 实心圆盘与地板的库仑摩擦：无滑滚动时接触点速度 vx - ωr = 0，不被摩擦阻拦
+      const jn = Math.max(0, prevVy - ball.vy);
+      if (jn > 0) {
+        const vt = ball.vx - ball.angVel * ball.radius;
+        const maxJt = jn * WALL_FRICTION;
+        const clampedJt = Math.max(-maxJt, Math.min(maxJt, -vt / 3));
+        ball.vx += clampedJt;
+        ball.angVel = clampAngVel(ball.angVel - (2 * clampedJt) / ball.radius);
+      }
+      // 轻微滚动阻尼，避免纯滚动在平底无限滑行
+      ball.vx *= cachedFloorRollDamp;
+      ball.angVel *= cachedFloorRollDamp;
+      if (Math.abs(ball.vx) < 2.0) {
+        ball.vx *= cachedFloorIdleDamp;
+        ball.angVel *= cachedFloorIdleDamp;
+      }
     }
-    ball.vx *= 0.962;
-    if (Math.abs(ball.vx) < 2.5) ball.vx *= 0.7;
   }
   return maxImpact;
 }
@@ -514,6 +593,17 @@ export function stepWorld(state: MergeWorldState, dt: number): StepResult {
     return { merges: EMPTY_MERGES, maxImpact: 0, justGameOver };
   }
 
+  syncDecayFactors(dt);
+  const sleepMap = getSleepMap(state);
+  prevXMap.clear();
+  prevYMap.clear();
+  prevAngleMap.clear();
+  for (let i = 0; i < state.balls.length; i += 1) {
+    const b = state.balls[i];
+    prevXMap.set(b.id, b.x);
+    prevYMap.set(b.id, b.y);
+    prevAngleMap.set(b.id, b.angle);
+  }
   const subDt = dt / SUBSTEPS;
   spawnedBuffer.length = 0;
   let hasMerged = false;
@@ -523,12 +613,12 @@ export function stepWorld(state: MergeWorldState, dt: number): StepResult {
 
     for (let i = 0; i < balls.length; i += 1) {
       const b = balls[i];
-      if (b.merged) continue;
+      if (b.merged || sleepMap.get(b.id)?.sleeping) continue;
       b.vy += GRAVITY * subDt;
       b.x += b.vx * subDt;
       b.y += b.vy * subDt;
       b.angle += b.angVel * subDt;
-      const wallImpact = handleWallCollisions(b);
+      const wallImpact = handleWallCollisions(b, true);
       if (wallImpact > maxImpactSpeed) maxImpactSpeed = wallImpact;
     }
 
@@ -637,29 +727,63 @@ export function stepWorld(state: MergeWorldState, dt: number): StepResult {
           distSq = dx * dx + dy * dy;
         }
 
+        const sleepA = sleepMap.get(a.id);
+        const sleepB = sleepMap.get(b.id);
+        const isASleeping = sleepA?.sleeping === true;
+        const isBSleeping = sleepB?.sleeping === true;
+        if (isASleeping && isBSleeping) continue;
+
         const dist = Math.sqrt(distSq);
         const nx = dx / dist;
         const ny = dy / dist;
         const overlap = minDist - dist;
 
-        const invMassA = 1 / a.mass;
-        const invMassB = 1 / b.mass;
+        const rvx = b.vx - a.vx;
+        const rvy = b.vy - a.vy;
+        const velAlongNormal = rvx * nx + rvy * ny;
+
+        // 仅在活动球有明显撞击速度时唤醒休眠球，避免静止微抖链式唤醒
+        let dynamicASleep = isASleeping;
+        let dynamicBSleep = isBSleeping;
+        if ((dynamicASleep || dynamicBSleep) && -velAlongNormal > WAKE_IMPACT_SPEED) {
+          if (dynamicASleep && sleepA) {
+            sleepA.sleeping = false;
+            sleepA.timer = 0;
+            sleepA.anchorX = a.x;
+            sleepA.anchorY = a.y;
+            sleepA.anchorAngle = a.angle;
+            dynamicASleep = false;
+          }
+          if (dynamicBSleep && sleepB) {
+            sleepB.sleeping = false;
+            sleepB.timer = 0;
+            sleepB.anchorX = b.x;
+            sleepB.anchorY = b.y;
+            sleepB.anchorAngle = b.angle;
+            dynamicBSleep = false;
+          }
+        }
+
+        const invMassA = dynamicASleep ? 0 : 1 / a.mass;
+        const invMassB = dynamicBSleep ? 0 : 1 / b.mass;
         const invMassSum = invMassA + invMassB;
+        if (invMassSum <= 0) continue;
 
         // 位置投影修正（带 slop 防止堆叠微抖）
         const corrMag =
           (Math.max(overlap - CORRECTION_SLOP, 0) / invMassSum) * CORRECTION_PERCENT;
         const corrX = nx * corrMag;
         const corrY = ny * corrMag;
-        a.x -= corrX * invMassA;
-        a.y -= corrY * invMassA;
-        b.x += corrX * invMassB;
-        b.y += corrY * invMassB;
+        if (!dynamicASleep) {
+          a.x -= corrX * invMassA;
+          a.y -= corrY * invMassA;
+        }
+        if (!dynamicBSleep) {
+          b.x += corrX * invMassB;
+          b.y += corrY * invMassB;
+        }
 
         // 法向冲量
-        const rvx = b.vx - a.vx;
-        const rvy = b.vy - a.vy;
-        const velAlongNormal = rvx * nx + rvy * ny;
         if (velAlongNormal > 0) continue;
 
         if (-velAlongNormal > maxImpactSpeed) maxImpactSpeed = -velAlongNormal;
@@ -667,32 +791,41 @@ export function stepWorld(state: MergeWorldState, dt: number): StepResult {
         const impulseMag = (-(1 + bounce) * velAlongNormal) / invMassSum;
         const ix = nx * impulseMag;
         const iy = ny * impulseMag;
-        a.vx -= ix * invMassA;
-        a.vy -= iy * invMassA;
-        b.vx += ix * invMassB;
-        b.vy += iy * invMassB;
+        if (!dynamicASleep) {
+          a.vx -= ix * invMassA;
+          a.vy -= iy * invMassA;
+        }
+        if (!dynamicBSleep) {
+          b.vx += ix * invMassB;
+          b.vy += iy * invMassB;
+        }
 
-        // 切向摩擦与转动反馈
-        let tx = rvx - velAlongNormal * nx;
-        let ty = rvy - velAlongNormal * ny;
-        const tLenSq = tx * tx + ty * ty;
-        if (tLenSq > 1e-8) {
-          const tLen = Math.sqrt(tLenSq);
-          tx /= tLen;
-          ty /= tLen;
-          const jt = (-(rvx * tx + rvy * ty) / invMassSum) * FRICTION;
-          const clampedJt = Math.max(-impulseMag * FRICTION, Math.min(impulseMag * FRICTION, jt));
-          const fx = tx * clampedJt;
-          const fy = ty * clampedJt;
-          a.vx -= fx * invMassA;
-          a.vy -= fy * invMassA;
-          b.vx += fx * invMassB;
-          b.vy += fy * invMassB;
-          if (impulseMag > 65 && tLen > 14) {
-            const kickA = (clampedJt / (a.radius * a.mass)) * 0.35;
-            const kickB = (clampedJt / (b.radius * b.mass)) * 0.35;
-            a.angVel = Math.max(-MAX_ANG_VEL, Math.min(MAX_ANG_VEL, a.angVel - kickA));
-            b.angVel = Math.max(-MAX_ANG_VEL, Math.min(MAX_ANG_VEL, b.angVel + kickB));
+        // 实心圆盘库仑摩擦：计入表面自转线速度，有效逆质量系数为 1/m + r²/I = 3/m
+        if (impulseMag > 0) {
+          const tx = -ny;
+          const ty = nx;
+          const vt = rvx * tx + rvy * ty - a.angVel * a.radius - b.angVel * b.radius;
+          const jt = -vt / (3 * invMassSum);
+          const maxFrictionImpulse = impulseMag * FRICTION;
+          const clampedJt = Math.max(-maxFrictionImpulse, Math.min(maxFrictionImpulse, jt));
+          if (clampedJt !== 0) {
+            const fx = tx * clampedJt;
+            const fy = ty * clampedJt;
+            if (!dynamicASleep) {
+              a.vx -= fx * invMassA;
+              a.vy -= fy * invMassA;
+            }
+            if (!dynamicBSleep) {
+              b.vx += fx * invMassB;
+              b.vy += fy * invMassB;
+            }
+            const angDeltaFactor = 2 * clampedJt;
+            if (!dynamicASleep) {
+              a.angVel = clampAngVel(a.angVel - angDeltaFactor / (a.mass * a.radius));
+            }
+            if (!dynamicBSleep) {
+              b.angVel = clampAngVel(b.angVel - angDeltaFactor / (b.mass * b.radius));
+            }
           }
         }
       }
@@ -700,7 +833,8 @@ export function stepWorld(state: MergeWorldState, dt: number): StepResult {
 
     // 边界二次保护，避免相互挤压出容器
     for (let i = 0; i < balls.length; i += 1) {
-      if (!balls[i].merged) handleWallCollisions(balls[i]);
+      const b = balls[i];
+      if (!b.merged && !sleepMap.get(b.id)?.sleeping) handleWallCollisions(b, false);
     }
   }
 
@@ -708,7 +842,9 @@ export function stepWorld(state: MergeWorldState, dt: number): StepResult {
     const balls = state.balls;
     let write = 0;
     for (let i = 0; i < balls.length; i += 1) {
-      if (!balls[i].merged) {
+      if (balls[i].merged) {
+        sleepMap.delete(balls[i].id);
+      } else {
         balls[write] = balls[i];
         write += 1;
       }
@@ -718,10 +854,11 @@ export function stepWorld(state: MergeWorldState, dt: number): StepResult {
       balls.push(spawnedBuffer[i]);
     }
     spawnedBuffer.length = 0;
+    // 合成改变支撑结构后唤醒全罐，防止上方球悬空
+    wakeAllBalls(sleepMap, balls);
   }
 
   // 每帧弹性动画、阻尼休眠与警戒线判定
-  syncDecayFactors(dt);
   let anyInDanger = false;
   for (let i = 0; i < state.balls.length; i += 1) {
     const b = state.balls[i];
@@ -733,9 +870,72 @@ export function stepWorld(state: MergeWorldState, dt: number): StepResult {
       b.vx *= 0.8;
     }
 
+    // 按锚点净位移做单球休眠：彻底阻断原地高频微抖与闭环齿轮空转
+    let sleep = sleepMap.get(b.id);
+    if (!sleep) {
+      sleep = {
+        anchorX: b.x,
+        anchorY: b.y,
+        anchorAngle: b.angle,
+        timer: 0,
+        sleeping: false,
+      };
+      sleepMap.set(b.id, sleep);
+    }
+
+    if (sleep.sleeping) {
+      b.x = sleep.anchorX;
+      b.y = sleep.anchorY;
+      b.angle = sleep.anchorAngle;
+      b.vx = 0;
+      b.vy = 0;
+      b.angVel = 0;
+    } else {
+      const netDisp = Math.hypot(b.x - sleep.anchorX, b.y - sleep.anchorY);
+      if (netDisp > SLEEP_RADIUS) {
+        sleep.anchorX = b.x;
+        sleep.anchorY = b.y;
+        sleep.anchorAngle = b.angle;
+        sleep.timer = 0;
+      } else {
+        sleep.timer += dt;
+        if (sleep.timer >= SLEEP_DELAY_SECONDS) {
+          sleep.sleeping = true;
+          sleep.anchorX = b.x;
+          sleep.anchorY = b.y;
+          sleep.anchorAngle = b.angle;
+          b.vx = 0;
+          b.vy = 0;
+          b.angVel = 0;
+        }
+      }
+    }
+
+    // 过渡期内按本帧真实位移钳制微抖角漂移
+    if (!sleep.sleeping) {
+      const prevX = prevXMap.get(b.id);
+      const prevY = prevYMap.get(b.id);
+      const prevAngle = prevAngleMap.get(b.id);
+      if (prevX !== undefined && prevY !== undefined && prevAngle !== undefined) {
+        const moved = Math.hypot(b.x - prevX, b.y - prevY);
+        if (moved < 0.08) {
+          b.angle = prevAngle;
+          b.angVel = 0;
+        } else if (moved < 1.2) {
+          const maxSpinRad = (moved * 1.1) / b.radius;
+          const dAngle = b.angle - prevAngle;
+          if (Math.abs(dAngle) > maxSpinRad) {
+            b.angle = prevAngle + Math.sign(dAngle) * maxSpinRad;
+            const clampedW = (Math.sign(dAngle) * maxSpinRad) / dt;
+            if (Math.abs(b.angVel) > Math.abs(clampedW)) b.angVel = clampedW;
+          }
+        }
+      }
+    }
+
     // 自然角阻尼与低速休眠：自由停在当前角度，不会卡在堆里一直空转
     b.angVel *= cachedAngDamp;
-    if ((Math.abs(b.vx) < 8 && Math.abs(b.vy) < 8 && Math.abs(b.angVel) < 0.28) || Math.abs(b.angVel) < 0.04) {
+    if ((Math.abs(b.vx) < 3 && Math.abs(b.vy) < 3 && Math.abs(b.angVel) < 0.12) || Math.abs(b.angVel) < 0.02) {
       b.angVel = 0;
     }
 
