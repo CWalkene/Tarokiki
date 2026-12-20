@@ -1,7 +1,11 @@
+import { fetchAllBannedWords, matchBannedWords } from './bannedWords.js';
 import { normalizeForWordFilter, normalizePlayerKey, validatePlayerName } from './playerNameGuard.js';
 import { fetchSiteConfigFromDb } from './siteConfigApi.js';
 import {
+  createSlidingWindowLimiter,
+  getClientIp,
   getSupabaseConfig,
+  hasJsonContentType,
   isAllowedOrigin,
   jsonResponse,
   parseContentRangeTotal,
@@ -10,6 +14,15 @@ import {
 
 const TOP_LIMIT = 20;
 const MAX_SCORE = 999999;
+
+const getRateLimiter = createSlidingWindowLimiter({
+  maxRequests: 30,
+  windowMs: 60 * 1000,
+});
+const postRateLimiter = createSlidingWindowLimiter({
+  maxRequests: 10,
+  windowMs: 60 * 1000,
+});
 
 const ALLOWED_METHODS_HEADERS = {
   Allow: 'GET, POST, OPTIONS',
@@ -124,7 +137,18 @@ export async function handleMergeLeaderboardRequest(request, env) {
   }
 
   try {
+    const clientIp = getClientIp(request);
+
     if (method === 'GET') {
+      const rate = getRateLimiter.consume(clientIp);
+      if (!rate.allowed) {
+        return jsonResponse(
+          { error: 'rate-limited', retryAfter: rate.retryAfter },
+          429,
+          { 'Retry-After': String(rate.retryAfter) },
+        );
+      }
+
       const url = new URL(request.url);
       const rawName = url.searchParams.get('name') || '';
       const nameCheck = rawName.trim() ? validatePlayerName(rawName) : null;
@@ -143,14 +167,22 @@ export async function handleMergeLeaderboardRequest(request, env) {
       return jsonResponse({ entries, player }, 200);
     }
 
-    // POST：校验来源、动态开关、昵称和分数后通过数据库原子 RPC 更新
-    if (!isAllowedOrigin(request)) {
+    // POST：校验来源、Content-Type、速率限制、动态开关、昵称和分数后通过数据库原子 RPC 更新
+    if (!isAllowedOrigin(request, env)) {
       return jsonResponse({ error: 'forbidden-origin' }, 403);
     }
 
-    const mode = await checkLeaderboardWriteAllowed(config);
-    if (mode !== 'open') {
-      return jsonResponse({ error: 'leaderboard-readonly', mode }, 403);
+    if (!hasJsonContentType(request)) {
+      return jsonResponse({ error: 'unsupported-media-type' }, 415);
+    }
+
+    const rate = postRateLimiter.consume(clientIp);
+    if (!rate.allowed) {
+      return jsonResponse(
+        { error: 'rate-limited', retryAfter: rate.retryAfter },
+        429,
+        { 'Retry-After': String(rate.retryAfter) },
+      );
     }
 
     let body;
@@ -163,6 +195,19 @@ export async function handleMergeLeaderboardRequest(request, env) {
     const nameCheck = validatePlayerName(body?.name);
     if (!nameCheck.ok) {
       return jsonResponse({ error: 'invalid-name', reason: nameCheck.reason }, 400);
+    }
+
+    if (body?.action === 'validate-name') {
+      const wordsResult = await fetchAllBannedWords(config);
+      if (wordsResult.tableReady && matchBannedWords(nameCheck.name, wordsResult.items).length > 0) {
+        return jsonResponse({ error: 'invalid-name', reason: 'banned-word' }, 400);
+      }
+      return jsonResponse({ ok: true, name: nameCheck.name }, 200);
+    }
+
+    const mode = await checkLeaderboardWriteAllowed(config);
+    if (mode !== 'open') {
+      return jsonResponse({ error: 'leaderboard-readonly', mode }, 403);
     }
 
     const rawScore = body?.score;

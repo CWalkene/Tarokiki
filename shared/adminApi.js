@@ -1,4 +1,10 @@
 import {
+  cleanWord,
+  fetchAllBannedWords,
+  mapBannedWordRow,
+  matchBannedWords,
+} from './bannedWords.js';
+import {
   normalizeForWordFilter,
   normalizePlayerKey,
   sanitizePlayerName,
@@ -11,7 +17,10 @@ import {
 } from './siteConfig.js';
 import { fetchSiteConfigFromDb } from './siteConfigApi.js';
 import {
+  createSlidingWindowLimiter,
+  getClientIp,
   getSupabaseConfig,
+  hasJsonContentType,
   isAllowedOrigin,
   isMissingFunctionError,
   isMissingTableError,
@@ -27,6 +36,10 @@ const ALLOWED_METHODS_HEADERS = {
   Allow: 'GET, POST, OPTIONS',
   'Cache-Control': 'no-store',
 };
+const adminAuthFailLimiter = createSlidingWindowLimiter({
+  maxRequests: 10,
+  windowMs: 5 * 60 * 1000,
+});
 
 function extractAdminToken(request) {
   const auth = request.headers.get('Authorization') || '';
@@ -80,44 +93,10 @@ function mapAdminLeaderboardRow(row) {
   };
 }
 
-function mapBannedWordRow(row) {
-  return {
-    word: String(row.word ?? ''),
-    category: String(row.category ?? 'general'),
-    exactOnly: Boolean(row.exact_only),
-    createdAt: row.created_at ? String(row.created_at) : '',
-  };
-}
-
-function cleanWord(raw) {
-  if (typeof raw !== 'string') return '';
-  return raw.normalize('NFKC').trim().toLowerCase().slice(0, 64);
-}
-
 function cleanCategory(raw) {
   if (typeof raw !== 'string') return 'general';
   const trimmed = raw.trim().slice(0, 32);
   return trimmed || 'general';
-}
-
-function matchBannedWords(displayName, bannedWords) {
-  const normalizedKey = normalizePlayerKey(displayName);
-  const compact = normalizeForWordFilter(displayName);
-  const matched = [];
-  for (const item of bannedWords) {
-    const word = cleanWord(item.word);
-    if (!word) continue;
-    const compactWord = normalizeForWordFilter(word);
-    if (!compactWord) continue;
-    if (item.exactOnly) {
-      if (compact === compactWord || normalizedKey === word) {
-        matched.push({ word: item.word, category: item.category, exactOnly: true });
-      }
-    } else if (compact.includes(compactWord) || normalizedKey.includes(word)) {
-      matched.push({ word: item.word, category: item.category, exactOnly: false });
-    }
-  }
-  return matched;
 }
 
 async function countTableRows(config, table, filter = '', selectCol = '*') {
@@ -273,25 +252,6 @@ async function fetchLeaderboardList(config, params) {
     tableReady: true,
     items: Array.isArray(rows) ? rows.map(mapAdminLeaderboardRow) : [],
     total,
-  };
-}
-
-async function fetchAllBannedWords(config) {
-  const res = await supabaseFetch(
-    config,
-    '/rest/v1/merge_banned_words?select=word,category,exact_only,created_at&order=created_at.desc,word.asc&limit=5000',
-  );
-  if (!res.ok) {
-    const errBody = await readJsonSafe(res);
-    if (isMissingTableError(res.status, errBody)) {
-      return { tableReady: false, items: [] };
-    }
-    throw new Error(`Supabase banned words query failed: ${res.status}`);
-  }
-  const rows = await readJsonSafe(res);
-  return {
-    tableReady: true,
-    items: Array.isArray(rows) ? rows.map(mapBannedWordRow) : [],
   };
 }
 
@@ -742,8 +702,12 @@ export async function handleAdminRequest(request, env) {
     return new Response(null, { status: 405, headers: ALLOWED_METHODS_HEADERS });
   }
 
-  if (!isAllowedOrigin(request)) {
+  if (!isAllowedOrigin(request, env)) {
     return jsonResponse({ error: 'forbidden-origin' }, 403);
+  }
+
+  if (method === 'POST' && !hasJsonContentType(request)) {
+    return jsonResponse({ error: 'unsupported-media-type' }, 415);
   }
 
   const adminToken = resolveEnvValue(env, 'ADMIN_TOKEN');
@@ -751,11 +715,23 @@ export async function handleAdminRequest(request, env) {
     return jsonResponse({ error: 'admin-unconfigured' }, 503);
   }
 
+  const clientIp = getClientIp(request);
+  const authRate = adminAuthFailLimiter.check(clientIp);
+  if (!authRate.allowed) {
+    return jsonResponse(
+      { error: 'rate-limited', retryAfter: authRate.retryAfter },
+      429,
+      { 'Retry-After': String(authRate.retryAfter) },
+    );
+  }
+
   const providedToken = extractAdminToken(request);
   const valid = await verifyAdminToken(providedToken, adminToken);
   if (!valid) {
+    adminAuthFailLimiter.record(clientIp);
     return jsonResponse({ error: 'unauthorized' }, 401);
   }
+  adminAuthFailLimiter.reset(clientIp);
 
   const config = getSupabaseConfig(env);
 

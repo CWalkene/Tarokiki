@@ -9,16 +9,9 @@ export const JSON_HEADERS = {
 export const ALLOWED_ORIGIN_HOSTS = new Set([
   'tarokiki.cn',
   'www.tarokiki.cn',
-  'localhost',
-  '127.0.0.1',
 ]);
 
-export const ALLOWED_ORIGIN_SUFFIXES = [
-  '.edgeone.app',
-  '.edgeone.dev',
-  '.pages.dev',
-  '.workers.dev',
-];
+const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]']);
 
 export function jsonResponse(payload, status = 200, extraHeaders = {}) {
   return new Response(JSON.stringify(payload), {
@@ -27,16 +20,188 @@ export function jsonResponse(payload, status = 200, extraHeaders = {}) {
   });
 }
 
-export function isAllowedOrigin(request) {
+function getEnvAllowedOriginSet(env) {
+  const raw = resolveEnvValue(env, 'ALLOWED_ORIGINS');
+  if (!raw) return null;
+  const exactOrigins = new Set();
+  const exactHosts = new Set();
+  for (const part of raw.split(',')) {
+    const entry = part.trim();
+    if (!entry || entry === '*') continue;
+    if (entry.includes('://')) {
+      try {
+        const parsed = new URL(entry);
+        if (parsed.origin !== 'null') {
+          exactOrigins.add(parsed.origin);
+        }
+      } catch {
+        // 忽略非法配置项
+      }
+    } else {
+      exactHosts.add(entry.toLowerCase());
+    }
+  }
+  if (exactOrigins.size === 0 && exactHosts.size === 0) return null;
+  return { exactOrigins, exactHosts };
+}
+
+export function isAllowedOrigin(request, env) {
   const origin = request.headers.get('Origin');
   if (!origin) return true;
+  let originUrl;
   try {
-    const { hostname } = new URL(origin);
-    if (ALLOWED_ORIGIN_HOSTS.has(hostname)) return true;
-    return ALLOWED_ORIGIN_SUFFIXES.some((suffix) => hostname.endsWith(suffix));
+    originUrl = new URL(origin);
   } catch {
     return false;
   }
+  if (originUrl.origin === 'null') return false;
+  if (originUrl.protocol !== 'https:' && originUrl.protocol !== 'http:') return false;
+
+  let reqUrl = null;
+  try {
+    reqUrl = request.url ? new URL(request.url) : null;
+  } catch {
+    reqUrl = null;
+  }
+
+  // 同源请求始终放行（覆盖主域名与本项目各预览部署域名的同源调用）
+  if (reqUrl && originUrl.origin === reqUrl.origin) {
+    return true;
+  }
+
+  // 仅当服务端本身运行在本地回环地址时才放行本地跨端口开发请求
+  if (LOCAL_HOSTS.has(originUrl.hostname)) {
+    return Boolean(reqUrl && LOCAL_HOSTS.has(reqUrl.hostname));
+  }
+
+  if (originUrl.protocol !== 'https:') {
+    return false;
+  }
+
+  if (ALLOWED_ORIGIN_HOSTS.has(originUrl.hostname)) {
+    return true;
+  }
+
+  const extra = getEnvAllowedOriginSet(env);
+  if (extra) {
+    if (extra.exactOrigins.has(originUrl.origin)) return true;
+    if (extra.exactHosts.has(originUrl.hostname.toLowerCase())) return true;
+  }
+
+  return false;
+}
+
+export function hasJsonContentType(request) {
+  const contentType = request?.headers?.get('Content-Type') || '';
+  const mimeType = contentType.split(';', 1)[0].trim().toLowerCase();
+  return mimeType === 'application/json';
+}
+
+export function getClientIp(request) {
+  const headers = request?.headers;
+  if (!headers) return 'unknown';
+  const candidates = [
+    headers.get('CF-Connecting-IP'),
+    headers.get('EO-Connecting-IP'),
+    headers.get('True-Client-IP'),
+    headers.get('X-Real-IP'),
+    headers.get('X-Forwarded-For')?.split(',')[0],
+  ];
+  for (const raw of candidates) {
+    const ip = typeof raw === 'string' ? raw.trim() : '';
+    if (ip) return ip.slice(0, 64);
+  }
+  return 'unknown';
+}
+
+// 边缘单实例内存级滑动窗口限流（尽力而为，全局防护仍需配合 EdgeOne/Cloudflare 控制台规则）
+export function createSlidingWindowLimiter({ maxRequests, windowMs, maxEntries = 2048 }) {
+  const buckets = new Map();
+  let lastPruneAt = 0;
+
+  function pruneExpired(now) {
+    const cutoff = now - windowMs;
+    for (const [key, timestamps] of buckets) {
+      let firstValid = 0;
+      while (firstValid < timestamps.length && timestamps[firstValid] <= cutoff) {
+        firstValid += 1;
+      }
+      if (firstValid >= timestamps.length) {
+        buckets.delete(key);
+      } else if (firstValid > 0) {
+        buckets.set(key, timestamps.slice(firstValid));
+      }
+    }
+    lastPruneAt = now;
+  }
+
+  function getActiveTimestamps(key, now) {
+    if (now - lastPruneAt >= windowMs || buckets.size >= maxEntries) {
+      pruneExpired(now);
+    }
+    const existing = buckets.get(key);
+    if (!existing) return [];
+    const cutoff = now - windowMs;
+    let firstValid = 0;
+    while (firstValid < existing.length && existing[firstValid] <= cutoff) {
+      firstValid += 1;
+    }
+    if (firstValid >= existing.length) {
+      buckets.delete(key);
+      return [];
+    }
+    const active = firstValid > 0 ? existing.slice(firstValid) : existing;
+    if (firstValid > 0) {
+      buckets.set(key, active);
+    }
+    return active;
+  }
+
+  function saveTimestamps(key, timestamps) {
+    if (!buckets.has(key) && buckets.size >= maxEntries) {
+      const oldestKey = buckets.keys().next().value;
+      if (oldestKey !== undefined) {
+        buckets.delete(oldestKey);
+      }
+    }
+    buckets.delete(key);
+    buckets.set(key, timestamps);
+  }
+
+  function check(key, now = Date.now()) {
+    const active = getActiveTimestamps(key, now);
+    if (active.length >= maxRequests) {
+      const retryAfter = Math.max(1, Math.ceil((active[0] + windowMs - now) / 1000));
+      return { allowed: false, retryAfter };
+    }
+    return { allowed: true, retryAfter: 0 };
+  }
+
+  function consume(key, now = Date.now()) {
+    const active = getActiveTimestamps(key, now);
+    if (active.length >= maxRequests) {
+      const retryAfter = Math.max(1, Math.ceil((active[0] + windowMs - now) / 1000));
+      return { allowed: false, retryAfter };
+    }
+    active.push(now);
+    saveTimestamps(key, active);
+    return { allowed: true, retryAfter: 0 };
+  }
+
+  function record(key, now = Date.now()) {
+    const active = getActiveTimestamps(key, now);
+    if (active.length >= maxRequests) {
+      active.shift();
+    }
+    active.push(now);
+    saveTimestamps(key, active);
+  }
+
+  function reset(key) {
+    buckets.delete(key);
+  }
+
+  return { check, consume, record, reset };
 }
 
 export function resolveEnvValue(env, key) {
