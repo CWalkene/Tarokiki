@@ -6,6 +6,7 @@
 import json
 import shutil
 import subprocess
+import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -537,11 +538,31 @@ def render_placeholder_cover_svg(out_svg: Path, seed: int) -> None:
     out_svg.write_text(svg, encoding="utf-8")
 
 
+def replace_audio_dir(staging_dir: Path, audio_dir: Path) -> None:
+    # Windows 下 os.replace 无法直接覆盖非空目录，改为备份旧目录并失败回滚
+    if not audio_dir.exists():
+        staging_dir.rename(audio_dir)
+        return
+
+    suffix = staging_dir.name.removeprefix(".audio-sync-")
+    backup_dir = audio_dir.parent / f".audio-backup-{suffix}"
+    audio_dir.rename(backup_dir)
+    try:
+        staging_dir.rename(audio_dir)
+    except Exception:
+        if backup_dir.exists() and not audio_dir.exists():
+            backup_dir.rename(audio_dir)
+        raise
+    shutil.rmtree(backup_dir, ignore_errors=True)
+    if backup_dir.exists():
+        print(f"WARNING: Failed to remove backup directory: {backup_dir}")
+
+
 def main() -> None:
     if not SRC_DIR.exists():
         raise SystemExit(f"Source directory not found: {SRC_DIR}")
 
-    AUDIO_DIR.mkdir(parents=True, exist_ok=True)
+    AUDIO_DIR.parent.mkdir(parents=True, exist_ok=True)
     COVERS_DIR.mkdir(parents=True, exist_ok=True)
 
     existing_by_id: dict[str, dict] = {}
@@ -558,27 +579,31 @@ def main() -> None:
         missing_list = "\n  ".join(str(p) for p in missing_srcs)
         raise SystemExit(f"Missing audio files (aborted before modifying public/audio):\n  {missing_list}")
 
-    for f in AUDIO_DIR.iterdir():
-        if f.is_file():
-            f.unlink()
+    staging_dir = Path(tempfile.mkdtemp(prefix=".audio-sync-", dir=str(AUDIO_DIR.parent)))
+    staged_results: list[tuple[int, dict, int, int]] = []
+    try:
+        for idx, item in enumerate(TRACK_CATALOG, start=1):
+            src_file = SRC_DIR / item["src"]
+            staged_mp3 = staging_dir / f"{item['id']}.mp3"
+            shutil.copy2(src_file, staged_mp3)
+            dur = probe_duration(staged_mp3)
+            size_bytes = staged_mp3.stat().st_size
+            staged_results.append((idx, item, dur, size_bytes))
+        replace_audio_dir(staging_dir, AUDIO_DIR)
+    finally:
+        if staging_dir.exists():
+            shutil.rmtree(staging_dir, ignore_errors=True)
 
     playlist = []
     total_audio_bytes = 0
 
-    for idx, item in enumerate(TRACK_CATALOG, start=1):
-        src_file = SRC_DIR / item["src"]
-
-        out_mp3 = AUDIO_DIR / f"{item['id']}.mp3"
+    for idx, item, dur, size_bytes in staged_results:
         out_webp = COVERS_DIR / f"{item['id']}.webp"
         out_svg = COVERS_DIR / f"{item['id']}.svg"
 
-        shutil.copy2(src_file, out_mp3)
-
-        dur = probe_duration(out_mp3)
-
         prev = existing_by_id.get(item["id"], {})
         prev_cover = prev.get("cover")
-        if isinstance(prev_cover, str) and (ROOT / "public" / prev_cover).exists():
+        if isinstance(prev_cover, str) and prev_cover and (ROOT / "public" / prev_cover).is_file():
             cover_rel = prev_cover
         elif out_webp.exists():
             cover_rel = f"images/covers/{item['id']}.webp"
@@ -591,7 +616,6 @@ def main() -> None:
         if isinstance(prev.get("links"), dict):
             merged_links.update(prev["links"])
 
-        size_bytes = out_mp3.stat().st_size
         total_audio_bytes += size_bytes
 
         entry = {
