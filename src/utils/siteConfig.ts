@@ -13,6 +13,7 @@ export type {
   ManagedToolId,
   SiteAnnouncementConfig,
   SiteConfig,
+  SiteLockdownConfig,
   SiteToolConfig,
 } from '../../shared/siteConfig';
 

@@ -11,8 +11,14 @@ import {
   type SiteConfig,
 } from './siteConfig';
 
-export const ADMIN_API_PATH = '/api/admin';
-const ADMIN_TOKEN_KEY = 'tarokiki-admin-token-v1';
+import {
+  ADMIN_API_PATH,
+  loadStoredAdminToken,
+  markAdminSessionVerified,
+  saveStoredAdminToken,
+} from './adminSession';
+
+export { ADMIN_API_PATH, loadStoredAdminToken, markAdminSessionVerified, saveStoredAdminToken };
 const ADMIN_DEV_DEMO_KEY = 'tarokiki-admin-demo-dev';
 
 export interface AdminTableSummary {
@@ -133,26 +139,6 @@ export function formatAdminError(err: unknown): string {
     }
   }
   return '网络请求失败，请检查连接后重试';
-}
-
-export function loadStoredAdminToken(): string {
-  try {
-    return window.sessionStorage.getItem(ADMIN_TOKEN_KEY) || '';
-  } catch {
-    return '';
-  }
-}
-
-export function saveStoredAdminToken(token: string): void {
-  try {
-    if (token) {
-      window.sessionStorage.setItem(ADMIN_TOKEN_KEY, token);
-    } else {
-      window.sessionStorage.removeItem(ADMIN_TOKEN_KEY);
-    }
-  } catch {
-    // 忽略隐私模式限制
-  }
 }
 
 export function isAdminDemoActive(): boolean {

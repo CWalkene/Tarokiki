@@ -1,5 +1,6 @@
 import React, { Suspense, lazy, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
+import { Link, Navigate, Route, Routes, useLocation } from 'react-router-dom';
+import { ShieldAlert } from 'lucide-react';
 import { DreamyBackdrop } from './components/DreamyBackdrop';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { SnowEffect } from './components/SnowEffect';
@@ -7,9 +8,12 @@ import { Layout } from './components/Layout';
 import { OpeningGate } from './components/OpeningGate';
 import { PomodoroTabSync } from './components/PomodoroTabSync';
 import { RadioDock } from './components/RadioDock';
+import { SiteLockdownScreen } from './components/SiteLockdownScreen';
 import { RadioProvider, useRadioActions } from './context/RadioContext';
 import { type GatePhase, HomePage } from './pages/HomePage';
+import { useAdminSessionVerified } from './utils/adminSession';
 import { scheduleConcertBackdropPreload } from './utils/concertBackdrop';
+import { useSiteConfig } from './utils/siteConfig';
 import {
   AboutPage,
   AdminPage,
@@ -33,14 +37,18 @@ const PhoebePet = lazy(loadPhoebePet);
 const AppShell: React.FC = () => {
   const { pathname } = useLocation();
   const { startPlayback } = useRadioActions();
+  const siteConfig = useSiteConfig();
+  const isAdminVerified = useAdminSessionVerified();
   const isAdminRoute = pathname === '/admin' || pathname.startsWith('/admin/');
+  const isLockdownActive = Boolean(siteConfig.lockdown.enabled);
+  const isLockdownBlocked = !isAdminRoute && isLockdownActive && !isAdminVerified;
 
   // 从根路径进入时展示开门页；直接访问子路由（如 /music）则直接展示内容
   const [gatePhase, setGatePhase] = useState<GatePhase>(() =>
     pathname === '/' ? 'idle' : 'entered',
   );
   const enteredFromGateRef = useRef(gatePhase !== 'entered');
-  const isGateLocked = !isAdminRoute && gatePhase !== 'entered';
+  const isGateLocked = !isAdminRoute && !isLockdownBlocked && gatePhase !== 'entered';
 
   useLayoutEffect(() => {
     if (isGateLocked) {
@@ -91,17 +99,17 @@ const AppShell: React.FC = () => {
   };
 
   useEffect(() => {
-    if (isAdminRoute || gatePhase === 'entered') return;
+    if (isAdminRoute || isLockdownBlocked || gatePhase === 'entered') return;
     const timer = window.setTimeout(() => {
       void loadPhoebePet();
     }, 1200);
     return () => window.clearTimeout(timer);
-  }, [gatePhase, isAdminRoute]);
+  }, [gatePhase, isAdminRoute, isLockdownBlocked]);
 
   useEffect(() => {
-    if (isAdminRoute || gatePhase !== 'entered' || isLiveRoute(pathname)) return;
+    if (isAdminRoute || isLockdownBlocked || gatePhase !== 'entered' || isLiveRoute(pathname)) return;
     return scheduleConcertBackdropPreload();
-  }, [gatePhase, isAdminRoute, pathname]);
+  }, [gatePhase, isAdminRoute, isLockdownBlocked, pathname]);
 
   const handleMorphComplete = () => {
     setGatePhase('entered');
@@ -117,12 +125,38 @@ const AppShell: React.FC = () => {
     );
   }
 
+  if (isLockdownBlocked) {
+    return (
+      <>
+        <DreamyBackdrop />
+        <SiteLockdownScreen
+          reasonZh={siteConfig.lockdown.reasonZh}
+          reasonEn={siteConfig.lockdown.reasonEn}
+        />
+      </>
+    );
+  }
+
   const showSiteShell = gatePhase !== 'idle';
 
   return (
     <>
       <DreamyBackdrop />
       <SnowEffect />
+      {isLockdownActive && isAdminVerified && (
+        <div className="pointer-events-none fixed inset-x-0 top-3 z-50 flex justify-center px-3">
+          <div className="pointer-events-auto inline-flex items-center gap-2 rounded-full border border-[#e08b9a]/85 bg-[#fff2f4]/95 px-3.5 py-1.5 text-xs font-medium text-[#a32c42] shadow-[0_10px_28px_-10px_rgba(163,44,66,0.38)] backdrop-blur-md">
+            <ShieldAlert className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            <span>全站紧急封锁中（仅管理员可见）</span>
+            <Link
+              to="/admin"
+              className="ml-0.5 rounded-full bg-[#bf354c] px-2 py-0.5 text-[11px] font-semibold text-white transition-opacity hover:opacity-90"
+            >
+              管理面板
+            </Link>
+          </div>
+        </div>
+      )}
       {gatePhase !== 'entered' && (
         <OpeningGate onStartMorph={handleStartMorph} onMorphComplete={handleMorphComplete} />
       )}

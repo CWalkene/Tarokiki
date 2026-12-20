@@ -10,6 +10,12 @@ export type AnnouncementTone = 'rose' | 'gold' | 'sky';
 export type HolidayOverrideMode = 'auto' | 'on' | 'off';
 export type LeaderboardServiceMode = 'open' | 'readonly' | 'hidden';
 
+export interface SiteLockdownConfig {
+  enabled: boolean;
+  reasonZh: string;
+  reasonEn: string;
+}
+
 export interface SiteAnnouncementConfig {
   enabled: boolean;
   zh: string;
@@ -27,6 +33,7 @@ export interface SiteToolConfig {
 }
 
 export interface SiteConfig {
+  lockdown: SiteLockdownConfig;
   announcement: SiteAnnouncementConfig;
   holidays: {
     christmas: HolidayOverrideMode;

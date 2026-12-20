@@ -22,6 +22,7 @@ import { AnimatedPresence } from '../components/admin/AdminMotion';
 import { AdminOverviewTab } from '../components/admin/AdminOverviewTab';
 import { AdminSiteConfigTab } from '../components/admin/AdminSiteConfigTab';
 import { StarSparkle } from '../components/EditorialOrnaments';
+import { useSiteConfig } from '../utils/siteConfig';
 import {
   type AdminStatus,
   adminGetStatus,
@@ -29,6 +30,7 @@ import {
   formatAdminError,
   isAdminDemoActive,
   loadStoredAdminToken,
+  markAdminSessionVerified,
   saveStoredAdminToken,
   setAdminDemoActive,
 } from '../utils/adminApi';
@@ -71,6 +73,7 @@ export const AdminPage: React.FC = () => {
   const [statusLoading, setStatusLoading] = useState(false);
 
   const [toast, setToast] = useState<ToastMessage | null>(null);
+  const siteConfig = useSiteConfig();
 
   const switchTab = useCallback(
     (next: AdminTabId) => {
@@ -149,6 +152,7 @@ export const AdminPage: React.FC = () => {
       try {
         const res = await adminVerify(token);
         if (!cancelled) {
+          if (token) markAdminSessionVerified(token);
           setStatus(res.status);
           setAuthenticated(true);
         }
@@ -181,6 +185,7 @@ export const AdminPage: React.FC = () => {
       setDemoMode(false);
       const res = await adminVerify(cleaned);
       saveStoredAdminToken(cleaned);
+      markAdminSessionVerified(cleaned);
       setToken(cleaned);
       setStatus(res.status);
       setAuthenticated(true);
@@ -337,6 +342,16 @@ export const AdminPage: React.FC = () => {
                 <span className="rounded-full border border-dashed border-[var(--color-rose)]/60 bg-white/80 px-2 py-0.5 text-[10px] font-medium text-[var(--color-rose-deep)]">
                   DEV 演示数据
                 </span>
+              )}
+              {siteConfig.lockdown.enabled && (
+                <button
+                  type="button"
+                  onClick={() => switchTab('site-config')}
+                  className="inline-flex cursor-pointer items-center gap-1 rounded-full border border-[#e08b9a]/80 bg-[#fff2f4] px-2.5 py-0.5 text-[10px] font-semibold text-[#bf354c] transition-colors hover:bg-[#ffe5ea]"
+                >
+                  <ShieldAlert className="h-3 w-3" aria-hidden="true" />
+                  <span>全站封锁中</span>
+                </button>
               )}
             </div>
           </div>

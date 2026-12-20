@@ -5,7 +5,7 @@ export interface AdminCheckboxProps
   checked: boolean;
   indeterminate?: boolean;
   size?: 'sm' | 'md';
-  tone?: 'rose' | 'amber';
+  tone?: 'rose' | 'amber' | 'danger';
   label?: React.ReactNode;
   labelClassName?: string;
 }
@@ -37,6 +37,13 @@ const TONE_CLASSES = {
     checked:
       'border-transparent bg-[linear-gradient(135deg,#e8bc6b_0%,#cc8e33_100%)] shadow-[0_2px_7px_-2px_rgba(204,142,51,0.52),inset_0_1px_0_rgba(255,255,255,0.3)] group-hover:brightness-[1.03]',
     focus: 'peer-focus-visible:ring-[#e0ad58]/45',
+  },
+  danger: {
+    unchecked:
+      'border-[#e8c6cc] bg-white/95 shadow-[inset_0_1px_1.5px_rgba(154,48,66,0.06)] group-hover:border-[#d65e73] group-hover:bg-[#fff5f6]',
+    checked:
+      'border-transparent bg-[linear-gradient(135deg,#e56b7f_0%,#bf354c_100%)] shadow-[0_2px_8px_-2px_rgba(191,53,76,0.55),inset_0_1px_0_rgba(255,255,255,0.28)] group-hover:brightness-[1.03]',
+    focus: 'peer-focus-visible:ring-[#d65e73]/45',
   },
 } as const;
 

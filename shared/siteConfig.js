@@ -39,6 +39,11 @@ export function createDefaultSiteConfig() {
     };
   }
   return {
+    lockdown: {
+      enabled: false,
+      reasonZh: '',
+      reasonEn: '',
+    },
     announcement: {
       enabled: false,
       zh: '',
@@ -87,6 +92,7 @@ export function sanitizeSiteConfig(raw) {
   const fallback = createDefaultSiteConfig();
   if (!raw || typeof raw !== 'object') return fallback;
 
+  const rawLockdown = raw.lockdown && typeof raw.lockdown === 'object' ? raw.lockdown : {};
   const rawAnn = raw.announcement && typeof raw.announcement === 'object' ? raw.announcement : {};
   const tone =
     rawAnn.tone === 'gold' || rawAnn.tone === 'sky' || rawAnn.tone === 'rose'
@@ -137,6 +143,11 @@ export function sanitizeSiteConfig(raw) {
   }
 
   return {
+    lockdown: {
+      enabled: Boolean(rawLockdown.enabled),
+      reasonZh: cleanText(rawLockdown.reasonZh, 180),
+      reasonEn: cleanText(rawLockdown.reasonEn, 240),
+    },
     announcement: {
       enabled: Boolean(rawAnn.enabled),
       zh: cleanText(rawAnn.zh, 160),
