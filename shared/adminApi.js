@@ -121,16 +121,17 @@ function matchBannedWords(displayName, bannedWords) {
 }
 
 async function countTableRows(config, table, filter = '') {
-  const query = `/rest/v1/${table}?select=*${filter ? `&${filter}` : ''}&limit=1`;
+  const query = `/rest/v1/${table}?select=*${filter ? `&${filter}` : ''}&limit=0`;
   const res = await supabaseFetch(config, query, {
-    method: 'HEAD',
+    method: 'GET',
     headers: { Prefer: 'count=exact' },
   });
   if (!res.ok) {
-    if (res.status === 404) {
+    const errBody = await readJsonSafe(res);
+    if (isMissingTableError(res.status, errBody)) {
       return { ready: false, count: 0 };
     }
-    throw new Error(`Supabase HEAD ${table} failed: ${res.status}`);
+    throw new Error(`Supabase COUNT ${table} failed: ${res.status}`);
   }
   return {
     ready: true,

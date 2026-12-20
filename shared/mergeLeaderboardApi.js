@@ -73,9 +73,9 @@ async function fetchPlayerStanding(config, nameNorm, entries) {
   const updatedAt = String(row.updated_at ?? '');
   const filter = `or=(score.gt.${score},and(score.eq.${score},updated_at.lt.${encodeURIComponent(updatedAt)}))`;
   const countQuery =
-    `/rest/v1/merge_leaderboard?select=name_norm&is_hidden=eq.false&${filter}&limit=1`;
+    `/rest/v1/merge_leaderboard?select=name_norm&is_hidden=eq.false&${filter}&limit=0`;
   const countRes = await supabaseFetch(config, countQuery, {
-    method: 'HEAD',
+    method: 'GET',
     headers: { Prefer: 'count=exact' },
   });
 
