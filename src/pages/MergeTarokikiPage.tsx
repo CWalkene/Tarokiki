@@ -27,6 +27,7 @@ import {
   playGameOverSound,
   playGrandMergeSound,
   playMergeSound,
+  releaseMergeAudioSession,
   warmUpMergeAudio,
 } from '../utils/mergeAudio';
 import {
@@ -50,6 +51,134 @@ const BEST_SCORE_STORAGE_KEY = 'tarokiki-merge-best-v2';
 const MUTE_STORAGE_KEY = 'tarokiki-merge-muted-v1';
 const FIXED_DT = 1 / 60;
 const KEYBOARD_AIM_STEP = 18;
+const MAX_CANVAS_DPR = 2;
+const SPRITE_PAD = 2;
+const POPUP_FONT_LARGE = '700 20px ui-rounded, system-ui, sans-serif';
+const POPUP_FONT_SMALL = '700 16px ui-rounded, system-ui, sans-serif';
+const REFRESH_COOLDOWN_MS = 1200;
+
+const STAR_UNIT_POINTS: ReadonlyArray<readonly [number, number]> = Array.from({ length: 8 }, (_, i) => {
+  const r = i % 2 === 0 ? 1 : 0.34;
+  const angle = (Math.PI * i) / 4;
+  return [Math.cos(angle) * r, Math.sin(angle) * r] as const;
+});
+
+interface RenderCache {
+  dpr: number;
+  bgCanvas: HTMLCanvasElement;
+  glowCanvas: HTMLCanvasElement;
+  ballSprites: Array<HTMLCanvasElement | null>;
+}
+
+function createBackdropCanvas(dpr: number): HTMLCanvasElement {
+  const c = document.createElement('canvas');
+  c.width = Math.round(WORLD_WIDTH * dpr);
+  c.height = Math.round(WORLD_HEIGHT * dpr);
+  const ctx = c.getContext('2d');
+  if (!ctx) return c;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+  const bg = ctx.createLinearGradient(0, 0, 0, WORLD_HEIGHT);
+  bg.addColorStop(0, 'rgba(255, 252, 246, 0.92)');
+  bg.addColorStop(0.65, 'rgba(253, 243, 236, 0.88)');
+  bg.addColorStop(1, 'rgba(247, 229, 226, 0.92)');
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, WORLD_WIDTH, WORLD_HEIGHT);
+
+  ctx.fillStyle = 'rgba(232, 164, 189, 0.08)';
+  ctx.fillRect(0, 0, WORLD_WIDTH, DANGER_Y);
+
+  ctx.fillStyle = 'rgba(218, 174, 188, 0.25)';
+  ctx.fillRect(0, WORLD_HEIGHT - WALL_PADDING, WORLD_WIDTH, WALL_PADDING);
+  return c;
+}
+
+function createGlowCanvas(): HTMLCanvasElement {
+  const size = 256;
+  const half = size / 2;
+  const c = document.createElement('canvas');
+  c.width = size;
+  c.height = size;
+  const ctx = c.getContext('2d');
+  if (!ctx) return c;
+  const glow = ctx.createRadialGradient(half, half, half * 0.62, half, half, half);
+  glow.addColorStop(0, 'rgba(243, 198, 117, 0.34)');
+  glow.addColorStop(1, 'rgba(243, 198, 117, 0)');
+  ctx.fillStyle = glow;
+  ctx.beginPath();
+  ctx.arc(half, half, half, 0, Math.PI * 2);
+  ctx.fill();
+  return c;
+}
+
+function createBallSpriteCanvas(
+  tier: number,
+  img: HTMLImageElement,
+  dpr: number,
+): HTMLCanvasElement {
+  const cfg = getTierConfig(tier);
+  const logicalHalf = cfg.radius + SPRITE_PAD;
+  const pxSize = Math.ceil(logicalHalf * 2 * dpr);
+  const c = document.createElement('canvas');
+  c.width = pxSize;
+  c.height = pxSize;
+  const ctx = c.getContext('2d');
+  if (!ctx) return c;
+
+  const scale = pxSize / (logicalHalf * 2);
+  ctx.setTransform(scale, 0, 0, scale, pxSize / 2, pxSize / 2);
+
+  // 底衬马卡龙色圆盘
+  ctx.beginPath();
+  ctx.arc(0, 0, cfg.radius, 0, Math.PI * 2);
+  ctx.fillStyle = cfg.rimColor;
+  ctx.fill();
+
+  // 源图已预裁成抗锯齿圆形，仅预留 1.5px 内缩避免边缘露白，无需每帧 clip
+  const imgRadius = Math.max(1, cfg.radius - 1.5);
+  ctx.drawImage(img, -imgRadius, -imgRadius, imgRadius * 2, imgRadius * 2);
+
+  // 常规分级描边一并烘焙，警戒态再于渲染期叠加脉冲描边
+  ctx.beginPath();
+  ctx.arc(0, 0, cfg.radius - 1, 0, Math.PI * 2);
+  ctx.lineWidth = tier >= MAX_TIER ? 3 : 2.1;
+  ctx.strokeStyle = cfg.rimColor;
+  ctx.stroke();
+
+  return c;
+}
+
+function createRenderCache(dpr: number): RenderCache {
+  return {
+    dpr,
+    bgCanvas: createBackdropCanvas(dpr),
+    glowCanvas: createGlowCanvas(),
+    ballSprites: Array.from({ length: MAX_TIER + 1 }, () => null),
+  };
+}
+
+function rebuildAllSprites(
+  cache: RenderCache,
+  images: Array<HTMLImageElement | null>,
+): void {
+  for (let tier = 1; tier <= MAX_TIER; tier += 1) {
+    const img = images[tier];
+    cache.ballSprites[tier] =
+      img && img.complete && img.naturalWidth > 0
+        ? createBallSpriteCanvas(tier, img, cache.dpr)
+        : null;
+  }
+}
+
+function isWorldSettledForIdle(state: MergeWorldState): boolean {
+  return (
+    state.gameOver &&
+    state.particles.length === 0 &&
+    state.ripples.length === 0 &&
+    state.popups.length === 0 &&
+    state.shakeTimer <= 0
+  );
+}
 
 function loadBestScore(): number {
   try {
@@ -102,40 +231,18 @@ function drawFourPointStar(
   outerR: number,
   rotation: number,
 ): void {
-  const innerR = outerR * 0.34;
-  ctx.save();
-  ctx.translate(x, y);
-  ctx.rotate(rotation);
+  const cos = Math.cos(rotation) * outerR;
+  const sin = Math.sin(rotation) * outerR;
   ctx.beginPath();
-  for (let i = 0; i < 8; i += 1) {
-    const r = i % 2 === 0 ? outerR : innerR;
-    const angle = (Math.PI * i) / 4;
-    const px = Math.cos(angle) * r;
-    const py = Math.sin(angle) * r;
+  for (let i = 0; i < STAR_UNIT_POINTS.length; i += 1) {
+    const [ux, uy] = STAR_UNIT_POINTS[i];
+    const px = x + ux * cos - uy * sin;
+    const py = y + ux * sin + uy * cos;
     if (i === 0) ctx.moveTo(px, py);
     else ctx.lineTo(px, py);
   }
   ctx.closePath();
   ctx.fill();
-  ctx.restore();
-}
-
-function getOrLoadTierImage(
-  images: Map<number, HTMLImageElement>,
-  tier: number,
-): HTMLImageElement {
-  const cfg = getTierConfig(tier);
-  const targetSrc = resolveAsset(cfg.imagePath);
-  const existing = images.get(tier);
-  if (existing && existing.dataset.src === targetSrc) {
-    return existing;
-  }
-  const img = new Image();
-  img.decoding = 'async';
-  img.dataset.src = targetSrc;
-  img.src = targetSrc;
-  images.set(tier, img);
-  return img;
 }
 
 function drawBallSprite(
@@ -145,11 +252,10 @@ function drawBallSprite(
   y: number,
   radius: number,
   angle: number,
-  images: Map<number, HTMLImageElement>,
+  cache: RenderCache,
   options?: {
     scaleX?: number;
     scaleY?: number;
-    alpha?: number;
     inDanger?: boolean;
     pulsePhase?: number;
   },
@@ -157,53 +263,45 @@ function drawBallSprite(
   const cfg = getTierConfig(tier);
   const scaleX = options?.scaleX ?? 1;
   const scaleY = options?.scaleY ?? 1;
-  const alpha = options?.alpha ?? 1;
   const inDanger = options?.inDanger ?? false;
   const pulsePhase = options?.pulsePhase ?? 0;
 
   ctx.save();
-  ctx.globalAlpha = alpha;
   ctx.translate(x, y);
 
-  // 最高级 9 号球自带柔和金色光环脉冲
-  if (tier >= MAX_TIER && alpha > 0.9) {
+  // 最高级 9 号球复用离屏径向光环精灵
+  if (tier >= MAX_TIER) {
     const glowScale = 1.12 + Math.sin(pulsePhase * 4.2) * 0.04;
-    const glow = ctx.createRadialGradient(0, 0, radius * 0.72, 0, 0, radius * glowScale);
-    glow.addColorStop(0, 'rgba(243, 198, 117, 0.34)');
-    glow.addColorStop(1, 'rgba(243, 198, 117, 0)');
-    ctx.fillStyle = glow;
-    ctx.beginPath();
-    ctx.arc(0, 0, radius * glowScale, 0, Math.PI * 2);
-    ctx.fill();
+    const glowRadius = radius * glowScale;
+    ctx.drawImage(cache.glowCanvas, -glowRadius, -glowRadius, glowRadius * 2, glowRadius * 2);
   }
 
-  ctx.scale(scaleX, scaleY);
+  if (scaleX !== 1 || scaleY !== 1) {
+    ctx.scale(scaleX, scaleY);
+  }
 
-  // 轻柔投影，强化玻璃罐内的叠放层次
-  ctx.save();
+  // 轻柔投影始终朝正下方，不随球体旋转
   ctx.fillStyle = 'rgba(74, 52, 56, 0.14)';
   ctx.beginPath();
   ctx.arc(0, radius * 0.09, radius * 0.98, 0, Math.PI * 2);
   ctx.fill();
-  ctx.restore();
 
-  // 底衬马卡龙色圆盘，图片未加载完时也有优雅占位
-  ctx.beginPath();
-  ctx.arc(0, 0, radius, 0, Math.PI * 2);
-  ctx.fillStyle = cfg.rimColor;
-  ctx.fill();
-
-  const img = getOrLoadTierImage(images, tier);
-  if (img.complete && img.naturalWidth > 0) {
-    ctx.save();
-    ctx.beginPath();
-    ctx.arc(0, 0, Math.max(1, radius - 1.5), 0, Math.PI * 2);
-    ctx.clip();
-    ctx.rotate(angle);
-    const drawSize = radius * 2;
-    ctx.drawImage(img, -radius, -radius, drawSize, drawSize);
-    ctx.restore();
+  const sprite = cache.ballSprites[tier];
+  if (sprite) {
+    const logicalHalf = radius + SPRITE_PAD;
+    if (angle !== 0) {
+      ctx.save();
+      ctx.rotate(angle);
+      ctx.drawImage(sprite, -logicalHalf, -logicalHalf, logicalHalf * 2, logicalHalf * 2);
+      ctx.restore();
+    } else {
+      ctx.drawImage(sprite, -logicalHalf, -logicalHalf, logicalHalf * 2, logicalHalf * 2);
+    }
   } else {
+    ctx.beginPath();
+    ctx.arc(0, 0, radius, 0, Math.PI * 2);
+    ctx.fillStyle = cfg.rimColor;
+    ctx.fill();
     ctx.fillStyle = '#4a3438';
     ctx.font = `600 ${Math.round(radius * 0.72)}px sans-serif`;
     ctx.textAlign = 'center';
@@ -211,14 +309,13 @@ function drawBallSprite(
     ctx.fillText(String(tier), 0, 1);
   }
 
-  // 柔美分级描边（警戒态改为脉冲玫瑰红）
-  ctx.beginPath();
-  ctx.arc(0, 0, radius - 1, 0, Math.PI * 2);
-  ctx.lineWidth = inDanger ? 3.2 : tier >= MAX_TIER ? 3 : 2.1;
-  ctx.strokeStyle = inDanger
-    ? `rgba(217, 74, 108, ${0.55 + Math.sin(pulsePhase * 12) * 0.35})`
-    : cfg.rimColor;
-  ctx.stroke();
+  if (inDanger) {
+    ctx.beginPath();
+    ctx.arc(0, 0, radius - 1, 0, Math.PI * 2);
+    ctx.lineWidth = 3.2;
+    ctx.strokeStyle = `rgba(217, 74, 108, ${0.55 + Math.sin(pulsePhase * 12) * 0.35})`;
+    ctx.stroke();
+  }
 
   ctx.restore();
 }
@@ -226,7 +323,7 @@ function drawBallSprite(
 function renderWorld(
   ctx: CanvasRenderingContext2D,
   state: MergeWorldState,
-  images: Map<number, HTMLImageElement>,
+  cache: RenderCache,
   showAimGuide: boolean,
 ): void {
   ctx.clearRect(0, 0, WORLD_WIDTH, WORLD_HEIGHT);
@@ -240,17 +337,8 @@ function renderWorld(
     ctx.translate(sx, sy);
   }
 
-  // 罐内暖奶油渐变底色
-  const bg = ctx.createLinearGradient(0, 0, 0, WORLD_HEIGHT);
-  bg.addColorStop(0, 'rgba(255, 252, 246, 0.92)');
-  bg.addColorStop(0.65, 'rgba(253, 243, 236, 0.88)');
-  bg.addColorStop(1, 'rgba(247, 229, 226, 0.92)');
-  ctx.fillStyle = bg;
-  ctx.fillRect(0, 0, WORLD_WIDTH, WORLD_HEIGHT);
-
-  // 顶部投球区柔色背景带
-  ctx.fillStyle = 'rgba(232, 164, 189, 0.08)';
-  ctx.fillRect(0, 0, WORLD_WIDTH, DANGER_Y);
+  // 静态罐内底色、投球区背景带与底部厚度条复用离屏缓存
+  ctx.drawImage(cache.bgCanvas, 0, 0, WORLD_WIDTH, WORLD_HEIGHT);
 
   // 警戒虚线 + 溢出倒计时细条
   const dangerProgress = Math.min(1, state.dangerTimer / DANGER_LIMIT_SECONDS);
@@ -295,8 +383,8 @@ function renderWorld(
       DROP_Y,
       aimCfg.radius,
       0,
-      images,
-      { alpha: 1, pulsePhase: state.elapsed },
+      cache,
+      { pulsePhase: state.elapsed },
     );
   }
 
@@ -304,22 +392,21 @@ function renderWorld(
   for (let i = 0; i < state.ripples.length; i += 1) {
     const r = state.ripples[i];
     const alpha = Math.max(0, 1 - r.life / r.maxLife);
-    ctx.save();
     ctx.globalAlpha = alpha * 0.7;
     ctx.strokeStyle = r.color;
     ctx.lineWidth = 2.5 + alpha * 3;
     ctx.beginPath();
     ctx.arc(r.x, r.y, r.radius, 0, Math.PI * 2);
     ctx.stroke();
-    ctx.restore();
   }
+  ctx.globalAlpha = 1;
 
   // 罐内所有物理球体
   for (let i = 0; i < state.balls.length; i += 1) {
     const b = state.balls[i];
     const sx = b.scale * (1 + b.squash * 0.85);
     const sy = b.scale * (1 - b.squash * 0.7);
-    drawBallSprite(ctx, b.tier, b.x, b.y, b.radius, b.angle, images, {
+    drawBallSprite(ctx, b.tier, b.x, b.y, b.radius, b.angle, cache, {
       scaleX: sx,
       scaleY: sy,
       inDanger: b.inDanger,
@@ -330,7 +417,6 @@ function renderWorld(
   // 合成粒子与星芒
   for (let i = 0; i < state.particles.length; i += 1) {
     const p = state.particles[i];
-    ctx.save();
     ctx.globalAlpha = Math.max(0, p.alpha);
     ctx.fillStyle = p.color;
     if (p.star) {
@@ -340,33 +426,32 @@ function renderWorld(
       ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
       ctx.fill();
     }
-    ctx.restore();
   }
+  ctx.globalAlpha = 1;
 
   // 加分飘字
-  for (let i = 0; i < state.popups.length; i += 1) {
-    const pop = state.popups[i];
-    const progress = pop.life / pop.maxLife;
-    const alpha = progress < 0.7 ? 1 : (1 - progress) / 0.3;
-    const popScale = progress < 0.16 ? 0.78 + (progress / 0.16) * 0.32 : 1;
-    ctx.save();
-    ctx.globalAlpha = Math.max(0, alpha);
-    ctx.translate(pop.x, pop.y);
-    ctx.scale(popScale, popScale);
-    ctx.font = `${pop.large ? '700 20px' : '700 16px'} ui-rounded, system-ui, sans-serif`;
+  if (state.popups.length > 0) {
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.lineWidth = 4;
+    ctx.lineJoin = 'round';
     ctx.strokeStyle = 'rgba(255, 251, 245, 0.92)';
-    ctx.strokeText(pop.text, 0, 0);
-    ctx.fillStyle = pop.color;
-    ctx.fillText(pop.text, 0, 0);
-    ctx.restore();
+    for (let i = 0; i < state.popups.length; i += 1) {
+      const pop = state.popups[i];
+      const progress = pop.life / pop.maxLife;
+      const alpha = progress < 0.7 ? 1 : (1 - progress) / 0.3;
+      const popScale = progress < 0.16 ? 0.78 + (progress / 0.16) * 0.32 : 1;
+      ctx.save();
+      ctx.globalAlpha = Math.max(0, alpha);
+      ctx.translate(pop.x, pop.y);
+      if (popScale !== 1) ctx.scale(popScale, popScale);
+      ctx.font = pop.large ? POPUP_FONT_LARGE : POPUP_FONT_SMALL;
+      ctx.strokeText(pop.text, 0, 0);
+      ctx.fillStyle = pop.color;
+      ctx.fillText(pop.text, 0, 0);
+      ctx.restore();
+    }
   }
-
-  // 底部柔光厚度条，增强玻璃容器质感
-  ctx.fillStyle = 'rgba(218, 174, 188, 0.25)';
-  ctx.fillRect(0, WORLD_HEIGHT - WALL_PADDING, WORLD_WIDTH, WALL_PADDING);
 
   ctx.restore();
 }
@@ -401,7 +486,13 @@ export const MergeTarokikiPage: React.FC = () => {
     : '';
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const worldRef = useRef<MergeWorldState>(createInitialWorld());
-  const imagesRef = useRef<Map<number, HTMLImageElement>>(new Map());
+  const imagesRef = useRef<Array<HTMLImageElement | null>>(
+    Array.from({ length: MAX_TIER + 1 }, () => null),
+  );
+  const renderCacheRef = useRef<RenderCache | null>(null);
+  const canvasRectRef = useRef<{ left: number; width: number } | null>(null);
+  const renderDirtyRef = useRef(true);
+  const wakeLoopRef = useRef<() => void>(() => {});
   const activePointerIdRef = useRef<number | null>(null);
   const showAimGuideRef = useRef(true);
   const mutedRef = useRef(false);
@@ -409,6 +500,7 @@ export const MergeTarokikiPage: React.FC = () => {
   const isNewRecordRef = useRef(false);
   const playerNameRef = useRef('');
   const roundSeqRef = useRef(0);
+  const lastRefreshAtRef = useRef(0);
 
   const [muted, setMuted] = useState<boolean>(() => {
     const initial = loadMuted();
@@ -443,7 +535,12 @@ export const MergeTarokikiPage: React.FC = () => {
     };
   });
 
-  const refreshLeaderboard = useCallback(async (overrideName?: string) => {
+  const refreshLeaderboard = useCallback(async (overrideName?: string, force = false) => {
+    const now = performance.now();
+    if (!force && !overrideName && now - lastRefreshAtRef.current < REFRESH_COOLDOWN_MS) {
+      return;
+    }
+    lastRefreshAtRef.current = now;
     setLeaderboardStatus('loading');
     const targetName = overrideName ?? playerNameRef.current;
     const result = await fetchLeaderboard(targetName);
@@ -454,6 +551,14 @@ export const MergeTarokikiPage: React.FC = () => {
     } else {
       setLeaderboardStatus('unavailable');
     }
+  }, []);
+
+  const handleManualRefresh = useCallback(() => {
+    void refreshLeaderboard();
+  }, [refreshLeaderboard]);
+
+  const handleCloseLeaderboard = useCallback(() => {
+    setLeaderboardOpen(false);
   }, []);
 
   const submitScoreForRound = useCallback(async (rawName: string, score: number) => {
@@ -511,7 +616,7 @@ export const MergeTarokikiPage: React.FC = () => {
       setPlayerName(saved);
       setPlayerStanding(null);
       if (saved) {
-        void refreshLeaderboard(saved);
+        void refreshLeaderboard(saved, true);
       }
       return saved;
     },
@@ -554,25 +659,47 @@ export const MergeTarokikiPage: React.FC = () => {
       isNewRecordRef.current = true;
       saveBestScore(state.score);
     }
-    setHud({
-      score: state.score,
-      bestScore: bestScoreRef.current,
-      nextTier: state.nextTier,
-      highestTier: state.highestTier,
-      maxMerges: state.maxMerges,
-      gameOver: state.gameOver,
-      isNewRecord: isNewRecordRef.current,
+    setHud((prev) => {
+      if (
+        prev.score === state.score &&
+        prev.bestScore === bestScoreRef.current &&
+        prev.nextTier === state.nextTier &&
+        prev.highestTier === state.highestTier &&
+        prev.maxMerges === state.maxMerges &&
+        prev.gameOver === state.gameOver &&
+        prev.isNewRecord === isNewRecordRef.current
+      ) {
+        return prev;
+      }
+      return {
+        score: state.score,
+        bestScore: bestScoreRef.current,
+        nextTier: state.nextTier,
+        highestTier: state.highestTier,
+        maxMerges: state.maxMerges,
+        gameOver: state.gameOver,
+        isNewRecord: isNewRecordRef.current,
+      };
     });
   }, []);
 
+  const submitScoreForRoundRef = useRef(submitScoreForRound);
+  submitScoreForRoundRef.current = submitScoreForRound;
+  const syncHudFromWorldRef = useRef(syncHudFromWorld);
+  syncHudFromWorldRef.current = syncHudFromWorld;
+
   const handleRestart = useCallback(() => {
-    warmUpMergeAudio();
+    if (!mutedRef.current) {
+      warmUpMergeAudio();
+    }
     roundSeqRef.current += 1;
     const fresh = createInitialWorld();
     worldRef.current = fresh;
     activePointerIdRef.current = null;
     isNewRecordRef.current = false;
     showAimGuideRef.current = true;
+    renderDirtyRef.current = true;
+    wakeLoopRef.current();
     setNameError(null);
     setSubmitState({ phase: 'idle' });
     setHud({
@@ -587,12 +714,21 @@ export const MergeTarokikiPage: React.FC = () => {
   }, []);
 
   const toggleMute = useCallback(() => {
-    setMuted((prev) => {
-      const next = !prev;
-      mutedRef.current = next;
-      saveMuted(next);
-      return next;
-    });
+    const next = !mutedRef.current;
+    mutedRef.current = next;
+    saveMuted(next);
+    setMuted(next);
+    if (next) {
+      releaseMergeAudioSession();
+    } else {
+      warmUpMergeAudio();
+    }
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      releaseMergeAudioSession();
+    };
   }, []);
 
   // 进入页面时静默拉取一次排行榜，用于在 HUD「榜首」卡片及宽屏侧栏展示全网分数
@@ -612,34 +748,102 @@ export const MergeTarokikiPage: React.FC = () => {
     return () => controller.abort();
   }, [leaderboardHidden]);
 
-  // 预加载 1~9 号圆形头像素材
+  // 预加载 1~9 号圆形头像素材，并在解码完成后立即构建离屏精灵
   useEffect(() => {
+    let cancelled = false;
+    const cleanups: Array<() => void> = [];
+
     TIER_CONFIGS.forEach((cfg) => {
-      getOrLoadTierImage(imagesRef.current, cfg.tier);
+      const targetSrc = resolveAsset(cfg.imagePath);
+      let img = imagesRef.current[cfg.tier];
+      if (!img || img.dataset.src !== targetSrc) {
+        img = new Image();
+        img.decoding = 'async';
+        img.dataset.src = targetSrc;
+        img.src = targetSrc;
+        imagesRef.current[cfg.tier] = img;
+      }
+
+      const targetImg = img;
+      const buildSprite = () => {
+        if (cancelled || !targetImg.naturalWidth) return;
+        const cache = renderCacheRef.current;
+        if (!cache) return;
+        cache.ballSprites[cfg.tier] = createBallSpriteCanvas(cfg.tier, targetImg, cache.dpr);
+        renderDirtyRef.current = true;
+        wakeLoopRef.current();
+      };
+
+      if (targetImg.complete && targetImg.naturalWidth > 0) {
+        buildSprite();
+        return;
+      }
+
+      targetImg.addEventListener('load', buildSprite, { once: true });
+      cleanups.push(() => targetImg.removeEventListener('load', buildSprite));
+      if (typeof targetImg.decode === 'function') {
+        targetImg.decode().then(buildSprite).catch(() => {});
+      }
     });
+
+    return () => {
+      cancelled = true;
+      cleanups.forEach((fn) => fn());
+    };
   }, []);
 
-  // 主物理与渲染循环（固定步长，兼容 60/120/144Hz 屏幕）
+  // 主物理与渲染循环（固定步长，支持后台暂停、静止休眠与高刷屏去冗余重绘）
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
-    const resizeCanvas = () => {
-      const dpr = Math.min(window.devicePixelRatio || 1, 3);
-      canvas.width = Math.round(WORLD_WIDTH * dpr);
-      canvas.height = Math.round(WORLD_HEIGHT * dpr);
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const updateRect = () => {
+      const rect = canvas.getBoundingClientRect();
+      if (rect.width > 0) {
+        canvasRectRef.current = { left: rect.left, width: rect.width };
+      }
+      return rect;
     };
-    resizeCanvas();
-    window.addEventListener('resize', resizeCanvas);
+
+    const ensureRenderResources = () => {
+      const rect = updateRect();
+      const rawDpr = window.devicePixelRatio || 1;
+      const cssScale = rect.width > 0 ? Math.min(1, rect.width / WORLD_WIDTH) : 1;
+      const dpr = Math.max(1, Math.min(MAX_CANVAS_DPR, Math.min(rawDpr, rawDpr * cssScale + 0.5)));
+      const targetW = Math.round(WORLD_WIDTH * dpr);
+      const targetH = Math.round(WORLD_HEIGHT * dpr);
+
+      if (!renderCacheRef.current || canvas.width !== targetW || canvas.height !== targetH || renderCacheRef.current.dpr !== dpr) {
+        canvas.width = targetW;
+        canvas.height = targetH;
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        const cache = createRenderCache(dpr);
+        rebuildAllSprites(cache, imagesRef.current);
+        renderCacheRef.current = cache;
+        renderDirtyRef.current = true;
+      }
+    };
+
+    ensureRenderResources();
 
     let rafId = 0;
     let lastTime = performance.now();
     let accumulator = 0;
+    let disposed = false;
+
+    const drawFrame = () => {
+      const cache = renderCacheRef.current;
+      if (!cache) return;
+      renderWorld(ctx, worldRef.current, cache, showAimGuideRef.current);
+      renderDirtyRef.current = false;
+    };
 
     const loop = (now: number) => {
+      rafId = 0;
+      if (disposed || document.hidden) return;
+
       const rawDt = (now - lastTime) / 1000;
       lastTime = now;
       const clampedDt = Math.min(0.05, Math.max(0, rawDt));
@@ -647,8 +851,10 @@ export const MergeTarokikiPage: React.FC = () => {
 
       const world = worldRef.current;
       let shouldSyncHud = false;
+      let didStep = false;
 
       while (accumulator >= FIXED_DT) {
+        didStep = true;
         const result = stepWorld(world, FIXED_DT);
         accumulator -= FIXED_DT;
 
@@ -675,46 +881,119 @@ export const MergeTarokikiPage: React.FC = () => {
           triggerHaptic(35);
           // 已有本地昵称则自动静默同步本局分数；未设置昵称则在结算弹窗里向用户索要
           if (playerNameRef.current && world.score > 0) {
-            void submitScoreForRound(playerNameRef.current, world.score);
+            void submitScoreForRoundRef.current(playerNameRef.current, world.score);
           }
         }
       }
 
       if (shouldSyncHud) {
-        syncHudFromWorld(world);
+        syncHudFromWorldRef.current(world);
       }
 
-      renderWorld(ctx, world, imagesRef.current, showAimGuideRef.current);
-      rafId = window.requestAnimationFrame(loop);
+      if (didStep || renderDirtyRef.current) {
+        drawFrame();
+      }
+
+      if (!isWorldSettledForIdle(world)) {
+        rafId = window.requestAnimationFrame(loop);
+      }
     };
 
-    rafId = window.requestAnimationFrame(loop);
-    return () => {
-      window.cancelAnimationFrame(rafId);
-      window.removeEventListener('resize', resizeCanvas);
+    const wakeLoop = () => {
+      if (disposed || document.hidden) return;
+      if (isWorldSettledForIdle(worldRef.current)) {
+        if (renderDirtyRef.current) drawFrame();
+        return;
+      }
+      if (!rafId) {
+        lastTime = performance.now();
+        accumulator = 0;
+        rafId = window.requestAnimationFrame(loop);
+      }
     };
-  }, [submitScoreForRound, syncHudFromWorld]);
+    wakeLoopRef.current = wakeLoop;
 
-  // 阻止 iOS Safari 长按画布时弹出选中放大镜与拷贝菜单（须为非 passive 监听）
-  useEffect(() => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    const prevent = (e: Event) => {
-      e.preventDefault();
+    const handleResize = () => {
+      ensureRenderResources();
+      wakeLoop();
     };
-    canvas.addEventListener('touchstart', prevent, { passive: false });
-    canvas.addEventListener('selectstart', prevent);
+
+    const handleVisibilityChange = () => {
+      if (document.hidden) {
+        if (rafId) {
+          window.cancelAnimationFrame(rafId);
+          rafId = 0;
+        }
+      } else {
+        wakeLoop();
+      }
+    };
+
+    const resizeObserver =
+      typeof ResizeObserver !== 'undefined' ? new ResizeObserver(handleResize) : null;
+    resizeObserver?.observe(canvas);
+    window.addEventListener('resize', handleResize);
+    window.addEventListener('scroll', updateRect, { passive: true });
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+
+    drawFrame();
+    wakeLoop();
+
     return () => {
-      canvas.removeEventListener('touchstart', prevent);
-      canvas.removeEventListener('selectstart', prevent);
+      disposed = true;
+      wakeLoopRef.current = () => {};
+      if (rafId) window.cancelAnimationFrame(rafId);
+      resizeObserver?.disconnect();
+      window.removeEventListener('resize', handleResize);
+      window.removeEventListener('scroll', updateRect);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
     };
   }, []);
 
-  const clientXToWorldX = (clientX: number): number | null => {
+  // 阻止 iOS Safari 长按画布时弹出选中放大镜与拷贝菜单（须为非 passive 监听），
+  // 并在 touchstart / touchend 同步预热音频，避免 preventDefault 后 pointerdown 无法稳定解锁
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const handleTouchStart = (e: Event) => {
+      if (!mutedRef.current) {
+        warmUpMergeAudio();
+      }
+      e.preventDefault();
+    };
+    const handleTouchEnd = () => {
+      if (!mutedRef.current) {
+        warmUpMergeAudio();
+      }
+    };
+    const preventSelect = (e: Event) => {
+      e.preventDefault();
+    };
+    canvas.addEventListener('touchstart', handleTouchStart, { passive: false });
+    canvas.addEventListener('touchend', handleTouchEnd, { passive: true });
+    canvas.addEventListener('selectstart', preventSelect);
+    return () => {
+      canvas.removeEventListener('touchstart', handleTouchStart);
+      canvas.removeEventListener('touchend', handleTouchEnd);
+      canvas.removeEventListener('selectstart', preventSelect);
+    };
+  }, []);
+
+  const refreshCanvasRect = (): { left: number; width: number } | null => {
     const canvas = canvasRef.current;
     if (!canvas) return null;
     const rect = canvas.getBoundingClientRect();
     if (rect.width <= 0) return null;
+    const cached = { left: rect.left, width: rect.width };
+    canvasRectRef.current = cached;
+    return cached;
+  };
+
+  const clientXToWorldX = (clientX: number, forceRefresh = false): number | null => {
+    const rect = forceRefresh
+      ? refreshCanvasRect()
+      : (canvasRectRef.current ?? refreshCanvasRect());
+    if (!rect || rect.width <= 0) return null;
     return ((clientX - rect.left) / rect.width) * WORLD_WIDTH;
   };
 
@@ -722,6 +1001,7 @@ export const MergeTarokikiPage: React.FC = () => {
     const world = worldRef.current;
     const droppedTier = dropCurrentBall(world);
     if (droppedTier !== null) {
+      renderDirtyRef.current = true;
       playDropSound(droppedTier, mutedRef.current);
       syncHudFromWorld(world);
     }
@@ -734,10 +1014,13 @@ export const MergeTarokikiPage: React.FC = () => {
     if (e.pointerType !== 'mouse') {
       window.getSelection()?.removeAllRanges();
     }
-    warmUpMergeAudio();
-    const wx = clientXToWorldX(e.clientX);
+    if (!mutedRef.current) {
+      warmUpMergeAudio();
+    }
+    const wx = clientXToWorldX(e.clientX, true);
     if (wx !== null) {
       setAimX(worldRef.current, wx);
+      renderDirtyRef.current = true;
     }
     showAimGuideRef.current = true;
     activePointerIdRef.current = e.pointerId;
@@ -758,6 +1041,7 @@ export const MergeTarokikiPage: React.FC = () => {
     if (wx !== null) {
       setAimX(worldRef.current, wx);
       showAimGuideRef.current = true;
+      renderDirtyRef.current = true;
     }
   };
 
@@ -776,6 +1060,7 @@ export const MergeTarokikiPage: React.FC = () => {
     const wx = clientXToWorldX(e.clientX);
     if (wx !== null) {
       setAimX(worldRef.current, wx);
+      renderDirtyRef.current = true;
     }
     tryDrop();
   };
@@ -799,13 +1084,17 @@ export const MergeTarokikiPage: React.FC = () => {
       e.preventDefault();
       showAimGuideRef.current = true;
       setAimX(world, world.aimX - KEYBOARD_AIM_STEP);
+      renderDirtyRef.current = true;
     } else if (e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D') {
       e.preventDefault();
       showAimGuideRef.current = true;
       setAimX(world, world.aimX + KEYBOARD_AIM_STEP);
+      renderDirtyRef.current = true;
     } else if (e.key === ' ' || e.key === 'Enter') {
       e.preventDefault();
-      warmUpMergeAudio();
+      if (!mutedRef.current) {
+        warmUpMergeAudio();
+      }
       tryDrop();
     }
   };
@@ -968,7 +1257,7 @@ export const MergeTarokikiPage: React.FC = () => {
 
         {/* 暖奶油玻璃罐主画布 */}
         <div className="page-rise relative mt-2.5 w-full max-w-[308px] [--page-rise-delay:160ms] sm:mt-3 sm:max-w-[400px]">
-          <div className="relative overflow-hidden rounded-[1.75rem] border-[3px] border-[#e8b8c8]/85 bg-[rgba(255,252,246,0.82)] shadow-[0_22px_50px_-24px_rgba(148,96,118,0.45),inset_0_2px_10px_rgba(255,255,255,0.85)]">
+          <div className="relative overflow-hidden rounded-[1.75rem] border-[3px] border-[#e8b8c8]/85 bg-[rgba(255,252,246,0.82)] shadow-[0_22px_50px_-24px_rgba(148,96,118,0.45),inset_0_2px_10px_rgba(255,255,255,0.85)] [contain:layout_paint]">
             <canvas
               ref={canvasRef}
               tabIndex={0}
@@ -990,7 +1279,7 @@ export const MergeTarokikiPage: React.FC = () => {
                 role="dialog"
                 aria-modal="false"
                 aria-label={t.mergeTarokiki.gameOverTitle}
-                className="absolute inset-0 flex flex-col items-center justify-center bg-[rgba(255,248,242,0.84)] px-6 text-center backdrop-blur-[6px]"
+                className="absolute inset-0 flex flex-col items-center justify-center bg-[rgba(255,248,242,0.92)] px-6 text-center"
               >
                 {hud.isNewRecord && (
                   <span className="mb-2 inline-flex items-center gap-1 rounded-full border border-[#e6be73]/70 bg-[#fff5de] px-3 py-0.5 text-[11px] font-semibold tracking-wide text-[#b5741a]">
@@ -1133,7 +1422,7 @@ export const MergeTarokikiPage: React.FC = () => {
               playerName={playerName}
               playerStanding={playerStanding}
               onSavePlayerName={handleSavePlayerName}
-              onRefresh={() => void refreshLeaderboard()}
+              onRefresh={handleManualRefresh}
               readOnlyNotice={leaderboardReadOnlyNotice}
               className="h-[686px]"
             />
@@ -1145,13 +1434,13 @@ export const MergeTarokikiPage: React.FC = () => {
       {!leaderboardHidden && (
       <MergeLeaderboardModal
         open={leaderboardOpen}
-        onClose={() => setLeaderboardOpen(false)}
+        onClose={handleCloseLeaderboard}
         status={leaderboardStatus}
         entries={leaderboardEntries}
         playerName={playerName}
         playerStanding={playerStanding}
         onSavePlayerName={handleSavePlayerName}
-        onRefresh={() => void refreshLeaderboard()}
+        onRefresh={handleManualRefresh}
         readOnlyNotice={leaderboardReadOnlyNotice}
       />
       )}

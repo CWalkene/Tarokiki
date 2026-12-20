@@ -1,3 +1,4 @@
+import { releasePlaybackAudioSession } from './audioCompat';
 import { sharedAudio } from './sharedAudio';
 
 // C 大调五声音阶：连击与任意等级叠加都和谐悦耳，不会跑调刺耳
@@ -24,8 +25,18 @@ interface AudioBus {
   noise: AudioBuffer;
 }
 
+const MERGE_SESSION_OWNER = 'merge-tarokiki';
+const PENDING_SOUND_TTL_MS = 400;
+
+interface PendingSound {
+  queuedAt: number;
+  play: (bus: AudioBus) => void;
+}
+
 let cachedBus: AudioBus | null = null;
 let lastBumpAtMs = 0;
+let pendingSound: PendingSound | null = null;
+let unsubRunning: (() => void) | null = null;
 
 function getNoiseBuffer(ctx: AudioContext): AudioBuffer {
   const len = Math.floor(ctx.sampleRate * 0.12);
@@ -94,8 +105,40 @@ function getBus(ctx: AudioContext): AudioBus {
   return cachedBus;
 }
 
-function getReadyBus(): AudioBus | null {
-  const ctx = sharedAudio.ensureContext({ fromUserGesture: true });
+function flushPendingSound(ctx: AudioContext): void {
+  const pending = pendingSound;
+  pendingSound = null;
+  if (!pending) return;
+  if (performance.now() - pending.queuedAt > PENDING_SOUND_TTL_MS) return;
+  if (ctx.state !== 'running') return;
+  pending.play(getBus(ctx));
+}
+
+function ensureRunningListener(): void {
+  if (unsubRunning) return;
+  unsubRunning = sharedAudio.onRunning((ctx) => {
+    flushPendingSound(ctx);
+  });
+}
+
+function queuePendingSound(play: (bus: AudioBus) => void): void {
+  ensureRunningListener();
+  pendingSound = { queuedAt: performance.now(), play };
+}
+
+function ensureGestureBus(): AudioBus | null {
+  ensureRunningListener();
+  const ctx = sharedAudio.ensureContext({
+    fromUserGesture: true,
+    sessionOwner: MERGE_SESSION_OWNER,
+  });
+  if (!ctx || ctx.state !== 'running') return null;
+  return getBus(ctx);
+}
+
+// 非手势回调（如 rAF 物理循环）仅复用已处于 running 的共享上下文，避免误标冻结引发重建死循环
+function getActiveBus(): AudioBus | null {
+  const ctx = sharedAudio.getContext();
   if (!ctx || ctx.state !== 'running') return null;
   return getBus(ctx);
 }
@@ -197,19 +240,40 @@ function triggerSoftClick(
 }
 
 export function warmUpMergeAudio(): void {
-  void sharedAudio.ensureContext({ fromUserGesture: true });
+  ensureRunningListener();
+  const ctx = sharedAudio.ensureContext({
+    fromUserGesture: true,
+    sessionOwner: MERGE_SESSION_OWNER,
+  });
+  if (ctx && ctx.state === 'running') {
+    getBus(ctx);
+  }
+}
+
+export function releaseMergeAudioSession(): void {
+  pendingSound = null;
+  if (unsubRunning) {
+    unsubRunning();
+    unsubRunning = null;
+  }
+  releasePlaybackAudioSession(MERGE_SESSION_OWNER);
 }
 
 /** 轻柔释放糯米团子的 "噗噜" 落球声 */
 export function playDropSound(tier: number, muted: boolean): void {
   if (muted) return;
-  const bus = getReadyBus();
-  if (!bus) return;
-
-  const now = bus.ctx.currentTime;
-  const pitchFactor = Math.max(0.76, 1.08 - (tier - 1) * 0.065);
-  triggerBubblePop(bus, now, 280 * pitchFactor, 155 * pitchFactor, 0.075, 0.13);
-  triggerSoftClick(bus, now, 1150 * pitchFactor, 0.04, 0.016);
+  const play = (bus: AudioBus) => {
+    const now = bus.ctx.currentTime;
+    const pitchFactor = Math.max(0.76, 1.08 - (tier - 1) * 0.065);
+    triggerBubblePop(bus, now, 280 * pitchFactor, 155 * pitchFactor, 0.075, 0.13);
+    triggerSoftClick(bus, now, 1150 * pitchFactor, 0.04, 0.016);
+  };
+  const bus = ensureGestureBus();
+  if (bus) {
+    play(bus);
+    return;
+  }
+  queuePendingSound(play);
 }
 
 /** 球体碰撞落地 / 互撞的轻柔闷响（带节流避免堆叠噪杂） */
@@ -219,7 +283,7 @@ export function playBumpSound(intensity: number, muted: boolean): void {
   if (nowMs - lastBumpAtMs < 62) return;
   lastBumpAtMs = nowMs;
 
-  const bus = getReadyBus();
+  const bus = getActiveBus();
   if (!bus) return;
 
   const now = bus.ctx.currentTime;
@@ -233,7 +297,7 @@ export function playBumpSound(intensity: number, muted: boolean): void {
 /** Q弹气泡 "啵!" + 五声音阶卡林巴和音 */
 export function playMergeSound(newTier: number, combo: number, muted: boolean): void {
   if (muted) return;
-  const bus = getReadyBus();
+  const bus = getActiveBus();
   if (!bus) return;
 
   const now = bus.ctx.currentTime;
@@ -266,7 +330,7 @@ export function playMergeSound(newTier: number, combo: number, muted: boolean): 
 /** 双 Lv.9 终极庆祝消除：饱满气泡 + 温柔竖琴琶音 */
 export function playGrandMergeSound(muted: boolean): void {
   if (muted) return;
-  const bus = getReadyBus();
+  const bus = getActiveBus();
   if (!bus) return;
 
   const now = bus.ctx.currentTime;
@@ -283,7 +347,7 @@ export function playGrandMergeSound(muted: boolean): void {
 /** 结束提示：温柔轻叹的八音盒下行尾音 */
 export function playGameOverSound(muted: boolean): void {
   if (muted) return;
-  const bus = getReadyBus();
+  const bus = getActiveBus();
   if (!bus) return;
 
   const now = bus.ctx.currentTime;

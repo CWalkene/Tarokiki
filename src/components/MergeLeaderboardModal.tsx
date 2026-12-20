@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { memo, useEffect, useMemo, useState } from 'react';
 import { Check, Crown, Loader2, Pencil, RefreshCw, Trophy, X } from 'lucide-react';
 import { useLocale } from '../context/LocaleContext';
 import {
@@ -27,7 +27,7 @@ interface LeaderboardPanelProps {
   className?: string;
 }
 
-export const LeaderboardPanel: React.FC<LeaderboardPanelProps> = ({
+const LeaderboardPanelInner: React.FC<LeaderboardPanelProps> = ({
   status,
   entries,
   playerName,
@@ -57,17 +57,34 @@ export const LeaderboardPanel: React.FC<LeaderboardPanelProps> = ({
     setDraftName(playerName);
   }, [playerName]);
 
-  const playerKey = normalizePlayerKey(playerName);
-  const inPreviewList =
-    Boolean(playerKey) && entries.some((item) => normalizePlayerKey(item.displayName) === playerKey);
+  const playerKey = useMemo(() => normalizePlayerKey(playerName), [playerName]);
+
+  const { renderedEntries, inPreviewList } = useMemo(() => {
+    let foundSelf = false;
+    const items = entries.map((entry, idx) => {
+      const key = normalizePlayerKey(entry.displayName);
+      const isSelf = Boolean(playerKey) && key === playerKey;
+      if (isSelf) foundSelf = true;
+      return {
+        entry,
+        rank: idx + 1,
+        listKey: `${key}-${idx + 1}`,
+        isSelf,
+      };
+    });
+    return { renderedEntries: items, inPreviewList: foundSelf };
+  }, [entries, playerKey]);
 
   // 仅当当前玩家不在预览列表中、且有明确站位数据时在底部固定展示
-  const pinnedSelf =
-    !inPreviewList &&
-    playerStanding &&
-    (!playerKey || normalizePlayerKey(playerStanding.displayName) === playerKey)
-      ? playerStanding
-      : null;
+  const pinnedSelf = useMemo(
+    () =>
+      !inPreviewList &&
+      playerStanding &&
+      (!playerKey || normalizePlayerKey(playerStanding.displayName) === playerKey)
+        ? playerStanding
+        : null,
+    [inPreviewList, playerKey, playerStanding],
+  );
 
   const nameErrorText =
     nameError === 'banned-word'
@@ -219,10 +236,7 @@ export const LeaderboardPanel: React.FC<LeaderboardPanelProps> = ({
           </div>
         ) : (
           <ol className="space-y-1.5">
-            {entries.map((entry, idx) => {
-              const rank = idx + 1;
-              const isSelf =
-                Boolean(playerKey) && normalizePlayerKey(entry.displayName) === playerKey;
+            {renderedEntries.map(({ entry, rank, listKey, isSelf }, idx) => {
               const badgeClass =
                 rank === 1
                   ? 'bg-[#fff2cf] text-[#b5741a] border-[#e6be73]/70'
@@ -233,7 +247,7 @@ export const LeaderboardPanel: React.FC<LeaderboardPanelProps> = ({
                       : 'bg-transparent text-[var(--color-ink-soft)] border-transparent';
               return (
                 <li
-                  key={`${normalizePlayerKey(entry.displayName)}-${rank}`}
+                  key={listKey}
                   style={{ '--page-rise-delay': `${40 + Math.min(idx, 12) * 45}ms` } as React.CSSProperties}
                   className={`page-rise flex items-center gap-2.5 rounded-2xl border px-2.5 py-2 text-sm transition-colors ${
                     isSelf
@@ -301,6 +315,8 @@ export const LeaderboardPanel: React.FC<LeaderboardPanelProps> = ({
     </div>
   );
 };
+
+export const LeaderboardPanel = memo(LeaderboardPanelInner);
 
 interface MergeLeaderboardModalProps {
   open: boolean;

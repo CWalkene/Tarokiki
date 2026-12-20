@@ -48,15 +48,7 @@ async function fetchTopEntries(config) {
   return Array.isArray(rows) ? rows.map(mapRow) : [];
 }
 
-async function fetchPlayerStanding(config, nameNorm, entries) {
-  const idx = entries.findIndex((entry) => normalizePlayerKey(entry.displayName) === nameNorm);
-  if (idx >= 0) {
-    return {
-      ...entries[idx],
-      rank: idx + 1,
-    };
-  }
-
+async function fetchPlayerRow(config, nameNorm) {
   const rowQuery =
     `/rest/v1/merge_leaderboard` +
     `?select=display_name,score,updated_at,is_hidden` +
@@ -68,6 +60,20 @@ async function fetchPlayerStanding(config, nameNorm, entries) {
   const rows = await rowRes.json();
   const row = Array.isArray(rows) ? rows[0] : null;
   if (!row || row.is_hidden) return null;
+  return row;
+}
+
+async function resolvePlayerStanding(config, nameNorm, entries, prefetchedRowPromise) {
+  const idx = entries.findIndex((entry) => normalizePlayerKey(entry.displayName) === nameNorm);
+  if (idx >= 0) {
+    return {
+      ...entries[idx],
+      rank: idx + 1,
+    };
+  }
+
+  const row = await prefetchedRowPromise;
+  if (!row) return null;
 
   const score = Number(row.score ?? 0);
   const updatedAt = String(row.updated_at ?? '');
@@ -121,15 +127,19 @@ export async function handleMergeLeaderboardRequest(request, env) {
     if (method === 'GET') {
       const url = new URL(request.url);
       const rawName = url.searchParams.get('name') || '';
-      const entries = await fetchTopEntries(config);
+      const nameCheck = rawName.trim() ? validatePlayerName(rawName) : null;
+      const topPromise = fetchTopEntries(config);
+      // 并发预取本人记录，避免不在前 20 名时串行多等一轮往返
+      const playerRowPromise =
+        nameCheck && nameCheck.ok
+          ? fetchPlayerRow(config, nameCheck.normalizedKey).catch(() => null)
+          : null;
 
-      let player = null;
-      if (rawName.trim()) {
-        const check = validatePlayerName(rawName);
-        if (check.ok) {
-          player = await fetchPlayerStanding(config, check.normalizedKey, entries);
-        }
-      }
+      const entries = await topPromise;
+      const player =
+        nameCheck && nameCheck.ok && playerRowPromise
+          ? await resolvePlayerStanding(config, nameCheck.normalizedKey, entries, playerRowPromise)
+          : null;
       return jsonResponse({ entries, player }, 200);
     }
 

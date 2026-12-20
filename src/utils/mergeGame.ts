@@ -210,6 +210,47 @@ const CORRECTION_SLOP = 0.22;
 const COMBO_WINDOW_SECONDS = 1.25;
 const GRAND_MERGE_BASE_SCORE = 55;
 const MAX_ANG_VEL = 7.5;
+const MAX_PARTICLES = 96;
+const MAX_RIPPLES = 10;
+const MAX_POPUPS = 8;
+
+const EMPTY_MERGES: MergeEvent[] = [];
+const spawnedBuffer: MergeBall[] = [];
+
+// 缓存固定步长对应的指数衰减因子，避免每帧对每个球重复调用 Math.exp
+let cachedDecayDt = -1;
+let cachedAngDamp = 1;
+let cachedScaleDamp = 1;
+let cachedSquashDamp = 1;
+
+function syncDecayFactors(dt: number): void {
+  if (dt === cachedDecayDt) return;
+  cachedDecayDt = dt;
+  cachedAngDamp = Math.exp(-3.8 * dt);
+  cachedScaleDamp = Math.exp(-13 * dt);
+  cachedSquashDamp = Math.exp(-16 * dt);
+}
+
+function swapPop<T>(list: T[], index: number): void {
+  const last = list.length - 1;
+  if (index !== last) {
+    list[index] = list[last];
+  }
+  list.pop();
+}
+
+function sortBallsByMinX(balls: MergeBall[]): void {
+  for (let i = 1; i < balls.length; i += 1) {
+    const cur = balls[i];
+    const curMinX = cur.x - cur.radius;
+    let j = i - 1;
+    while (j >= 0 && balls[j].x - balls[j].radius > curMinX) {
+      balls[j + 1] = balls[j];
+      j -= 1;
+    }
+    balls[j + 1] = cur;
+  }
+}
 
 export function rollNextDropTier(highestTier: number): number {
   const r = Math.random();
@@ -306,6 +347,9 @@ function spawnMergeEffects(
   combo: number,
   grand: boolean,
 ): void {
+  if (state.ripples.length >= MAX_RIPPLES) {
+    state.ripples.shift();
+  }
   state.ripples.push({
     x,
     y,
@@ -316,7 +360,14 @@ function spawnMergeEffects(
     maxLife: grand ? 0.58 : 0.36,
   });
 
-  const count = grand ? 28 : 12 + cfg.tier * 2;
+  const desiredCount = grand ? 28 : 12 + cfg.tier * 2;
+  const available = MAX_PARTICLES - state.particles.length;
+  const count = grand
+    ? Math.min(desiredCount, Math.max(12, available))
+    : Math.min(desiredCount, Math.max(0, available));
+  if (grand && state.particles.length + count > MAX_PARTICLES) {
+    state.particles.splice(0, state.particles.length + count - MAX_PARTICLES);
+  }
   const palette = grand
     ? ['#f3c675', '#e8a4bd', '#fff3cf', '#b89ac4', '#f7d89c']
     : [cfg.rimColor, cfg.accentColor, '#fffaf0', '#e8a4bd'];
@@ -340,6 +391,9 @@ function spawnMergeEffects(
     });
   }
 
+  if (state.popups.length >= MAX_POPUPS) {
+    state.popups.shift();
+  }
   const label = combo >= 4 ? `+${scoreAdded} ×2` : `+${scoreAdded}`;
   state.popups.push({
     x: Math.min(WORLD_WIDTH - 48, Math.max(48, x)),
@@ -399,7 +453,7 @@ function handleWallCollisions(ball: MergeBall): number {
 }
 
 export function stepWorld(state: MergeWorldState, dt: number): StepResult {
-  const merges: MergeEvent[] = [];
+  let merges: MergeEvent[] | null = null;
   let maxImpactSpeed = 0;
   let justGameOver = false;
 
@@ -423,7 +477,7 @@ export function stepWorld(state: MergeWorldState, dt: number): StepResult {
     const p = state.particles[i];
     p.life += dt;
     if (p.life >= p.maxLife) {
-      state.particles.splice(i, 1);
+      swapPop(state.particles, i);
       continue;
     }
     p.vy += 380 * dt;
@@ -438,19 +492,18 @@ export function stepWorld(state: MergeWorldState, dt: number): StepResult {
     const r = state.ripples[i];
     r.life += dt;
     if (r.life >= r.maxLife) {
-      state.ripples.splice(i, 1);
+      swapPop(state.ripples, i);
       continue;
     }
-    const t = r.life / r.maxLife;
-    const eased = 1 - Math.pow(1 - t, 3);
-    r.radius = r.maxRadius * eased;
+    const inv = 1 - r.life / r.maxLife;
+    r.radius = r.maxRadius * (1 - inv * inv * inv);
   }
 
   for (let i = state.popups.length - 1; i >= 0; i -= 1) {
     const pop = state.popups[i];
     pop.life += dt;
     if (pop.life >= pop.maxLife) {
-      state.popups.splice(i, 1);
+      swapPop(state.popups, i);
       continue;
     }
     pop.y += pop.vy * dt;
@@ -458,11 +511,12 @@ export function stepWorld(state: MergeWorldState, dt: number): StepResult {
   }
 
   if (state.gameOver) {
-    return { merges, maxImpact: 0, justGameOver };
+    return { merges: EMPTY_MERGES, maxImpact: 0, justGameOver };
   }
 
   const subDt = dt / SUBSTEPS;
-  const spawned: MergeBall[] = [];
+  spawnedBuffer.length = 0;
+  let hasMerged = false;
 
   for (let step = 0; step < SUBSTEPS; step += 1) {
     const balls = state.balls;
@@ -478,13 +532,20 @@ export function stepWorld(state: MergeWorldState, dt: number): StepResult {
       if (wallImpact > maxImpactSpeed) maxImpactSpeed = wallImpact;
     }
 
+    // 按左边界排序后执行 X 轴扫掠剪枝，减少无交集球对的距离检查
+    if (balls.length > 1) {
+      sortBallsByMinX(balls);
+    }
+
     const len = balls.length;
     for (let i = 0; i < len; i += 1) {
       const a = balls[i];
       if (a.merged) continue;
+      const maxXA = a.x + a.radius;
       for (let j = i + 1; j < len; j += 1) {
         const b = balls[j];
         if (b.merged) continue;
+        if (b.x - b.radius > maxXA) break;
 
         let dx = b.x - a.x;
         let dy = b.y - a.y;
@@ -497,6 +558,7 @@ export function stepWorld(state: MergeWorldState, dt: number): StepResult {
         if (a.tier === b.tier) {
           a.merged = true;
           b.merged = true;
+          hasMerged = true;
 
           const totalMass = a.mass + b.mass;
           const mx = (a.x * a.mass + b.x * b.mass) / totalMass;
@@ -509,6 +571,7 @@ export function stepWorld(state: MergeWorldState, dt: number): StepResult {
           // 克制的连击倍率（4 连击起最高 ×2），避免分数指数膨胀
           const multiplier = state.combo >= 4 ? 2 : 1;
 
+          if (!merges) merges = [];
           if (a.tier >= MAX_TIER) {
             const cfg = getTierConfig(MAX_TIER);
             const scoreAdded = GRAND_MERGE_BASE_SCORE * multiplier;
@@ -536,7 +599,7 @@ export function stepWorld(state: MergeWorldState, dt: number): StepResult {
             );
             const safeY = Math.min(WORLD_HEIGHT - WALL_PADDING - cfg.radius, my);
 
-            spawned.push({
+            spawnedBuffer.push({
               id: state.nextId++,
               tier: nextTier,
               x: safeX,
@@ -612,8 +675,9 @@ export function stepWorld(state: MergeWorldState, dt: number): StepResult {
         // 切向摩擦与转动反馈
         let tx = rvx - velAlongNormal * nx;
         let ty = rvy - velAlongNormal * ny;
-        const tLen = Math.hypot(tx, ty);
-        if (tLen > 1e-4) {
+        const tLenSq = tx * tx + ty * ty;
+        if (tLenSq > 1e-8) {
+          const tLen = Math.sqrt(tLenSq);
           tx /= tLen;
           ty /= tLen;
           const jt = (-(rvx * tx + rvy * ty) / invMassSum) * FRICTION;
@@ -640,12 +704,24 @@ export function stepWorld(state: MergeWorldState, dt: number): StepResult {
     }
   }
 
-  if (spawned.length > 0 || state.balls.some((b) => b.merged)) {
-    state.balls = state.balls.filter((b) => !b.merged);
-    state.balls.push(...spawned);
+  if (hasMerged || spawnedBuffer.length > 0) {
+    const balls = state.balls;
+    let write = 0;
+    for (let i = 0; i < balls.length; i += 1) {
+      if (!balls[i].merged) {
+        balls[write] = balls[i];
+        write += 1;
+      }
+    }
+    balls.length = write;
+    for (let i = 0; i < spawnedBuffer.length; i += 1) {
+      balls.push(spawnedBuffer[i]);
+    }
+    spawnedBuffer.length = 0;
   }
 
   // 每帧弹性动画、阻尼休眠与警戒线判定
+  syncDecayFactors(dt);
   let anyInDanger = false;
   for (let i = 0; i < state.balls.length; i += 1) {
     const b = state.balls[i];
@@ -658,21 +734,21 @@ export function stepWorld(state: MergeWorldState, dt: number): StepResult {
     }
 
     // 自然角阻尼与低速休眠：自由停在当前角度，不会卡在堆里一直空转
-    b.angVel *= Math.exp(-3.8 * dt);
+    b.angVel *= cachedAngDamp;
     if ((Math.abs(b.vx) < 8 && Math.abs(b.vy) < 8 && Math.abs(b.angVel) < 0.28) || Math.abs(b.angVel) < 0.04) {
       b.angVel = 0;
     }
 
     // 弹簧缩放回到 1.0
     const springForce = (1 - b.scale) * 240;
-    b.scaleVel = (b.scaleVel + springForce * dt) * Math.exp(-13 * dt);
+    b.scaleVel = (b.scaleVel + springForce * dt) * cachedScaleDamp;
     b.scale += b.scaleVel * dt;
     if (Math.abs(1 - b.scale) < 0.002 && Math.abs(b.scaleVel) < 0.02) {
       b.scale = 1;
       b.scaleVel = 0;
     }
 
-    b.squash *= Math.exp(-16 * dt);
+    b.squash *= cachedSquashDamp;
     if (b.squash < 0.002) b.squash = 0;
 
     b.inDanger = b.age > 0.85 && b.y - b.radius < DANGER_Y;
@@ -692,7 +768,7 @@ export function stepWorld(state: MergeWorldState, dt: number): StepResult {
   }
 
   return {
-    merges,
+    merges: merges ?? EMPTY_MERGES,
     maxImpact: Math.min(1, Math.max(0, (maxImpactSpeed - 110) / 460)),
     justGameOver,
   };
