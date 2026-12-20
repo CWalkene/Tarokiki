@@ -23,6 +23,7 @@ import {
   type AdminFlaggedRow,
   type AdminLeaderboardRow,
   AdminApiError,
+  MAX_SCORE,
   adminBulkHideLeaderboard,
   adminCreateLeaderboard,
   adminDeleteLeaderboard,
@@ -200,19 +201,12 @@ export const AdminLeaderboardTab: React.FC<AdminLeaderboardTabProps> = ({
     if (!editingRow) return;
     const nameCheck = validatePlayerName(editName);
     if (!nameCheck.ok) {
-      onNotify(
-        'error',
-        nameCheck.reason === 'spam-link'
-          ? '新昵称不能包含外链或联系方式'
-          : nameCheck.reason === 'too-long'
-            ? '新昵称最多 16 个字符'
-            : '请输入有效的新昵称',
-      );
+      onNotify('error', formatAdminError(new AdminApiError('invalid-name', 400, nameCheck.reason)));
       return;
     }
     const parsedScore = Number.parseInt(editScore, 10);
-    if (!Number.isFinite(parsedScore) || parsedScore < 0 || parsedScore > 999999) {
-      onNotify('error', '分数必须是 0 到 999999 之间的整数');
+    if (!Number.isFinite(parsedScore) || parsedScore < 0 || parsedScore > MAX_SCORE) {
+      onNotify('error', formatAdminError(new AdminApiError('invalid-score', 400)));
       return;
     }
 
@@ -226,7 +220,7 @@ export const AdminLeaderboardTab: React.FC<AdminLeaderboardTabProps> = ({
       });
       const renamedHint =
         editingRow.nameNorm !== res.item.nameNorm
-          ? `（已改名，方式：${res.method === 'rpc' ? '事务 RPC' : res.method === 'rest-fallback' ? 'REST 安全替换' : res.method}）`
+          ? `（已改名，方式：${res.method === 'rpc' ? '事务 RPC' : res.method}）`
           : '';
       onNotify('success', `已保存「${res.item.displayName}」${renamedHint}`);
       setEditingRow(null);
@@ -305,12 +299,12 @@ export const AdminLeaderboardTab: React.FC<AdminLeaderboardTabProps> = ({
     e.preventDefault();
     const check = validatePlayerName(createName);
     if (!check.ok) {
-      onNotify('error', '请输入有效的昵称（不含外链或过长字符）');
+      onNotify('error', formatAdminError(new AdminApiError('invalid-name', 400, check.reason)));
       return;
     }
     const parsedScore = Number.parseInt(createScore, 10);
-    if (!Number.isFinite(parsedScore) || parsedScore < 0 || parsedScore > 999999) {
-      onNotify('error', '分数必须是 0 到 999999 之间的整数');
+    if (!Number.isFinite(parsedScore) || parsedScore < 0 || parsedScore > MAX_SCORE) {
+      onNotify('error', formatAdminError(new AdminApiError('invalid-score', 400)));
       return;
     }
     setCreateSaving(true);
@@ -827,12 +821,12 @@ export const AdminLeaderboardTab: React.FC<AdminLeaderboardTabProps> = ({
 
               <div>
                 <label className="mb-1 block font-medium text-[var(--color-ink-soft)]">
-                  分数（0 – 999999）
+                  分数（0 – {MAX_SCORE}）
                 </label>
                 <input
                   type="number"
                   min={0}
-                  max={999999}
+                  max={MAX_SCORE}
                   value={editScore}
                   onChange={(e) => setEditScore(e.target.value)}
                   className="w-full rounded-2xl border border-[var(--color-line)] bg-white/95 px-3.5 py-2 text-sm text-[var(--color-ink)] outline-none focus:border-[var(--color-rose)]"
@@ -908,7 +902,7 @@ export const AdminLeaderboardTab: React.FC<AdminLeaderboardTabProps> = ({
                 <input
                   type="number"
                   min={0}
-                  max={999999}
+                  max={MAX_SCORE}
                   value={createScore}
                   onChange={(e) => setCreateScore(e.target.value)}
                   className="w-full rounded-2xl border border-[var(--color-line)] bg-white/95 px-3.5 py-2 text-sm text-[var(--color-ink)] outline-none focus:border-[var(--color-rose)]"

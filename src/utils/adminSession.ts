@@ -1,7 +1,8 @@
 import { useSyncExternalStore } from 'react';
+import { isJsonResponse } from './http';
 
 export const ADMIN_API_PATH = '/api/admin';
-export const ADMIN_TOKEN_KEY = 'tarokiki-admin-token-v1';
+const ADMIN_TOKEN_KEY = 'tarokiki-admin-token-v1';
 const ADMIN_DEV_DEMO_KEY = 'tarokiki-admin-demo-dev';
 
 export interface AdminSessionSnapshot {
@@ -14,6 +15,7 @@ let inflightVerify: { token: string; promise: Promise<boolean> } | null = null;
 let storageListenerBound = false;
 let autoVerifySubscribers = 0;
 const listeners = new Set<() => void>();
+const storageListeners = new Set<() => void>();
 let cachedSnapshot: AdminSessionSnapshot = { verified: false, checking: false };
 
 function isDevDemoStored(): boolean {
@@ -23,6 +25,24 @@ function isDevDemoStored(): boolean {
   } catch {
     return false;
   }
+}
+
+export function isAdminDemoActive(): boolean {
+  return isDevDemoStored();
+}
+
+export function setAdminDemoActive(active: boolean): void {
+  if (!import.meta.env.DEV || typeof window === 'undefined') return;
+  try {
+    if (active) {
+      window.sessionStorage.setItem(ADMIN_DEV_DEMO_KEY, '1');
+    } else {
+      window.sessionStorage.removeItem(ADMIN_DEV_DEMO_KEY);
+    }
+  } catch {
+    // 忽略隐私模式限制
+  }
+  syncSnapshotAndNotify();
 }
 
 function computeSnapshot(): AdminSessionSnapshot {
@@ -42,10 +62,6 @@ function syncSnapshotAndNotify(): void {
   }
 }
 
-export function notifyAdminSessionChanged(): void {
-  syncSnapshotAndNotify();
-}
-
 function bindStorageListener(): void {
   if (storageListenerBound || typeof window === 'undefined') return;
   storageListenerBound = true;
@@ -56,7 +72,16 @@ function bindStorageListener(): void {
       void verifyStoredAdminSessionOnce();
     }
     syncSnapshotAndNotify();
+    storageListeners.forEach((listener) => listener());
   });
+}
+
+export function subscribeAdminStorageChange(listener: () => void): () => void {
+  bindStorageListener();
+  storageListeners.add(listener);
+  return () => {
+    storageListeners.delete(listener);
+  };
 }
 
 export function loadStoredAdminToken(): string {
@@ -145,8 +170,7 @@ export async function verifyStoredAdminSessionOnce(): Promise<boolean> {
         return false;
       }
 
-      const contentType = res.headers.get('content-type') || '';
-      if (!res.ok || !contentType.toLowerCase().includes('application/json')) {
+      if (!res.ok || !isJsonResponse(res)) {
         return false;
       }
 

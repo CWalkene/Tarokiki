@@ -88,7 +88,7 @@ export const AdminOverviewTab: React.FC<AdminOverviewTabProps> = ({
       fetch(resolveAsset('firework-messages.json'), { cache: 'no-store' }),
       (async () => {
         const t0 = performance.now();
-        const res = await fetch('/api/time', { cache: 'no-store' });
+        const res = await fetch(resolveAsset('api/time'), { cache: 'no-store' });
         const rtt = Math.round(performance.now() - t0);
         if (!res.ok) throw new Error('time-failed');
         const data = (await res.json()) as { now?: number };

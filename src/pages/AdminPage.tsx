@@ -29,13 +29,22 @@ import {
   adminGetStatus,
   adminVerify,
   formatAdminError,
+} from '../utils/adminApi';
+import {
   isAdminDemoActive,
   loadStoredAdminToken,
   markAdminSessionVerified,
   saveStoredAdminToken,
   setAdminDemoActive,
-} from '../utils/adminApi';
-import { ADMIN_TOKEN_KEY } from '../utils/adminSession';
+  subscribeAdminStorageChange,
+} from '../utils/adminSession';
+
+function prefersReducedMotion(): boolean {
+  return (
+    typeof window !== 'undefined' &&
+    window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  );
+}
 
 type AdminTabId = 'overview' | 'leaderboard' | 'banned-words' | 'site-config';
 
@@ -85,7 +94,7 @@ export const AdminPage: React.FC = () => {
         window.clearTimeout(tabSwitchTimerRef.current);
         tabSwitchTimerRef.current = null;
       }
-      if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      if (prefersReducedMotion()) {
         setRenderedTab(next);
         setTabExiting(false);
         return;
@@ -164,10 +173,9 @@ export const AdminPage: React.FC = () => {
     [handleUnauthorized, showToast, token],
   );
 
-  // 跨标签页同步退出或口令变更
+  // 跨标签页同步退出或口令变更（复用 adminSession 的单一 storage 监听器）
   useEffect(() => {
-    const handleStorage = (event: StorageEvent) => {
-      if (event.key !== ADMIN_TOKEN_KEY && event.key !== null) return;
+    return subscribeAdminStorageChange(() => {
       if (demoMode || (import.meta.env.DEV && isAdminDemoActive())) return;
       const stored = loadStoredAdminToken();
       if (!stored) {
@@ -187,9 +195,7 @@ export const AdminPage: React.FC = () => {
         setLoginError('');
         setCheckingSession(true);
       }
-    };
-    window.addEventListener('storage', handleStorage);
-    return () => window.removeEventListener('storage', handleStorage);
+    });
   }, [demoMode, token]);
 
   // 页面加载时验证 localStorage 里已有口令或 DEV 演示状态

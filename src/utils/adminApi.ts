@@ -1,3 +1,4 @@
+import { cleanWord, matchBannedWords } from '../../shared/bannedWords';
 import {
   normalizeForWordFilter,
   normalizePlayerKey,
@@ -6,21 +7,17 @@ import {
   type PlayerNameInvalidReason,
 } from '../../shared/playerNameGuard';
 import {
+  ADMIN_API_PATH,
+  isAdminDemoActive,
+} from './adminSession';
+import { isJsonResponse } from './http';
+import {
   DEFAULT_SITE_CONFIG,
   sanitizeSiteConfig,
   type SiteConfig,
 } from './siteConfig';
 
-import {
-  ADMIN_API_PATH,
-  loadStoredAdminToken,
-  markAdminSessionVerified,
-  notifyAdminSessionChanged,
-  saveStoredAdminToken,
-} from './adminSession';
-
-export { ADMIN_API_PATH, loadStoredAdminToken, markAdminSessionVerified, saveStoredAdminToken };
-const ADMIN_DEV_DEMO_KEY = 'tarokiki-admin-demo-dev';
+export const MAX_SCORE = 999999;
 
 export interface AdminTableSummary {
   leaderboard: {
@@ -41,7 +38,6 @@ export interface AdminTableSummary {
 }
 
 export interface AdminStatus {
-  serverTimeMs: number;
   supabaseConfigured: boolean;
   tables: AdminTableSummary;
 }
@@ -122,7 +118,7 @@ export function formatAdminError(err: unknown): string {
             ? '昵称最多 16 个字符'
             : '请输入有效的昵称';
       case 'invalid-score':
-        return '分数必须是 0 到 999999 之间的整数';
+        return `分数必须是 0 到 ${MAX_SCORE} 之间的整数`;
       case 'invalid-word':
         return '请输入有效的违禁词条';
       case 'empty-words':
@@ -131,6 +127,8 @@ export function formatAdminError(err: unknown): string {
         return '未找到对应记录，可能已被删除或修改';
       case 'table-missing':
         return `数据库表 public.${err.detail || ''} 尚未创建，请先执行 SQL 迁移脚本`;
+      case 'function-missing':
+        return `数据库函数 public.${err.detail || 'admin_rename_merge_player'} 尚未创建，请先执行 SQL 迁移脚本`;
       case 'html-fallback':
         return '当前环境未挂载 /api/admin 边缘函数（静态开发模式可先体验演示模式）';
       case 'forbidden-origin':
@@ -156,29 +154,6 @@ export function formatAdminError(err: unknown): string {
     }
   }
   return '网络请求失败，请检查连接后重试';
-}
-
-export function isAdminDemoActive(): boolean {
-  if (!import.meta.env.DEV) return false;
-  try {
-    return window.sessionStorage.getItem(ADMIN_DEV_DEMO_KEY) === '1';
-  } catch {
-    return false;
-  }
-}
-
-export function setAdminDemoActive(active: boolean): void {
-  if (!import.meta.env.DEV) return;
-  try {
-    if (active) {
-      window.sessionStorage.setItem(ADMIN_DEV_DEMO_KEY, '1');
-    } else {
-      window.sessionStorage.removeItem(ADMIN_DEV_DEMO_KEY);
-    }
-  } catch {
-    // 忽略隐私模式限制
-  }
-  notifyAdminSessionChanged();
 }
 
 // 仅开发环境使用的内存演示数据集，生产构建会被彻底 tree-shake
@@ -214,27 +189,12 @@ function getDemoStore(): DevDemoStore {
   return devDemoStore;
 }
 
-function demoMatchWords(name: string, words: AdminBannedWord[]): AdminMatchedWord[] {
-  const norm = normalizePlayerKey(name);
-  const compact = normalizeForWordFilter(name);
-  const hits: AdminMatchedWord[] = [];
-  for (const w of words) {
-    const cw = normalizeForWordFilter(w.word);
-    if (!cw) continue;
-    if (w.exactOnly ? compact === cw || norm === w.word : compact.includes(cw) || norm.includes(w.word)) {
-      hits.push({ word: w.word, category: w.category, exactOnly: w.exactOnly });
-    }
-  }
-  return hits;
-}
-
 function buildDemoStatus(): AdminStatus {
   const store = getDemoStore();
   const hidden = store.leaderboard.filter((r) => r.isHidden).length;
   const visibleRows = store.leaderboard.filter((r) => !r.isHidden);
   const topScore = visibleRows.reduce((max, r) => Math.max(max, r.score), 0);
   return {
-    serverTimeMs: Date.now(),
     supabaseConfigured: true,
     tables: {
       leaderboard: {
@@ -273,8 +233,7 @@ async function rawAdminRequest<T>(
     body: body !== undefined ? JSON.stringify(body) : undefined,
   });
 
-  const contentType = res.headers.get('content-type') || '';
-  if (!contentType.toLowerCase().includes('application/json')) {
+  if (!isJsonResponse(res)) {
     throw new AdminApiError('html-fallback', res.status);
   }
 
@@ -287,7 +246,9 @@ async function rawAdminRequest<T>(
         ? data.reason
         : typeof data.table === 'string'
           ? data.table
-          : undefined;
+          : typeof data.function === 'string'
+            ? data.function
+            : undefined;
     throw new AdminApiError(code, res.status, detail);
   }
   return raw as T;
@@ -433,7 +394,7 @@ export async function adminScanLeaderboard(token: string): Promise<AdminScanResu
     const flagged: AdminFlaggedRow[] = [];
     for (const row of store.leaderboard) {
       const check = validatePlayerName(row.displayName);
-      const matchedWords = demoMatchWords(row.displayName, store.bannedWords);
+      const matchedWords = matchBannedWords(row.displayName, store.bannedWords);
       if (!check.ok || matchedWords.length > 0) {
         flagged.push({
           ...row,
@@ -467,7 +428,7 @@ export async function adminUpsertBannedWord(
 ): Promise<{ item: AdminBannedWord }> {
   if (import.meta.env.DEV && isAdminDemoActive()) {
     const store = getDemoStore();
-    const word = payload.word.normalize('NFKC').trim().toLowerCase();
+    const word = cleanWord(payload.word);
     if (!word) throw new AdminApiError('invalid-word', 400);
     const existing = store.bannedWords.findIndex((w) => w.word === word);
     const item: AdminBannedWord = {
@@ -493,10 +454,10 @@ export async function adminBulkAddBannedWords(
       new Set(
         payload.words
           .split(/[\r\n,，]+/)
-          .map((s) => s.normalize('NFKC').trim().toLowerCase())
+          .map((s) => cleanWord(s))
           .filter(Boolean),
       ),
-    );
+    ).slice(0, 500);
     if (list.length === 0) throw new AdminApiError('empty-words', 400);
     for (const word of list) {
       const idx = store.bannedWords.findIndex((w) => w.word === word);
@@ -530,7 +491,7 @@ export async function adminTestBannedWord(
   if (import.meta.env.DEV && isAdminDemoActive()) {
     const sanitized = sanitizePlayerName(name);
     const check = validatePlayerName(name);
-    const matchedWords = sanitized ? demoMatchWords(sanitized, getDemoStore().bannedWords) : [];
+    const matchedWords = sanitized ? matchBannedWords(sanitized, getDemoStore().bannedWords) : [];
     return {
       sanitized,
       normalizedKey: check.ok ? check.normalizedKey : normalizePlayerKey(sanitized),

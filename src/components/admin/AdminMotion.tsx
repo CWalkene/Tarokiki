@@ -1,8 +1,11 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { useAnimatedMount, useDismissableLayer } from '../../hooks/useOverlay';
 
 const MOTION_EASING = 'cubic-bezier(0.22, 1, 0.36, 1)';
 const ENTER_DURATION_MS = 320;
+const MODAL_OVERLAY_ENTER_MS = 240;
+const MODAL_DIALOG_ENTER_MS = 340;
 const EXIT_DURATION_MS = 210;
 
 function prefersReducedMotion(): boolean {
@@ -127,113 +130,54 @@ export function AnimatedModal<T>({
   maxWidthClass = 'max-w-md',
 }: AnimatedModalProps<T>): React.ReactElement | null {
   const isOpen = value !== null;
-  const [cachedValue, setCachedValue] = useState<T | null>(value);
-  const [mounted, setMounted] = useState(isOpen);
-  const overlayRef = useRef<HTMLDivElement | null>(null);
-  const dialogRef = useRef<HTMLDivElement | null>(null);
-  const animSeqRef = useRef(0);
+  const lastValueRef = useRef<T | null>(value);
+  if (isOpen) {
+    lastValueRef.current = value;
+  }
+  const reduced = prefersReducedMotion();
+  const { mounted, visible } = useAnimatedMount(isOpen, {
+    exitMs: EXIT_DURATION_MS,
+    doubleRaf: true,
+    immediate: reduced,
+  });
 
-  useEffect(() => {
-    if (isOpen) {
-      setCachedValue(value);
-      setMounted(true);
-    }
-  }, [isOpen, value]);
+  useDismissableLayer({
+    enabled: isOpen,
+    onEscape: onClose,
+    preventDefaultOnEscape: true,
+  });
 
-  useEffect(() => {
-    if (!mounted) return;
-    const overlay = overlayRef.current;
-    const dialog = dialogRef.current;
-    if (!overlay || !dialog) return;
-
-    const seq = ++animSeqRef.current;
-    if (prefersReducedMotion() || typeof dialog.animate !== 'function') {
-      if (!isOpen) {
-        setMounted(false);
-        setCachedValue(null);
-      }
-      return;
-    }
-
-    const overlayAnim = overlay.animate(
-      isOpen ? [{ opacity: 0 }, { opacity: 1 }] : [{ opacity: 1 }, { opacity: 0 }],
-      {
-        duration: isOpen ? 240 : EXIT_DURATION_MS,
-        easing: MOTION_EASING,
-        fill: 'forwards',
-      },
-    );
-
-    const dialogAnim = dialog.animate(
-      isOpen
-        ? [
-            { opacity: 0, translate: '0 14px' },
-            { opacity: 1, translate: '0 0' },
-          ]
-        : [
-            { opacity: 1, translate: '0 0' },
-            { opacity: 0, translate: '0 14px' },
-          ],
-      {
-        duration: isOpen ? 340 : EXIT_DURATION_MS,
-        easing: MOTION_EASING,
-        fill: 'forwards',
-      },
-    );
-
-    dialogAnim.finished
-      .then(() => {
-        if (animSeqRef.current !== seq) return;
-        if (isOpen) {
-          overlay.style.opacity = '';
-          dialog.style.opacity = '';
-          dialog.style.translate = '';
-        } else {
-          setMounted(false);
-          setCachedValue(null);
-        }
-      })
-      .catch(() => {
-        // 快速切换打断动画时忽略
-      });
-
-    return () => {
-      overlayAnim.cancel();
-      dialogAnim.cancel();
-    };
-  }, [isOpen, mounted]);
-
-  useEffect(() => {
-    if (!isOpen) return;
-    const handleKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        onClose();
-      }
-    };
-    window.addEventListener('keydown', handleKey);
-    return () => window.removeEventListener('keydown', handleKey);
-  }, [isOpen, onClose]);
-
-  if (!mounted || cachedValue === null) return null;
+  const displayValue = isOpen ? value : lastValueRef.current;
+  if (!mounted || displayValue === null) return null;
 
   const modalNode = (
     <div
-      ref={overlayRef}
       role="presentation"
       onClick={onClose}
       className={`fixed inset-0 z-50 flex items-center justify-center bg-[rgba(61,42,77,0.28)] p-4 backdrop-blur-[4px] ${
         isOpen ? '' : 'pointer-events-none'
       }`}
+      style={{
+        opacity: visible ? 1 : 0,
+        transition: reduced
+          ? 'none'
+          : `opacity ${isOpen ? MODAL_OVERLAY_ENTER_MS : EXIT_DURATION_MS}ms ${MOTION_EASING}`,
+      }}
     >
       <div
-        ref={dialogRef}
         role="dialog"
         aria-modal="true"
         onClick={(e) => e.stopPropagation()}
         className={`w-full ${maxWidthClass}`}
+        style={{
+          opacity: visible ? 1 : 0,
+          translate: visible ? '0 0' : '0 14px',
+          transition: reduced
+            ? 'none'
+            : `opacity ${isOpen ? MODAL_DIALOG_ENTER_MS : EXIT_DURATION_MS}ms ${MOTION_EASING}, translate ${isOpen ? MODAL_DIALOG_ENTER_MS : EXIT_DURATION_MS}ms ${MOTION_EASING}`,
+        }}
       >
-        {children(cachedValue)}
+        {children(displayValue)}
       </div>
     </div>
   );
