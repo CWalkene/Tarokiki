@@ -64,6 +64,101 @@ const STAR_UNIT_POINTS: ReadonlyArray<readonly [number, number]> = Array.from({ 
   return [Math.cos(angle) * r, Math.sin(angle) * r] as const;
 });
 
+interface BallPoseSnapshot {
+  x: number;
+  y: number;
+  angle: number;
+  scale: number;
+  squash: number;
+  stamp: number;
+}
+
+interface RenderInterpolation {
+  poses: Map<number, BallPoseSnapshot>;
+  stamp: number;
+  alpha: number;
+  hasMotion: boolean;
+}
+
+function createRenderInterpolation(): RenderInterpolation {
+  return {
+    poses: new Map<number, BallPoseSnapshot>(),
+    stamp: 0,
+    alpha: 1,
+    hasMotion: false,
+  };
+}
+
+function captureBallPoses(state: MergeWorldState, interp: RenderInterpolation): void {
+  const nextStamp = interp.stamp + 1;
+  interp.stamp = nextStamp;
+  const balls = state.balls;
+  const poses = interp.poses;
+  for (let i = 0; i < balls.length; i += 1) {
+    const b = balls[i];
+    const existing = poses.get(b.id);
+    if (existing) {
+      existing.x = b.x;
+      existing.y = b.y;
+      existing.angle = b.angle;
+      existing.scale = b.scale;
+      existing.squash = b.squash;
+      existing.stamp = nextStamp;
+    } else {
+      poses.set(b.id, {
+        x: b.x,
+        y: b.y,
+        angle: b.angle,
+        scale: b.scale,
+        squash: b.squash,
+        stamp: nextStamp,
+      });
+    }
+  }
+  if (poses.size > balls.length * 2 + 16) {
+    for (const [id, pose] of poses) {
+      if (pose.stamp !== nextStamp) {
+        poses.delete(id);
+      }
+    }
+  }
+}
+
+function detectBallMotion(state: MergeWorldState, interp: RenderInterpolation): boolean {
+  const balls = state.balls;
+  const poses = interp.poses;
+  const stamp = interp.stamp;
+  for (let i = 0; i < balls.length; i += 1) {
+    const b = balls[i];
+    const prev = poses.get(b.id);
+    if (!prev || prev.stamp !== stamp) return true;
+    if (
+      Math.abs(b.x - prev.x) > 0.005 ||
+      Math.abs(b.y - prev.y) > 0.005 ||
+      Math.abs(b.angle - prev.angle) > 0.0005 ||
+      Math.abs(b.scale - prev.scale) > 0.0005 ||
+      Math.abs(b.squash - prev.squash) > 0.0005
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+const bgGradientCache = new WeakMap<CanvasRenderingContext2D, CanvasGradient>();
+
+function getBackdropGradient(ctx: CanvasRenderingContext2D): CanvasGradient {
+  let cached = bgGradientCache.get(ctx);
+  if (!cached) {
+    cached = ctx.createLinearGradient(0, 0, 0, WORLD_HEIGHT);
+    cached.addColorStop(0, 'rgba(255, 252, 246, 0.92)');
+    cached.addColorStop(0.65, 'rgba(253, 243, 236, 0.88)');
+    cached.addColorStop(1, 'rgba(247, 229, 226, 0.92)');
+    bgGradientCache.set(ctx, cached);
+  }
+  return cached;
+}
+
 function isWorldSettledForIdle(state: MergeWorldState): boolean {
   return (
     state.gameOver &&
@@ -228,6 +323,7 @@ function renderWorld(
   images: Array<HTMLImageElement | null>,
   dpr: number,
   showAimGuide: boolean,
+  interp: RenderInterpolation,
 ): void {
   // 每帧按物理像素清屏并显式恢复 DPR 变换，防止上下文静默重置后缩角或留残影
   ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -243,11 +339,7 @@ function renderWorld(
     ctx.translate(sx, sy);
   }
 
-  const bg = ctx.createLinearGradient(0, 0, 0, WORLD_HEIGHT);
-  bg.addColorStop(0, 'rgba(255, 252, 246, 0.92)');
-  bg.addColorStop(0.65, 'rgba(253, 243, 236, 0.88)');
-  bg.addColorStop(1, 'rgba(247, 229, 226, 0.92)');
-  ctx.fillStyle = bg;
+  ctx.fillStyle = getBackdropGradient(ctx);
   ctx.fillRect(0, 0, WORLD_WIDTH, WORLD_HEIGHT);
 
   ctx.fillStyle = 'rgba(232, 164, 189, 0.08)';
@@ -317,12 +409,29 @@ function renderWorld(
   }
   ctx.globalAlpha = 1;
 
-  // 罐内所有物理球体
+  // 罐内所有物理球体（按固定步长剩余相位插值，消除 60Hz 抖动跳帧与高刷屏拍频顿挫）
+  const alpha = interp.alpha;
+  const poses = interp.poses;
+  const stamp = interp.stamp;
+  const canLerp = alpha < 0.999;
   for (let i = 0; i < state.balls.length; i += 1) {
     const b = state.balls[i];
-    const sx = b.scale * (1 + b.squash * 0.85);
-    const sy = b.scale * (1 - b.squash * 0.7);
-    drawBallSprite(ctx, b.tier, b.x, b.y, b.radius, b.angle, images, {
+    const prev = canLerp ? poses.get(b.id) : undefined;
+    let drawX = b.x;
+    let drawY = b.y;
+    let drawAngle = b.angle;
+    let drawScale = b.scale;
+    let drawSquash = b.squash;
+    if (prev && prev.stamp === stamp) {
+      drawX = prev.x + (b.x - prev.x) * alpha;
+      drawY = prev.y + (b.y - prev.y) * alpha;
+      drawAngle = prev.angle + (b.angle - prev.angle) * alpha;
+      drawScale = prev.scale + (b.scale - prev.scale) * alpha;
+      drawSquash = prev.squash + (b.squash - prev.squash) * alpha;
+    }
+    const sx = drawScale * (1 + drawSquash * 0.85);
+    const sy = drawScale * (1 - drawSquash * 0.7);
+    drawBallSprite(ctx, b.tier, drawX, drawY, b.radius, drawAngle, images, {
       scaleX: sx,
       scaleY: sy,
       inDanger: b.inDanger,
@@ -823,6 +932,8 @@ export const MergeTarokikiPage: React.FC = () => {
     let lastTime = performance.now();
     let accumulator = 0;
     let disposed = false;
+    let trackedWorld: MergeWorldState = worldRef.current;
+    const interp = createRenderInterpolation();
 
     const drawFrame = () => {
       const dpr = dprRef.current;
@@ -832,7 +943,7 @@ export const MergeTarokikiPage: React.FC = () => {
         canvas.width = targetW;
         canvas.height = targetH;
       }
-      renderWorld(ctx, worldRef.current, imagesRef.current, dpr, showAimGuideRef.current);
+      renderWorld(ctx, worldRef.current, imagesRef.current, dpr, showAimGuideRef.current, interp);
       renderDirtyRef.current = false;
     };
 
@@ -840,17 +951,26 @@ export const MergeTarokikiPage: React.FC = () => {
       rafId = 0;
       if (disposed || document.hidden) return;
 
+      const world = worldRef.current;
+      if (world !== trackedWorld) {
+        trackedWorld = world;
+        interp.poses.clear();
+        interp.alpha = 1;
+        interp.hasMotion = false;
+        accumulator = 0;
+      }
+
       const rawDt = (now - lastTime) / 1000;
       lastTime = now;
       const clampedDt = Math.min(0.05, Math.max(0, rawDt));
       accumulator += clampedDt;
 
-      const world = worldRef.current;
       let shouldSyncHud = false;
       let didStep = false;
 
       while (accumulator >= FIXED_DT) {
         didStep = true;
+        captureBallPoses(world, interp);
         const result = stepWorld(world, FIXED_DT);
         accumulator -= FIXED_DT;
 
@@ -882,11 +1002,16 @@ export const MergeTarokikiPage: React.FC = () => {
         }
       }
 
+      if (didStep) {
+        interp.hasMotion = detectBallMotion(world, interp);
+      }
+      interp.alpha = Math.min(1, Math.max(0, accumulator / FIXED_DT));
+
       if (shouldSyncHud) {
         syncHudFromWorldRef.current(world);
       }
 
-      if (didStep || renderDirtyRef.current) {
+      if (didStep || renderDirtyRef.current || interp.hasMotion) {
         drawFrame();
       }
 
