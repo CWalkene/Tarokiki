@@ -75,7 +75,8 @@ html.theme-tools #main-content,
   }
 }
 
-.theme-tools .nav-active-pill {
+.theme-tools .nav-active-pill,
+.theme-ambient .nav-active-pill {
   background: linear-gradient(
     135deg,
     rgba(232, 152, 186, 0.46) 0%,
@@ -89,24 +90,28 @@ html.theme-tools #main-content,
     0 0 18px -4px rgba(197, 165, 223, 0.34);
 }
 
-.theme-tools .nav-link--active {
+.theme-tools .nav-link--active,
+.theme-ambient .nav-link--active {
   color: #fff8fc;
   text-shadow: 0 1px 4px rgba(16, 8, 28, 0.46);
 }
 
-.theme-tools .nav-link-live-special {
+.theme-tools .nav-link-live-special,
+.theme-ambient .nav-link-live-special {
   color: #b9deff;
   background: transparent;
   border-color: transparent;
   box-shadow: none;
 }
 
-.theme-tools .nav-link-live-special .nav-live-star {
+.theme-tools .nav-link-live-special .nav-live-star,
+.theme-ambient .nav-link-live-special .nav-live-star {
   color: #8fd0ff;
   filter: drop-shadow(0 0 6px rgba(126, 196, 255, 0.85));
 }
 
-.theme-tools .nav-hover-pill {
+.theme-tools .nav-hover-pill,
+.theme-ambient .nav-hover-pill {
   background: rgba(239, 177, 201, 0.12);
   border: 1px solid rgba(239, 177, 201, 0.18);
 }
