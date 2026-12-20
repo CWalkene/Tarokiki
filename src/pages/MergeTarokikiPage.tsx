@@ -53,7 +53,6 @@ const MUTE_STORAGE_KEY = 'tarokiki-merge-muted-v1';
 const FIXED_DT = 1 / 60;
 const KEYBOARD_AIM_STEP = 18;
 const MAX_CANVAS_DPR = 2;
-const SPRITE_PAD = 2;
 const POPUP_FONT_LARGE = '700 20px ui-rounded, system-ui, sans-serif';
 const POPUP_FONT_SMALL = '700 16px ui-rounded, system-ui, sans-serif';
 const REFRESH_COOLDOWN_MS = 1200;
@@ -63,113 +62,6 @@ const STAR_UNIT_POINTS: ReadonlyArray<readonly [number, number]> = Array.from({ 
   const angle = (Math.PI * i) / 4;
   return [Math.cos(angle) * r, Math.sin(angle) * r] as const;
 });
-
-interface RenderCache {
-  dpr: number;
-  bgCanvas: HTMLCanvasElement;
-  glowCanvas: HTMLCanvasElement;
-  ballSprites: Array<HTMLCanvasElement | null>;
-}
-
-function createBackdropCanvas(dpr: number): HTMLCanvasElement {
-  const c = document.createElement('canvas');
-  c.width = Math.round(WORLD_WIDTH * dpr);
-  c.height = Math.round(WORLD_HEIGHT * dpr);
-  const ctx = c.getContext('2d');
-  if (!ctx) return c;
-  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-
-  const bg = ctx.createLinearGradient(0, 0, 0, WORLD_HEIGHT);
-  bg.addColorStop(0, 'rgba(255, 252, 246, 0.92)');
-  bg.addColorStop(0.65, 'rgba(253, 243, 236, 0.88)');
-  bg.addColorStop(1, 'rgba(247, 229, 226, 0.92)');
-  ctx.fillStyle = bg;
-  ctx.fillRect(0, 0, WORLD_WIDTH, WORLD_HEIGHT);
-
-  ctx.fillStyle = 'rgba(232, 164, 189, 0.08)';
-  ctx.fillRect(0, 0, WORLD_WIDTH, DANGER_Y);
-
-  ctx.fillStyle = 'rgba(218, 174, 188, 0.25)';
-  ctx.fillRect(0, WORLD_HEIGHT - WALL_PADDING, WORLD_WIDTH, WALL_PADDING);
-  return c;
-}
-
-function createGlowCanvas(): HTMLCanvasElement {
-  const size = 256;
-  const half = size / 2;
-  const c = document.createElement('canvas');
-  c.width = size;
-  c.height = size;
-  const ctx = c.getContext('2d');
-  if (!ctx) return c;
-  const glow = ctx.createRadialGradient(half, half, half * 0.62, half, half, half);
-  glow.addColorStop(0, 'rgba(243, 198, 117, 0.34)');
-  glow.addColorStop(1, 'rgba(243, 198, 117, 0)');
-  ctx.fillStyle = glow;
-  ctx.beginPath();
-  ctx.arc(half, half, half, 0, Math.PI * 2);
-  ctx.fill();
-  return c;
-}
-
-function createBallSpriteCanvas(
-  tier: number,
-  img: HTMLImageElement,
-  dpr: number,
-): HTMLCanvasElement {
-  const cfg = getTierConfig(tier);
-  const logicalHalf = cfg.radius + SPRITE_PAD;
-  const pxSize = Math.ceil(logicalHalf * 2 * dpr);
-  const c = document.createElement('canvas');
-  c.width = pxSize;
-  c.height = pxSize;
-  const ctx = c.getContext('2d');
-  if (!ctx) return c;
-
-  const scale = pxSize / (logicalHalf * 2);
-  ctx.setTransform(scale, 0, 0, scale, pxSize / 2, pxSize / 2);
-
-  // 底衬马卡龙色圆盘
-  ctx.beginPath();
-  ctx.arc(0, 0, cfg.radius, 0, Math.PI * 2);
-  ctx.fillStyle = cfg.rimColor;
-  ctx.fill();
-
-  // 源图已预裁成抗锯齿圆形，仅预留 1.5px 内缩避免边缘露白，无需每帧 clip
-  const imgRadius = Math.max(1, cfg.radius - 1.5);
-  ctx.drawImage(img, -imgRadius, -imgRadius, imgRadius * 2, imgRadius * 2);
-
-  // 常规分级描边一并烘焙，警戒态再于渲染期叠加脉冲描边
-  ctx.beginPath();
-  ctx.arc(0, 0, cfg.radius - 1, 0, Math.PI * 2);
-  ctx.lineWidth = tier >= MAX_TIER ? 3 : 2.1;
-  ctx.strokeStyle = cfg.rimColor;
-  ctx.stroke();
-
-  return c;
-}
-
-function createRenderCache(dpr: number): RenderCache {
-  return {
-    dpr,
-    bgCanvas: createBackdropCanvas(dpr),
-    glowCanvas: createGlowCanvas(),
-    ballSprites: Array.from({ length: MAX_TIER + 1 }, () => null),
-  };
-}
-
-function rebuildAllSprites(
-  cache: RenderCache,
-  images: Array<HTMLImageElement | null>,
-): void {
-  for (let tier = 1; tier <= MAX_TIER; tier += 1) {
-    const img = images[tier];
-    cache.ballSprites[tier] =
-      img && img.complete && img.naturalWidth > 0
-        ? createBallSpriteCanvas(tier, img, cache.dpr)
-        : null;
-  }
-}
 
 function isWorldSettledForIdle(state: MergeWorldState): boolean {
   return (
@@ -253,7 +145,7 @@ function drawBallSprite(
   y: number,
   radius: number,
   angle: number,
-  cache: RenderCache,
+  images: Array<HTMLImageElement | null>,
   options?: {
     scaleX?: number;
     scaleY?: number;
@@ -270,11 +162,16 @@ function drawBallSprite(
   ctx.save();
   ctx.translate(x, y);
 
-  // 最高级 9 号球复用离屏径向光环精灵
   if (tier >= MAX_TIER) {
     const glowScale = 1.12 + Math.sin(pulsePhase * 4.2) * 0.04;
     const glowRadius = radius * glowScale;
-    ctx.drawImage(cache.glowCanvas, -glowRadius, -glowRadius, glowRadius * 2, glowRadius * 2);
+    const glow = ctx.createRadialGradient(0, 0, glowRadius * 0.62, 0, 0, glowRadius);
+    glow.addColorStop(0, 'rgba(243, 198, 117, 0.34)');
+    glow.addColorStop(1, 'rgba(243, 198, 117, 0)');
+    ctx.fillStyle = glow;
+    ctx.beginPath();
+    ctx.arc(0, 0, glowRadius, 0, Math.PI * 2);
+    ctx.fill();
   }
 
   if (scaleX !== 1 || scaleY !== 1) {
@@ -287,22 +184,25 @@ function drawBallSprite(
   ctx.arc(0, radius * 0.09, radius * 0.98, 0, Math.PI * 2);
   ctx.fill();
 
-  const sprite = cache.ballSprites[tier];
-  if (sprite) {
-    const logicalHalf = radius + SPRITE_PAD;
+  // 底衬马卡龙色圆盘，图片未解码完成时仍有实色兜底
+  ctx.beginPath();
+  ctx.arc(0, 0, radius, 0, Math.PI * 2);
+  ctx.fillStyle = cfg.rimColor;
+  ctx.fill();
+
+  // 直接绘制 <img> 而非离屏 canvas，避免 GPU 上下文回收后纹理变透明
+  const img = images[tier];
+  if (img && img.complete && img.naturalWidth > 0) {
+    const imgRadius = Math.max(1, radius - 1.5);
     if (angle !== 0) {
       ctx.save();
       ctx.rotate(angle);
-      ctx.drawImage(sprite, -logicalHalf, -logicalHalf, logicalHalf * 2, logicalHalf * 2);
+      ctx.drawImage(img, -imgRadius, -imgRadius, imgRadius * 2, imgRadius * 2);
       ctx.restore();
     } else {
-      ctx.drawImage(sprite, -logicalHalf, -logicalHalf, logicalHalf * 2, logicalHalf * 2);
+      ctx.drawImage(img, -imgRadius, -imgRadius, imgRadius * 2, imgRadius * 2);
     }
   } else {
-    ctx.beginPath();
-    ctx.arc(0, 0, radius, 0, Math.PI * 2);
-    ctx.fillStyle = cfg.rimColor;
-    ctx.fill();
     ctx.fillStyle = '#4a3438';
     ctx.font = `600 ${Math.round(radius * 0.72)}px sans-serif`;
     ctx.textAlign = 'center';
@@ -310,13 +210,13 @@ function drawBallSprite(
     ctx.fillText(String(tier), 0, 1);
   }
 
-  if (inDanger) {
-    ctx.beginPath();
-    ctx.arc(0, 0, radius - 1, 0, Math.PI * 2);
-    ctx.lineWidth = 3.2;
-    ctx.strokeStyle = `rgba(217, 74, 108, ${0.55 + Math.sin(pulsePhase * 12) * 0.35})`;
-    ctx.stroke();
-  }
+  ctx.beginPath();
+  ctx.arc(0, 0, radius - 1, 0, Math.PI * 2);
+  ctx.lineWidth = inDanger ? 3.2 : tier >= MAX_TIER ? 3 : 2.1;
+  ctx.strokeStyle = inDanger
+    ? `rgba(217, 74, 108, ${0.55 + Math.sin(pulsePhase * 12) * 0.35})`
+    : cfg.rimColor;
+  ctx.stroke();
 
   ctx.restore();
 }
@@ -324,10 +224,14 @@ function drawBallSprite(
 function renderWorld(
   ctx: CanvasRenderingContext2D,
   state: MergeWorldState,
-  cache: RenderCache,
+  images: Array<HTMLImageElement | null>,
+  dpr: number,
   showAimGuide: boolean,
 ): void {
-  ctx.clearRect(0, 0, WORLD_WIDTH, WORLD_HEIGHT);
+  // 每帧按物理像素清屏并显式恢复 DPR 变换，防止上下文静默重置后缩角或留残影
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height);
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
   ctx.save();
   if (state.shakeTimer > 0) {
@@ -338,8 +242,18 @@ function renderWorld(
     ctx.translate(sx, sy);
   }
 
-  // 静态罐内底色、投球区背景带与底部厚度条复用离屏缓存
-  ctx.drawImage(cache.bgCanvas, 0, 0, WORLD_WIDTH, WORLD_HEIGHT);
+  const bg = ctx.createLinearGradient(0, 0, 0, WORLD_HEIGHT);
+  bg.addColorStop(0, 'rgba(255, 252, 246, 0.92)');
+  bg.addColorStop(0.65, 'rgba(253, 243, 236, 0.88)');
+  bg.addColorStop(1, 'rgba(247, 229, 226, 0.92)');
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, WORLD_WIDTH, WORLD_HEIGHT);
+
+  ctx.fillStyle = 'rgba(232, 164, 189, 0.08)';
+  ctx.fillRect(0, 0, WORLD_WIDTH, DANGER_Y);
+
+  ctx.fillStyle = 'rgba(218, 174, 188, 0.25)';
+  ctx.fillRect(0, WORLD_HEIGHT - WALL_PADDING, WORLD_WIDTH, WALL_PADDING);
 
   // 警戒虚线 + 溢出倒计时细条
   const dangerProgress = Math.min(1, state.dangerTimer / DANGER_LIMIT_SECONDS);
@@ -384,7 +298,7 @@ function renderWorld(
       DROP_Y,
       aimCfg.radius,
       0,
-      cache,
+      images,
       { pulsePhase: state.elapsed },
     );
   }
@@ -407,7 +321,7 @@ function renderWorld(
     const b = state.balls[i];
     const sx = b.scale * (1 + b.squash * 0.85);
     const sy = b.scale * (1 - b.squash * 0.7);
-    drawBallSprite(ctx, b.tier, b.x, b.y, b.radius, b.angle, cache, {
+    drawBallSprite(ctx, b.tier, b.x, b.y, b.radius, b.angle, images, {
       scaleX: sx,
       scaleY: sy,
       inDanger: b.inDanger,
@@ -490,7 +404,7 @@ export const MergeTarokikiPage: React.FC = () => {
   const imagesRef = useRef<Array<HTMLImageElement | null>>(
     Array.from({ length: MAX_TIER + 1 }, () => null),
   );
-  const renderCacheRef = useRef<RenderCache | null>(null);
+  const dprRef = useRef(1);
   const canvasRectRef = useRef<{ left: number; width: number } | null>(null);
   const renderDirtyRef = useRef(true);
   const wakeLoopRef = useRef<() => void>(() => {});
@@ -807,7 +721,7 @@ export const MergeTarokikiPage: React.FC = () => {
     };
   }, [leaderboardHidden]);
 
-  // 预加载 1~9 号圆形头像素材，并在解码完成后立即构建离屏精灵
+  // 预加载 1~9 号圆形头像素材，并在解码完成后触发重绘
   useEffect(() => {
     let cancelled = false;
     const cleanups: Array<() => void> = [];
@@ -824,24 +738,21 @@ export const MergeTarokikiPage: React.FC = () => {
       }
 
       const targetImg = img;
-      const buildSprite = () => {
+      const markReady = () => {
         if (cancelled || !targetImg.naturalWidth) return;
-        const cache = renderCacheRef.current;
-        if (!cache) return;
-        cache.ballSprites[cfg.tier] = createBallSpriteCanvas(cfg.tier, targetImg, cache.dpr);
         renderDirtyRef.current = true;
         wakeLoopRef.current();
       };
 
       if (targetImg.complete && targetImg.naturalWidth > 0) {
-        buildSprite();
+        markReady();
         return;
       }
 
-      targetImg.addEventListener('load', buildSprite, { once: true });
-      cleanups.push(() => targetImg.removeEventListener('load', buildSprite));
+      targetImg.addEventListener('load', markReady, { once: true });
+      cleanups.push(() => targetImg.removeEventListener('load', markReady));
       if (typeof targetImg.decode === 'function') {
-        targetImg.decode().then(buildSprite).catch(() => {});
+        targetImg.decode().then(markReady).catch(() => {});
       }
     });
 
@@ -874,13 +785,10 @@ export const MergeTarokikiPage: React.FC = () => {
       const targetW = Math.round(WORLD_WIDTH * dpr);
       const targetH = Math.round(WORLD_HEIGHT * dpr);
 
-      if (!renderCacheRef.current || canvas.width !== targetW || canvas.height !== targetH || renderCacheRef.current.dpr !== dpr) {
+      if (dprRef.current !== dpr || canvas.width !== targetW || canvas.height !== targetH) {
+        dprRef.current = dpr;
         canvas.width = targetW;
         canvas.height = targetH;
-        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-        const cache = createRenderCache(dpr);
-        rebuildAllSprites(cache, imagesRef.current);
-        renderCacheRef.current = cache;
         renderDirtyRef.current = true;
       }
     };
@@ -893,9 +801,14 @@ export const MergeTarokikiPage: React.FC = () => {
     let disposed = false;
 
     const drawFrame = () => {
-      const cache = renderCacheRef.current;
-      if (!cache) return;
-      renderWorld(ctx, worldRef.current, cache, showAimGuideRef.current);
+      const dpr = dprRef.current;
+      const targetW = Math.round(WORLD_WIDTH * dpr);
+      const targetH = Math.round(WORLD_HEIGHT * dpr);
+      if (canvas.width !== targetW || canvas.height !== targetH) {
+        canvas.width = targetW;
+        canvas.height = targetH;
+      }
+      renderWorld(ctx, worldRef.current, imagesRef.current, dpr, showAimGuideRef.current);
       renderDirtyRef.current = false;
     };
 
@@ -984,8 +897,20 @@ export const MergeTarokikiPage: React.FC = () => {
           rafId = 0;
         }
       } else {
+        ensureRenderResources();
+        renderDirtyRef.current = true;
         wakeLoop();
       }
+    };
+
+    const handleContextLost = (e: Event) => {
+      e.preventDefault();
+    };
+
+    const handleContextRestored = () => {
+      ensureRenderResources();
+      renderDirtyRef.current = true;
+      wakeLoop();
     };
 
     const resizeObserver =
@@ -994,6 +919,8 @@ export const MergeTarokikiPage: React.FC = () => {
     window.addEventListener('resize', handleResize);
     window.addEventListener('scroll', updateRect, { passive: true });
     document.addEventListener('visibilitychange', handleVisibilityChange);
+    canvas.addEventListener('contextlost', handleContextLost);
+    canvas.addEventListener('contextrestored', handleContextRestored);
 
     drawFrame();
     wakeLoop();
@@ -1006,6 +933,8 @@ export const MergeTarokikiPage: React.FC = () => {
       window.removeEventListener('resize', handleResize);
       window.removeEventListener('scroll', updateRect);
       document.removeEventListener('visibilitychange', handleVisibilityChange);
+      canvas.removeEventListener('contextlost', handleContextLost);
+      canvas.removeEventListener('contextrestored', handleContextRestored);
     };
   }, []);
 
@@ -1316,7 +1245,7 @@ export const MergeTarokikiPage: React.FC = () => {
 
         {/* 暖奶油玻璃罐主画布 */}
         <div className="page-rise relative mt-2.5 w-full max-w-[308px] [--page-rise-delay:160ms] sm:mt-3 sm:max-w-[400px]">
-          <div className="relative overflow-hidden rounded-[1.75rem] border-[3px] border-[#e8b8c8]/85 bg-[rgba(255,252,246,0.82)] shadow-[0_22px_50px_-24px_rgba(148,96,118,0.45),inset_0_2px_10px_rgba(255,255,255,0.85)] [contain:layout_paint]">
+          <div className="relative overflow-hidden rounded-[1.75rem] border-[3px] border-[#e8b8c8]/85 bg-[rgba(255,252,246,0.82)] shadow-[0_22px_50px_-24px_rgba(148,96,118,0.45),inset_0_2px_10px_rgba(255,255,255,0.85)]">
             <canvas
               ref={canvasRef}
               tabIndex={0}
