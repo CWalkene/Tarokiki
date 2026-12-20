@@ -1,0 +1,300 @@
+/* 全站公告条展开收起、流光、图标韵律与交互微动效 */
+
+.announcement-collapse {
+  display: grid;
+  grid-template-rows: 0fr;
+  margin-top: 0;
+  opacity: 0;
+  pointer-events: none;
+  transition:
+    grid-template-rows 0.36s cubic-bezier(0.22, 1, 0.36, 1),
+    margin-top 0.36s cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 0.24s ease;
+}
+
+.announcement-collapse[data-visible="true"] {
+  grid-template-rows: 1fr;
+  margin-top: 0.75rem;
+  opacity: 1;
+  pointer-events: auto;
+  transition:
+    grid-template-rows 0.46s cubic-bezier(0.22, 1, 0.36, 1),
+    margin-top 0.46s cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 0.3s ease;
+}
+
+@media (min-width: 768px) {
+  .announcement-collapse[data-visible="true"] {
+    margin-top: 1rem;
+  }
+}
+
+.announcement-collapse-inner {
+  min-height: 0;
+  overflow: hidden;
+  /* 预留底部空间避免卡片柔和阴影被折叠裁剪 */
+  padding-bottom: 18px;
+  margin-bottom: -18px;
+}
+
+.announcement-card {
+  position: relative;
+  overflow: hidden;
+  transform: translate3d(0, -10px, 0) scale(0.985);
+  transform-origin: top center;
+  transition:
+    transform 0.3s cubic-bezier(0.4, 0, 1, 1),
+    box-shadow 0.32s ease,
+    border-color 0.28s ease;
+}
+
+.announcement-collapse[data-visible="true"] .announcement-card {
+  transform: translate3d(0, 0, 0) scale(1);
+  transition:
+    transform 0.5s cubic-bezier(0.22, 1.08, 0.36, 1),
+    box-shadow 0.32s ease,
+    border-color 0.28s ease;
+}
+
+.announcement-card[data-tone="rose"] {
+  --ann-badge-bg: rgba(232, 164, 189, 0.2);
+  --ann-ring: rgba(201, 117, 149, 0.42);
+  --ann-sheen: rgba(255, 255, 255, 0.58);
+}
+
+.announcement-card[data-tone="gold"] {
+  --ann-badge-bg: rgba(230, 190, 115, 0.22);
+  --ann-ring: rgba(181, 116, 26, 0.36);
+  --ann-sheen: rgba(255, 250, 232, 0.62);
+}
+
+.announcement-card[data-tone="sky"] {
+  --ann-badge-bg: rgba(158, 196, 216, 0.24);
+  --ann-ring: rgba(60, 122, 150, 0.36);
+  --ann-sheen: rgba(244, 252, 255, 0.64);
+}
+
+/* 顶部极细斜向流光，低频扫过，克制不打扰阅读 */
+.announcement-card::after {
+  content: "";
+  position: absolute;
+  inset: -1px auto -1px 0;
+  width: 30%;
+  pointer-events: none;
+  opacity: 0;
+  background: linear-gradient(
+    100deg,
+    transparent 0%,
+    var(--ann-sheen) 50%,
+    transparent 100%
+  );
+  transform: translate3d(-120%, 0, 0) skewX(-20deg);
+}
+
+.announcement-collapse[data-visible="true"] .announcement-card::after {
+  animation: announcement-sheen 8.5s cubic-bezier(0.22, 1, 0.36, 1) 0.75s infinite;
+}
+
+@keyframes announcement-sheen {
+  0% {
+    transform: translate3d(-120%, 0, 0) skewX(-20deg);
+    opacity: 0;
+  }
+  4% {
+    opacity: 0.9;
+  }
+  16% {
+    opacity: 0.75;
+  }
+  20%,
+  100% {
+    transform: translate3d(440%, 0, 0) skewX(-20deg);
+    opacity: 0;
+  }
+}
+
+/* 喇叭徽章与柔波晕环 */
+.announcement-badge {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.625rem;
+  height: 1.625rem;
+  flex-shrink: 0;
+  border-radius: 9999px;
+  background-color: var(--ann-badge-bg);
+  transition: transform 0.28s cubic-bezier(0.22, 1.18, 0.36, 1);
+}
+
+@media (min-width: 640px) {
+  .announcement-badge {
+    width: 1.75rem;
+    height: 1.75rem;
+  }
+}
+
+.announcement-badge::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  border: 1px solid var(--ann-ring);
+  opacity: 0;
+  pointer-events: none;
+}
+
+.announcement-collapse[data-visible="true"] .announcement-badge::before {
+  animation: announcement-ring 7.5s ease-out 0.55s infinite;
+}
+
+@keyframes announcement-ring {
+  0% {
+    transform: scale(0.96);
+    opacity: 0.72;
+  }
+  22%,
+  100% {
+    transform: scale(1.56);
+    opacity: 0;
+  }
+}
+
+.announcement-icon {
+  transform-origin: 25% 65%;
+  transition: transform 0.28s cubic-bezier(0.22, 1.18, 0.36, 1);
+}
+
+.announcement-collapse[data-visible="true"] .announcement-icon {
+  animation: announcement-megaphone 7.5s ease-in-out 0.45s infinite;
+}
+
+@keyframes announcement-megaphone {
+  0%,
+  18%,
+  100% {
+    transform: rotate(0deg);
+  }
+  4% {
+    transform: rotate(-11deg) scale(1.06);
+  }
+  8% {
+    transform: rotate(8deg) scale(1.04);
+  }
+  12% {
+    transform: rotate(-5deg);
+  }
+  15% {
+    transform: rotate(2deg);
+  }
+}
+
+/* 文案出现 / 语言切换微浮现 */
+.announcement-copy {
+  animation: announcement-copy-in 0.32s cubic-bezier(0.22, 1, 0.36, 1) 0.08s both;
+}
+
+@keyframes announcement-copy-in {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 5px, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+/* 跳转链接与箭头 */
+.announcement-link {
+  position: relative;
+  transition: opacity 0.22s ease;
+}
+
+.announcement-link::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -1px;
+  height: 1px;
+  background: currentColor;
+  opacity: 0.45;
+  transform-origin: left center;
+  transform: scaleX(0.92);
+  transition:
+    transform 0.28s cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 0.22s ease;
+}
+
+.announcement-link-arrow {
+  transition: transform 0.26s cubic-bezier(0.22, 1.18, 0.36, 1);
+}
+
+/* 关闭按钮 */
+.announcement-close {
+  transition:
+    opacity 0.22s ease,
+    background-color 0.22s ease,
+    transform 0.26s cubic-bezier(0.22, 1.12, 0.36, 1);
+}
+
+.announcement-close:active {
+  transform: scale(0.88);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .announcement-card:hover {
+    box-shadow: 0 12px 32px -14px rgba(148, 96, 118, 0.34);
+  }
+
+  .announcement-card:hover .announcement-badge {
+    transform: rotate(-6deg) scale(1.06);
+  }
+
+  .announcement-link:hover {
+    opacity: 0.85;
+  }
+
+  .announcement-link:hover::after {
+    opacity: 0.85;
+    transform: scaleX(1);
+  }
+
+  .announcement-link:hover .announcement-link-arrow {
+    transform: translate3d(2px, -2px, 0);
+  }
+
+  .announcement-close:hover {
+    opacity: 1;
+    background-color: rgba(0, 0, 0, 0.055);
+    transform: rotate(90deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .announcement-collapse,
+  .announcement-collapse[data-visible="true"],
+  .announcement-card,
+  .announcement-collapse[data-visible="true"] .announcement-card,
+  .announcement-badge,
+  .announcement-icon,
+  .announcement-link,
+  .announcement-link::after,
+  .announcement-link-arrow,
+  .announcement-close {
+    transition-duration: 0.01ms !important;
+  }
+
+  .announcement-collapse[data-visible="true"] .announcement-card::after,
+  .announcement-collapse[data-visible="true"] .announcement-badge::before,
+  .announcement-collapse[data-visible="true"] .announcement-icon,
+  .announcement-copy {
+    animation: none !important;
+  }
+
+  .announcement-card::after,
+  .announcement-badge::before {
+    display: none;
+  }
+}
