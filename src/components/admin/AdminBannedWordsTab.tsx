@@ -20,6 +20,7 @@ import {
   adminUpsertBannedWord,
   formatAdminError,
 } from '../../utils/adminApi';
+import { AdminCheckbox } from './AdminCheckbox';
 import { AnimatedPresence } from './AdminMotion';
 
 interface AdminBannedWordsTabProps {
@@ -293,15 +294,13 @@ export const AdminBannedWordsTab: React.FC<AdminBannedWordsTabProps> = ({
                   </option>
                 ))}
               </select>
-              <label className="inline-flex cursor-pointer items-center gap-1.5">
-                <input
-                  type="checkbox"
-                  checked={bulkExactOnly}
-                  onChange={(e) => setBulkExactOnly(e.target.checked)}
-                  className="accent-[var(--color-rose-deep)]"
-                />
-                <span>整名精确匹配（exact_only）</span>
-              </label>
+              <AdminCheckbox
+                size="sm"
+                checked={bulkExactOnly}
+                onChange={(e) => setBulkExactOnly(e.target.checked)}
+                label="整名精确匹配（exact_only）"
+                labelClassName="text-[var(--color-ink)]"
+              />
               <button
                 type="submit"
                 disabled={bulkSaving}
@@ -336,15 +335,14 @@ export const AdminBannedWordsTab: React.FC<AdminBannedWordsTabProps> = ({
             </option>
           ))}
         </select>
-        <label className="inline-flex cursor-pointer items-center gap-1.5 px-1 text-xs text-[var(--color-ink-soft)]">
-          <input
-            type="checkbox"
-            checked={newExactOnly}
-            onChange={(e) => setNewExactOnly(e.target.checked)}
-            className="accent-[var(--color-rose-deep)]"
-          />
-          <span>精确匹配</span>
-        </label>
+        <AdminCheckbox
+          size="sm"
+          checked={newExactOnly}
+          onChange={(e) => setNewExactOnly(e.target.checked)}
+          label="精确匹配"
+          className="px-1 text-xs"
+          labelClassName="text-[var(--color-ink-soft)]"
+        />
         <button
           type="submit"
           disabled={adding || !tableReady}

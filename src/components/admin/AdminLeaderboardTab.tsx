@@ -30,6 +30,7 @@ import {
   adminUpdateLeaderboard,
   formatAdminError,
 } from '../../utils/adminApi';
+import { AdminCheckbox } from './AdminCheckbox';
 import { AnimatedModal, AnimatedPresence } from './AdminMotion';
 
 interface AdminLeaderboardTabProps {
@@ -307,6 +308,8 @@ export const AdminLeaderboardTab: React.FC<AdminLeaderboardTabProps> = ({
 
   const allSelected =
     displayRows.length > 0 && displayRows.every((row) => selected.has(row.nameNorm));
+  const someSelected =
+    !allSelected && displayRows.some((row) => selected.has(row.nameNorm));
 
   const toggleSelectAll = () => {
     if (allSelected) {
@@ -509,12 +512,13 @@ export const AdminLeaderboardTab: React.FC<AdminLeaderboardTabProps> = ({
               <thead className="border-b border-[var(--color-line)] bg-[rgba(255,248,244,0.75)] text-[11px] font-medium text-[var(--color-ink-soft)]">
                 <tr>
                   <th className="w-10 px-4 py-3">
-                    <input
-                      type="checkbox"
+                    <AdminCheckbox
+                      size="sm"
                       checked={allSelected}
+                      indeterminate={someSelected}
                       onChange={toggleSelectAll}
                       aria-label="全选当前页"
-                      className="accent-[var(--color-rose-deep)]"
+                      className="-m-1 p-1"
                     />
                   </th>
                   <th className="px-3 py-3">玩家昵称 / 主键</th>
@@ -527,20 +531,25 @@ export const AdminLeaderboardTab: React.FC<AdminLeaderboardTabProps> = ({
               <tbody className="divide-y divide-[var(--color-line)]/70">
                 {displayRows.map((row) => {
                   const flagged = flaggedMap.get(row.nameNorm);
+                  const isSelected = selected.has(row.nameNorm);
                   return (
                     <tr
                       key={row.nameNorm}
                       className={`transition-colors hover:bg-white/60 ${
-                        row.isHidden ? 'bg-black/[0.02] opacity-75' : ''
+                        isSelected
+                          ? 'bg-[rgba(232,164,189,0.09)]'
+                          : row.isHidden
+                            ? 'bg-black/[0.02] opacity-75'
+                            : ''
                       }`}
                     >
                       <td className="px-4 py-3">
-                        <input
-                          type="checkbox"
-                          checked={selected.has(row.nameNorm)}
+                        <AdminCheckbox
+                          size="sm"
+                          checked={isSelected}
                           onChange={() => toggleSelectOne(row.nameNorm)}
                           aria-label={`选择 ${row.displayName}`}
-                          className="accent-[var(--color-rose-deep)]"
+                          className="-m-1 p-1"
                         />
                       </td>
                       <td className="px-3 py-3">
@@ -783,15 +792,13 @@ export const AdminLeaderboardTab: React.FC<AdminLeaderboardTabProps> = ({
                 />
               </div>
 
-              <label className="flex cursor-pointer items-center gap-2 rounded-2xl bg-white/70 px-3.5 py-2.5">
-                <input
-                  type="checkbox"
-                  checked={editHidden}
-                  onChange={(e) => setEditHidden(e.target.checked)}
-                  className="accent-[var(--color-rose-deep)]"
-                />
-                <span className="text-[var(--color-ink)]">在公开排行榜中隐藏此记录</span>
-              </label>
+              <AdminCheckbox
+                checked={editHidden}
+                onChange={(e) => setEditHidden(e.target.checked)}
+                label="在公开排行榜中隐藏此记录"
+                className="flex w-full rounded-2xl border border-[var(--color-line)]/85 bg-white/75 px-3.5 py-2.5 transition-colors hover:border-[var(--color-rose)]/55 hover:bg-white"
+                labelClassName="text-[var(--color-ink)]"
+              />
             </div>
 
             <div className="flex items-center justify-end gap-2 pt-1">
@@ -860,15 +867,13 @@ export const AdminLeaderboardTab: React.FC<AdminLeaderboardTabProps> = ({
                   className="w-full rounded-2xl border border-[var(--color-line)] bg-white/95 px-3.5 py-2 text-sm text-[var(--color-ink)] outline-none focus:border-[var(--color-rose)]"
                 />
               </div>
-              <label className="flex cursor-pointer items-center gap-2 rounded-2xl bg-white/70 px-3.5 py-2.5">
-                <input
-                  type="checkbox"
-                  checked={createHidden}
-                  onChange={(e) => setCreateHidden(e.target.checked)}
-                  className="accent-[var(--color-rose-deep)]"
-                />
-                <span className="text-[var(--color-ink)]">创建后默认隐藏</span>
-              </label>
+              <AdminCheckbox
+                checked={createHidden}
+                onChange={(e) => setCreateHidden(e.target.checked)}
+                label="创建后默认隐藏"
+                className="flex w-full rounded-2xl border border-[var(--color-line)]/85 bg-white/75 px-3.5 py-2.5 transition-colors hover:border-[var(--color-rose)]/55 hover:bg-white"
+                labelClassName="text-[var(--color-ink)]"
+              />
             </div>
 
             <div className="flex items-center justify-end gap-2 pt-1">
