@@ -16,6 +16,13 @@ export {
 
 export const PLAYER_NAME_STORAGE_KEY = 'tarokiki-merge-player-name-v1';
 export const LEADERBOARD_API_PATH = '/api/merge-leaderboard';
+export const MAX_EXACT_RANK = 999;
+
+export function formatLeaderboardRank(rank: number | null | undefined): string {
+  if (typeof rank !== 'number' || !Number.isFinite(rank) || rank <= 0) return '—';
+  const normalized = Math.floor(rank);
+  return normalized > MAX_EXACT_RANK ? `${MAX_EXACT_RANK}+` : String(normalized);
+}
 
 export interface LeaderboardEntry {
   displayName: string;
@@ -56,7 +63,8 @@ const DEV_MOCK_SEED: readonly LeaderboardEntry[] = [
   { displayName: '午后抹茶拿铁', score: 420, updatedAt: '2026-12-19T21:42:00Z' },
 ];
 
-const DEV_PREVIEW_LIMIT = 10;
+const DEV_PREVIEW_LIMIT = 100;
+const DEV_MOCK_TOTAL = 1100;
 const DEV_MODE_STORAGE_KEY = 'tarokiki-merge-lb-mode-dev';
 let devMockEntries: LeaderboardEntry[] | null = null;
 
@@ -89,9 +97,32 @@ export function setDevLeaderboardMode(mode: DevLeaderboardMode): void {
 
 function getDevMockEntries(): LeaderboardEntry[] {
   if (!devMockEntries) {
-    devMockEntries = DEV_MOCK_SEED.map((item) => ({ ...item }));
+    const list: LeaderboardEntry[] = DEV_MOCK_SEED.map((item) => ({ ...item }));
+    const baseTime = Date.parse('2026-12-19T21:00:00Z');
+    // 生成 16..1005 号占位玩家且分数单调不增、时间递增，确保昵称编号与真实名次一一对应
+    for (let rank = list.length + 1; rank <= DEV_MOCK_TOTAL; rank++) {
+      let score: number;
+      if (rank <= 100) {
+        score = 415 - (rank - 16) * 2;
+      } else if (rank <= MAX_EXACT_RANK) {
+        score = Math.max(20, 246 - Math.floor((rank - 101) / 4));
+      } else {
+        score = Math.max(1, 19 - (rank - (MAX_EXACT_RANK + 1)));
+      }
+      list.push({
+        displayName: `占位玩家${String(rank).padStart(3, '0')}`,
+        score,
+        updatedAt: new Date(baseTime + rank * 60_000).toISOString(),
+      });
+    }
+    devMockEntries = list;
   }
   return devMockEntries;
+}
+
+function toMockRank(idx: number): number | null {
+  if (idx < 0) return null;
+  return Math.min(idx + 1, MAX_EXACT_RANK + 1);
 }
 
 function sortMockEntries(list: LeaderboardEntry[]): void {
@@ -101,6 +132,8 @@ function sortMockEntries(list: LeaderboardEntry[]): void {
   });
 }
 
+const DEV_DEFAULT_SELF_RANK = 1050;
+
 function getMockSnapshot(playerName?: string): {
   entries: LeaderboardEntry[];
   player: PlayerStanding | null;
@@ -109,11 +142,17 @@ function getMockSnapshot(playerName?: string): {
   sortMockEntries(list);
   const entries = list.slice(0, DEV_PREVIEW_LIMIT);
   const key = playerName ? normalizePlayerKey(playerName) : '';
+  const selfIdx = DEV_DEFAULT_SELF_RANK - 1;
+  const selfSlot = list[selfIdx];
+  const fallbackRank = toMockRank(selfIdx);
   if (!key) {
-    // 没填昵称时放一个示例底部站位，方便直接预览「不在榜单窗口内」的底栏样式
     return {
       entries,
-      player: { displayName: '示例玩家（我）', score: 318, rank: 27 },
+      player: {
+        displayName: '示例玩家（我）',
+        score: selfSlot?.score ?? 53,
+        rank: fallbackRank,
+      },
     };
   }
   const idx = list.findIndex((item) => normalizePlayerKey(item.displayName) === key);
@@ -121,12 +160,25 @@ function getMockSnapshot(playerName?: string): {
     const found = list[idx];
     return {
       entries,
-      player: { displayName: found.displayName, score: found.score, rank: idx + 1 },
+      player: { displayName: found.displayName, score: found.score, rank: toMockRank(idx) },
+    };
+  }
+  // 自定义昵称尚未在占位库中时，临时映射到 DEV_DEFAULT_SELF_RANK 快照（不污染源库）
+  const cleaned = sanitizePlayerName(playerName || '');
+  if (cleaned && selfSlot) {
+    const snapshotEntries =
+      selfIdx >= 0 && selfIdx < entries.length ? entries.slice() : entries;
+    if (selfIdx >= 0 && selfIdx < snapshotEntries.length) {
+      snapshotEntries[selfIdx] = { ...selfSlot, displayName: cleaned };
+    }
+    return {
+      entries: snapshotEntries,
+      player: { displayName: cleaned, score: selfSlot.score, rank: fallbackRank },
     };
   }
   return {
     entries,
-    player: { displayName: sanitizePlayerName(playerName || ''), score: 0, rank: null },
+    player: { displayName: cleaned, score: 0, rank: null },
   };
 }
 
@@ -438,7 +490,7 @@ function submitMockScore(name: string, score: number): SubmitScoreOutcome {
     status: 'ok',
     updated,
     entry,
-    rank: rankIdx >= 0 ? rankIdx + 1 : null,
+    rank: toMockRank(rankIdx),
     entries: list.slice(0, DEV_PREVIEW_LIMIT),
   };
 }

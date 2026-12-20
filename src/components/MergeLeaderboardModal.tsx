@@ -3,6 +3,7 @@ import { Check, Crown, Loader2, Pencil, RefreshCw, Trophy, X } from 'lucide-reac
 import { useLocale } from '../context/LocaleContext';
 import {
   MAX_PLAYER_NAME_LENGTH,
+  formatLeaderboardRank,
   getDevLeaderboardMode,
   normalizePlayerKey,
   setDevLeaderboardMode,
@@ -66,18 +67,19 @@ const LeaderboardPanelInner: React.FC<LeaderboardPanelProps> = ({
       const key = normalizePlayerKey(entry.displayName);
       const isSelf = Boolean(playerKey) && key === playerKey;
       if (isSelf) foundSelf = true;
+      const rank = idx + 1;
       return {
         entry,
-        rank: idx + 1,
-        listKey: `${key}-${idx + 1}`,
+        rank,
+        listKey: `${key}-${rank}`,
         isSelf,
       };
     });
     return { renderedEntries: items, inPreviewList: foundSelf };
   }, [entries, playerKey]);
 
-  // 仅当当前玩家不在预览列表中、且有明确站位数据时在底部固定展示
-  const pinnedSelf = useMemo(
+  // 仅当玩家不在前 100 列表内时，在底部独立固定展示本人站位
+  const externalPinnedSelf = useMemo(
     () =>
       !inPreviewList &&
       playerStanding &&
@@ -229,14 +231,14 @@ const LeaderboardPanelInner: React.FC<LeaderboardPanelProps> = ({
       </div>
 
       {/* 榜单预览滚动区 */}
-      <div className="min-h-0 flex-1 overflow-y-auto px-3.5 py-3">
+      <div className="min-h-0 flex-1 overflow-y-auto px-3.5">
         {status === 'loading' && entries.length === 0 ? (
           <div className="flex flex-col items-center justify-center gap-2 py-12 text-xs text-[var(--color-ink-soft)]">
             <Loader2 className="h-5 w-5 animate-spin text-[var(--color-rose-deep)]" />
             <span>{t.mergeTarokiki.leaderboard.loading}</span>
           </div>
         ) : status === 'unavailable' ? (
-          <div className="rounded-2xl border border-dashed border-[var(--color-rose)]/35 bg-[rgba(255,248,244,0.8)] px-4 py-8 text-center">
+          <div className="my-3 rounded-2xl border border-dashed border-[var(--color-rose)]/35 bg-[rgba(255,248,244,0.8)] px-4 py-8 text-center">
             <p className="text-sm font-medium text-[var(--color-ink)]">
               {t.mergeTarokiki.leaderboard.unavailableTitle}
             </p>
@@ -245,11 +247,11 @@ const LeaderboardPanelInner: React.FC<LeaderboardPanelProps> = ({
             </p>
           </div>
         ) : entries.length === 0 ? (
-          <div className="rounded-2xl border border-dashed border-[var(--color-rose)]/35 bg-[rgba(255,248,244,0.8)] px-4 py-8 text-center text-xs text-[var(--color-ink-soft)]">
+          <div className="my-3 rounded-2xl border border-dashed border-[var(--color-rose)]/35 bg-[rgba(255,248,244,0.8)] px-4 py-8 text-center text-xs text-[var(--color-ink-soft)]">
             {t.mergeTarokiki.leaderboard.empty}
           </div>
         ) : (
-          <ol className="space-y-1.5">
+          <ol className="space-y-1.5 py-3">
             {renderedEntries.map(({ entry, rank, listKey, isSelf }, idx) => {
               const badgeClass =
                 rank === 1
@@ -262,15 +264,20 @@ const LeaderboardPanelInner: React.FC<LeaderboardPanelProps> = ({
               return (
                 <li
                   key={listKey}
-                  style={{ '--page-rise-delay': `${40 + Math.min(idx, 12) * 45}ms` } as React.CSSProperties}
-                  className={`page-rise flex items-center gap-2.5 rounded-2xl border px-2.5 py-2 text-sm transition-colors ${
+                  style={
                     isSelf
-                      ? 'border-[var(--color-rose)]/55 bg-[rgba(232,164,189,0.16)]'
-                      : 'border-transparent bg-[rgba(255,255,255,0.62)]'
+                      ? undefined
+                      : ({ '--page-rise-delay': `${40 + Math.min(idx, 12) * 45}ms` } as React.CSSProperties)
+                  }
+                  className={`flex items-center gap-2.5 rounded-2xl border px-2.5 py-2 text-sm transition-colors ${
+                    isSelf
+                      ? // 双向原生 sticky 直接复用同一行，滚到原位时逐帧无缝卡回列表；6px 外圈遮住上下边缘避免圆角漏字
+                        'sticky top-1.5 bottom-1.5 z-10 border-[var(--color-rose)]/55 bg-[#fdf0f4] shadow-[0_0_0_6px_rgba(255,251,246,0.97),0_8px_18px_-14px_rgba(148,96,118,0.42)]'
+                      : 'page-rise border-transparent bg-[rgba(255,255,255,0.62)]'
                   }`}
                 >
                   <span
-                    className={`font-countdown-num inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full border text-xs font-semibold tabular-nums ${badgeClass}`}
+                    className={`font-countdown-num inline-flex h-6 min-w-6 shrink-0 items-center justify-center rounded-full border px-1 text-xs font-semibold tabular-nums whitespace-nowrap ${badgeClass}`}
                   >
                     {rank === 1 ? <Crown className="h-3.5 w-3.5" aria-hidden="true" /> : rank}
                   </span>
@@ -278,7 +285,7 @@ const LeaderboardPanelInner: React.FC<LeaderboardPanelProps> = ({
                     {entry.displayName}
                   </bdi>
                   {isSelf && (
-                    <span className="shrink-0 rounded-full bg-white/80 px-1.5 py-0.5 text-[10px] font-medium text-[var(--color-rose-deep)]">
+                    <span className="shrink-0 rounded-full bg-white/85 px-1.5 py-0.5 text-[10px] font-medium text-[var(--color-rose-deep)]">
                       {t.mergeTarokiki.leaderboard.youBadge}
                     </span>
                   )}
@@ -292,21 +299,21 @@ const LeaderboardPanelInner: React.FC<LeaderboardPanelProps> = ({
         )}
       </div>
 
-      {/* 当玩家不在当前预览窗口内时，固定在底部展示本人名次与分数 */}
-      {pinnedSelf && (
+      {/* 玩家不在当前榜单窗口内时，固定在底部展示本人名次与分数 */}
+      {externalPinnedSelf && (
         <div className="shrink-0 border-t border-[var(--color-rose)]/25 bg-[rgba(255,244,248,0.88)] px-3.5 py-2.5">
           <div className="flex items-center gap-2.5 rounded-2xl border border-[var(--color-rose)]/50 bg-white/75 px-2.5 py-2 text-sm">
-            <span className="font-countdown-num inline-flex h-6 min-w-6 shrink-0 items-center justify-center rounded-full bg-[rgba(232,164,189,0.25)] px-1 text-[11px] font-semibold tabular-nums text-[var(--color-rose-deep)]">
-              {pinnedSelf.rank ? pinnedSelf.rank : '—'}
+            <span className="font-countdown-num inline-flex h-6 min-w-6 shrink-0 items-center justify-center rounded-full bg-[rgba(232,164,189,0.25)] px-1 text-[11px] font-semibold tabular-nums whitespace-nowrap text-[var(--color-rose-deep)]">
+              {formatLeaderboardRank(externalPinnedSelf.rank)}
             </span>
             <bdi className="min-w-0 flex-1 truncate text-[13px] font-medium text-[var(--color-ink)]">
-              {pinnedSelf.displayName}
+              {externalPinnedSelf.displayName}
             </bdi>
             <span className="shrink-0 rounded-full bg-[rgba(232,164,189,0.2)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--color-rose-deep)]">
               {t.mergeTarokiki.leaderboard.youBadge}
             </span>
             <span className="font-countdown-num shrink-0 text-[15px] font-semibold tabular-nums text-[var(--color-rose-deep)]">
-              {pinnedSelf.score}
+              {externalPinnedSelf.score}
             </span>
           </div>
         </div>

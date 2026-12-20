@@ -1,3 +1,4 @@
+import { formatLeaderboardRank } from '../utils/mergeLeaderboard';
 import type { Locale } from './locale';
 
 export interface TranslationDictionary {
@@ -578,7 +579,7 @@ export const TRANSLATIONS: Record<Locale, TranslationDictionary> = {
         promptSubmit: '提交上榜',
         submitting: '正在同步分数…',
         submittedUpdated: (rank) =>
-          rank ? `已刷新榜单纪录 · 当前第 ${rank} 名` : '已刷新榜单纪录',
+          rank ? `已刷新榜单纪录 · 当前第 ${formatLeaderboardRank(rank)} 名` : '已刷新榜单纪录',
         submittedKept: (bestScore) => `已保留更高纪录（${bestScore} 分）`,
         submitUnavailable: '云端暂未连接，本局分数已保存在本地',
         nameInvalid: '请输入有效的昵称',
@@ -1006,7 +1007,7 @@ export const TRANSLATIONS: Record<Locale, TranslationDictionary> = {
         promptSubmit: 'Submit',
         submitting: 'Submitting…',
         submittedUpdated: (rank) =>
-          rank ? `New board record · Rank #${rank}` : 'New board record!',
+          rank ? `New board record · Rank #${formatLeaderboardRank(rank)}` : 'New board record!',
         submittedKept: (bestScore) => `Higher record kept (${bestScore})`,
         submitUnavailable: 'Cloud offline — score saved locally',
         nameInvalid: 'Please enter a valid nickname',

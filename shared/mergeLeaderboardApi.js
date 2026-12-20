@@ -8,11 +8,11 @@ import {
   hasJsonContentType,
   isAllowedOrigin,
   jsonResponse,
-  parseContentRangeTotal,
   supabaseFetch,
 } from './supabaseClient.js';
 
-const TOP_LIMIT = 20;
+const TOP_LIMIT = 100;
+const MAX_EXACT_RANK = 999;
 const MAX_SCORE = 999999;
 
 const getRateLimiter = createSlidingWindowLimiter({
@@ -76,6 +76,13 @@ async function fetchPlayerRow(config, nameNorm) {
   return row;
 }
 
+function normalizeRankForClient(rawRank) {
+  if (rawRank === null || rawRank === undefined) return null;
+  const num = Number(rawRank);
+  if (!Number.isFinite(num) || num <= 0) return null;
+  return Math.min(Math.floor(num), MAX_EXACT_RANK + 1);
+}
+
 async function resolvePlayerStanding(config, nameNorm, entries, prefetchedRowPromise) {
   const idx = entries.findIndex((entry) => normalizePlayerKey(entry.displayName) === nameNorm);
   if (idx >= 0) {
@@ -91,19 +98,23 @@ async function resolvePlayerStanding(config, nameNorm, entries, prefetchedRowPro
   const score = Number(row.score ?? 0);
   const updatedAt = String(row.updated_at ?? '');
   const filter = `or=(score.gt.${score},and(score.eq.${score},updated_at.lt.${encodeURIComponent(updatedAt)}))`;
-  const countQuery =
-    `/rest/v1/merge_leaderboard?select=name_norm&is_hidden=eq.false&${filter}&limit=0`;
-  const countRes = await supabaseFetch(config, countQuery, {
-    method: 'GET',
-    headers: { Prefer: 'count=exact' },
-  });
+  // 最多取 MAX_EXACT_RANK 行（低于 PostgREST 默认 1000 行上限），既封顶查询开销，满额即表示 999+
+  const aheadQuery =
+    `/rest/v1/merge_leaderboard?select=name_norm&is_hidden=eq.false&${filter}&limit=${MAX_EXACT_RANK}`;
+  const aheadRes = await supabaseFetch(config, aheadQuery);
 
-  const ahead = countRes.ok ? parseContentRangeTotal(countRes.headers.get('Content-Range')) : null;
+  let rank = null;
+  if (aheadRes.ok) {
+    const aheadRows = await aheadRes.json();
+    if (Array.isArray(aheadRows)) {
+      rank = aheadRows.length >= MAX_EXACT_RANK ? MAX_EXACT_RANK + 1 : aheadRows.length + 1;
+    }
+  }
   return {
     displayName: String(row.display_name ?? ''),
     score,
     updatedAt,
-    rank: ahead !== null ? ahead + 1 : null,
+    rank,
   };
 }
 
@@ -257,10 +268,7 @@ export async function handleMergeLeaderboardRequest(request, env) {
       score: Number(row?.score ?? rawScore),
       updatedAt: String(row?.updated_at ?? new Date().toISOString()),
     };
-    const rank =
-      row?.rank !== null && row?.rank !== undefined && Number.isFinite(Number(row.rank))
-        ? Number(row.rank)
-        : null;
+    const rank = normalizeRankForClient(row?.rank);
 
     return jsonResponse(
       {
