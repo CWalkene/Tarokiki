@@ -17,6 +17,7 @@ import {
   savePlayerName,
   submitLeaderboardScore,
   validatePlayerName,
+  validatePlayerNameRemotely,
   type LeaderboardEntry,
   type PlayerNameInvalidReason,
   type PlayerStanding,
@@ -501,6 +502,9 @@ export const MergeTarokikiPage: React.FC = () => {
   const playerNameRef = useRef('');
   const roundSeqRef = useRef(0);
   const lastRefreshAtRef = useRef(0);
+  const leaderboardReqSeqRef = useRef(0);
+  const leaderboardAbortRef = useRef<AbortController | null>(null);
+  const mountedRef = useRef(true);
 
   const [muted, setMuted] = useState<boolean>(() => {
     const initial = loadMuted();
@@ -541,9 +545,20 @@ export const MergeTarokikiPage: React.FC = () => {
       return;
     }
     lastRefreshAtRef.current = now;
+    leaderboardAbortRef.current?.abort();
+    const controller = new AbortController();
+    leaderboardAbortRef.current = controller;
+    const reqSeq = ++leaderboardReqSeqRef.current;
+
     setLeaderboardStatus('loading');
     const targetName = overrideName ?? playerNameRef.current;
-    const result = await fetchLeaderboard(targetName);
+    const result = await fetchLeaderboard(targetName, controller.signal);
+    if (controller.signal.aborted || reqSeq !== leaderboardReqSeqRef.current) {
+      return;
+    }
+    if (leaderboardAbortRef.current === controller) {
+      leaderboardAbortRef.current = null;
+    }
     if (result.status === 'ok') {
       setLeaderboardEntries(result.entries);
       setPlayerStanding(result.player);
@@ -561,7 +576,7 @@ export const MergeTarokikiPage: React.FC = () => {
     setLeaderboardOpen(false);
   }, []);
 
-  const submitScoreForRound = useCallback(async (rawName: string, score: number) => {
+  const submitScoreForRound = useCallback(async (rawName: string, score: number, persistName = false) => {
     if (score <= 0 || leaderboardHidden || leaderboardReadOnly) return;
     const check = validatePlayerName(rawName);
     if (!check.ok) {
@@ -573,9 +588,19 @@ export const MergeTarokikiPage: React.FC = () => {
     setSubmitState({ phase: 'submitting' });
 
     const outcome = await submitLeaderboardScore(cleaned, score);
-    if (roundSeqRef.current !== seq) return;
+    if (!mountedRef.current || roundSeqRef.current !== seq) return;
 
     if (outcome.status === 'ok') {
+      // 中止在途 GET 并递增统一序号，避免晚到的旧榜单覆盖刚提交的成绩与名次
+      leaderboardAbortRef.current?.abort();
+      leaderboardAbortRef.current = null;
+      leaderboardReqSeqRef.current += 1;
+      if (persistName) {
+        const saved = savePlayerName(cleaned);
+        playerNameRef.current = saved;
+        setPlayerName(saved);
+        setNameInput('');
+      }
       if (outcome.entries.length > 0) {
         setLeaderboardEntries(outcome.entries);
         setLeaderboardStatus('ready');
@@ -603,6 +628,12 @@ export const MergeTarokikiPage: React.FC = () => {
       setNameError(outcome.reason);
       setSubmitState({ phase: 'idle' });
     } else if (outcome.status === 'unavailable' || outcome.status === 'readonly') {
+      if (persistName) {
+        const saved = savePlayerName(cleaned);
+        playerNameRef.current = saved;
+        setPlayerName(saved);
+        setNameInput('');
+      }
       setSubmitState({ phase: 'unavailable' });
     } else {
       setSubmitState({ phase: 'idle' });
@@ -610,15 +641,28 @@ export const MergeTarokikiPage: React.FC = () => {
   }, [leaderboardHidden, leaderboardReadOnly]);
 
   const handleSavePlayerName = useCallback(
-    (nextName: string) => {
-      const saved = savePlayerName(nextName);
+    async (
+      nextName: string,
+      options?: { skipRefresh?: boolean },
+    ): Promise<PlayerNameInvalidReason | null> => {
+      const remoteCheck = await validatePlayerNameRemotely(nextName);
+      if (!mountedRef.current) {
+        return null;
+      }
+      if (!remoteCheck.ok) {
+        return remoteCheck.reason;
+      }
+      const saved = savePlayerName(remoteCheck.name);
       playerNameRef.current = saved;
       setPlayerName(saved);
+      leaderboardAbortRef.current?.abort();
+      leaderboardAbortRef.current = null;
+      leaderboardReqSeqRef.current += 1;
       setPlayerStanding(null);
-      if (saved) {
+      if (saved && !options?.skipRefresh) {
         void refreshLeaderboard(saved, true);
       }
-      return saved;
+      return null;
     },
     [refreshLeaderboard],
   );
@@ -646,11 +690,9 @@ export const MergeTarokikiPage: React.FC = () => {
         return;
       }
       setNameError(null);
-      handleSavePlayerName(check.name);
-      setNameInput('');
-      void submitScoreForRound(check.name, worldRef.current.score);
+      void submitScoreForRound(check.name, worldRef.current.score, true);
     },
-    [handleSavePlayerName, nameInput, submitScoreForRound],
+    [nameInput, submitScoreForRound],
   );
 
   const syncHudFromWorld = useCallback((state: MergeWorldState) => {
@@ -726,7 +768,12 @@ export const MergeTarokikiPage: React.FC = () => {
   }, []);
 
   useEffect(() => {
+    mountedRef.current = true;
     return () => {
+      mountedRef.current = false;
+      leaderboardAbortRef.current?.abort();
+      leaderboardAbortRef.current = null;
+      leaderboardReqSeqRef.current += 1;
       releaseMergeAudioSession();
     };
   }, []);
@@ -734,9 +781,15 @@ export const MergeTarokikiPage: React.FC = () => {
   // 进入页面时静默拉取一次排行榜，用于在 HUD「榜首」卡片及宽屏侧栏展示全网分数
   useEffect(() => {
     if (leaderboardHidden) return;
+    leaderboardAbortRef.current?.abort();
     const controller = new AbortController();
+    leaderboardAbortRef.current = controller;
+    const reqSeq = ++leaderboardReqSeqRef.current;
     void fetchLeaderboard(playerNameRef.current, controller.signal).then((result) => {
-      if (controller.signal.aborted) return;
+      if (controller.signal.aborted || reqSeq !== leaderboardReqSeqRef.current) return;
+      if (leaderboardAbortRef.current === controller) {
+        leaderboardAbortRef.current = null;
+      }
       if (result.status === 'ok') {
         setLeaderboardEntries(result.entries);
         setPlayerStanding(result.player);
@@ -745,7 +798,13 @@ export const MergeTarokikiPage: React.FC = () => {
         setLeaderboardStatus('unavailable');
       }
     });
-    return () => controller.abort();
+    return () => {
+      controller.abort();
+      if (leaderboardAbortRef.current === controller) {
+        leaderboardAbortRef.current = null;
+      }
+      leaderboardReqSeqRef.current += 1;
+    };
   }, [leaderboardHidden]);
 
   // 预加载 1~9 号圆形头像素材，并在解码完成后立即构建离屏精灵

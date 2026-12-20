@@ -20,7 +20,7 @@ interface LeaderboardPanelProps {
   entries: LeaderboardEntry[];
   playerName: string;
   playerStanding: PlayerStanding | null;
-  onSavePlayerName: (nextName: string) => void;
+  onSavePlayerName: (nextName: string) => Promise<PlayerNameInvalidReason | null>;
   onRefresh: () => void;
   onClose?: () => void;
   readOnlyNotice?: string;
@@ -42,6 +42,7 @@ const LeaderboardPanelInner: React.FC<LeaderboardPanelProps> = ({
   const [editing, setEditing] = useState(false);
   const [draftName, setDraftName] = useState(playerName);
   const [nameError, setNameError] = useState<PlayerNameInvalidReason | null>(null);
+  const [savingName, setSavingName] = useState(false);
   const [devMode, setDevMode] = useState<DevLeaderboardMode>(() =>
     import.meta.env.DEV ? getDevLeaderboardMode() : 'real',
   );
@@ -97,15 +98,22 @@ const LeaderboardPanelInner: React.FC<LeaderboardPanelProps> = ({
             ? t.mergeTarokiki.leaderboard.nameInvalid
             : '';
 
-  const handleSaveName = (e: React.FormEvent) => {
+  const handleSaveName = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (savingName) return;
     const check = validatePlayerName(draftName);
     if (!check.ok) {
       setNameError(check.reason);
       return;
     }
+    setSavingName(true);
     setNameError(null);
-    onSavePlayerName(check.name);
+    const errorReason = await onSavePlayerName(check.name);
+    setSavingName(false);
+    if (errorReason) {
+      setNameError(errorReason);
+      return;
+    }
     setEditing(false);
   };
 
@@ -164,6 +172,7 @@ const LeaderboardPanelInner: React.FC<LeaderboardPanelProps> = ({
                 type="text"
                 value={draftName}
                 maxLength={MAX_PLAYER_NAME_LENGTH}
+                disabled={savingName}
                 autoFocus
                 onChange={(e) => {
                   setDraftName(e.target.value);
@@ -171,15 +180,20 @@ const LeaderboardPanelInner: React.FC<LeaderboardPanelProps> = ({
                 }}
                 placeholder={t.mergeTarokiki.leaderboard.namePlaceholder}
                 aria-label={t.mergeTarokiki.leaderboard.namePlaceholder}
-                className={`min-w-0 flex-1 rounded-full border bg-white/90 px-3 py-1 text-xs text-[var(--color-ink)] outline-none transition-colors focus:border-[var(--color-rose)] ${
+                className={`min-w-0 flex-1 rounded-full border bg-white/90 px-3 py-1 text-xs text-[var(--color-ink)] outline-none transition-colors focus:border-[var(--color-rose)] disabled:opacity-60 ${
                   nameError ? 'border-[#d94a6c]' : 'border-[var(--color-rose)]/35'
                 }`}
               />
               <button
                 type="submit"
-                className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-full bg-[linear-gradient(135deg,#e8a4bd_0%,#c97595_100%)] px-2.5 py-1 text-xs font-medium text-white shadow-sm"
+                disabled={savingName}
+                className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-full bg-[linear-gradient(135deg,#e8a4bd_0%,#c97595_100%)] px-2.5 py-1 text-xs font-medium text-white shadow-sm disabled:opacity-60"
               >
-                <Check className="h-3 w-3" />
+                {savingName ? (
+                  <Loader2 className="h-3 w-3 animate-spin" />
+                ) : (
+                  <Check className="h-3 w-3" />
+                )}
                 <span>{t.mergeTarokiki.leaderboard.saveName}</span>
               </button>
             </div>
@@ -325,7 +339,7 @@ interface MergeLeaderboardModalProps {
   entries: LeaderboardEntry[];
   playerName: string;
   playerStanding: PlayerStanding | null;
-  onSavePlayerName: (nextName: string) => void;
+  onSavePlayerName: (nextName: string) => Promise<PlayerNameInvalidReason | null>;
   onRefresh: () => void;
   readOnlyNotice?: string;
 }

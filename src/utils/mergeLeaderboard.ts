@@ -247,6 +247,9 @@ export async function fetchLeaderboard(
       cache: 'no-store',
       signal,
     });
+    if (res.status === 429) {
+      return { status: 'unavailable' };
+    }
     const data = await readJsonResponse(res);
     if (!data) {
       if (import.meta.env.DEV && getDevLeaderboardMode() !== 'real') {
@@ -267,6 +270,62 @@ export async function fetchLeaderboard(
       return { status: 'ok', ...mock, source: 'mock' };
     }
     return { status: 'unavailable' };
+  }
+}
+
+function isPlayerNameInvalidReason(value: unknown): value is PlayerNameInvalidReason {
+  return (
+    value === 'empty' ||
+    value === 'too-long' ||
+    value === 'banned-word' ||
+    value === 'spam-link'
+  );
+}
+
+export async function validatePlayerNameRemotely(
+  rawName: string,
+): Promise<{ ok: true; name: string } | { ok: false; reason: PlayerNameInvalidReason }> {
+  const check = validatePlayerName(rawName);
+  if (!check.ok) {
+    return { ok: false, reason: check.reason };
+  }
+  const name = check.name;
+
+  if (import.meta.env.DEV && getDevLeaderboardMode() === 'mock') {
+    return { ok: true, name };
+  }
+
+  try {
+    const res = await fetch(LEADERBOARD_API_PATH, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+      },
+      body: JSON.stringify({ action: 'validate-name', name }),
+    });
+    if (res.status === 400) {
+      const contentType = res.headers.get('content-type') || '';
+      if (contentType.toLowerCase().includes('application/json')) {
+        try {
+          const errBody: unknown = await res.json();
+          if (
+            isRecord(errBody) &&
+            errBody.error === 'invalid-name' &&
+            isPlayerNameInvalidReason(errBody.reason)
+          ) {
+            return { ok: false, reason: errBody.reason };
+          }
+        } catch {
+          // 忽略异常错误体
+        }
+      }
+      // 兼容旧版后端未支持 action='validate-name' 时返回的 invalid-score，避免误拦合法昵称
+      return { ok: true, name };
+    }
+    return { ok: true, name };
+  } catch {
+    return { ok: true, name };
   }
 }
 
@@ -297,27 +356,26 @@ export async function submitLeaderboardScore(
     if (res.status === 403) {
       return { status: 'readonly' };
     }
+    if (res.status === 429) {
+      return { status: 'unavailable' };
+    }
     if (res.status === 400) {
       const contentType = res.headers.get('content-type') || '';
       if (contentType.toLowerCase().includes('application/json')) {
         try {
           const errBody: unknown = await res.json();
-          if (isRecord(errBody) && typeof errBody.reason === 'string') {
-            const reason = errBody.reason;
-            if (
-              reason === 'empty' ||
-              reason === 'too-long' ||
-              reason === 'banned-word' ||
-              reason === 'spam-link'
-            ) {
-              return { status: 'invalid-name', reason };
-            }
+          if (
+            isRecord(errBody) &&
+            (errBody.error === undefined || errBody.error === 'invalid-name') &&
+            isPlayerNameInvalidReason(errBody.reason)
+          ) {
+            return { status: 'invalid-name', reason: errBody.reason };
           }
         } catch {
           // 忽略异常错误体
         }
       }
-      return { status: 'invalid-name', reason: 'banned-word' };
+      return { status: 'unavailable' };
     }
     const data = await readJsonResponse(res);
     if (!data) {
