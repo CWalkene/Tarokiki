@@ -1,6 +1,5 @@
 import React, { Suspense, lazy, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { Link, Navigate, Route, Routes, useLocation } from 'react-router-dom';
-import { ShieldAlert } from 'lucide-react';
+import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { DreamyBackdrop } from './components/DreamyBackdrop';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { SnowEffect } from './components/SnowEffect';
@@ -159,20 +158,6 @@ const AppShell: React.FC = () => {
     <>
       <DreamyBackdrop />
       <SnowEffect />
-      {isLockdownActive && isAdminVerified && (
-        <div className="pointer-events-none fixed inset-x-0 top-3 z-50 flex justify-center px-3">
-          <div className="pointer-events-auto inline-flex items-center gap-2 rounded-full border border-[#e08b9a]/85 bg-[#fff2f4]/95 px-3.5 py-1.5 text-xs font-medium text-[#a32c42] shadow-[0_10px_28px_-10px_rgba(163,44,66,0.38)] backdrop-blur-md">
-            <ShieldAlert className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-            <span>全站紧急封锁中（仅管理员可见）</span>
-            <Link
-              to="/admin"
-              className="ml-0.5 rounded-full bg-[#bf354c] px-2 py-0.5 text-[11px] font-semibold text-white transition-opacity hover:opacity-90"
-            >
-              管理面板
-            </Link>
-          </div>
-        </div>
-      )}
       {gatePhase !== 'entered' && (
         <OpeningGate onStartMorph={handleStartMorph} onMorphComplete={handleMorphComplete} />
       )}

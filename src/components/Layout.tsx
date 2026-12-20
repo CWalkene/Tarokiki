@@ -1,9 +1,11 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
+import { ShieldAlert } from 'lucide-react';
 import { useLocale } from '../context/LocaleContext';
 import { useRadioActions } from '../context/RadioContext';
 import { ARTIST_LINKS } from '../data/siteData';
+import { useAdminSessionVerified } from '../utils/adminSession';
 import { ambientNoiseEngine } from '../utils/ambientNoiseAudio';
 import { useHoliday } from '../utils/holidays';
 import { preloadConcertBackdrop } from '../utils/concertBackdrop';
@@ -16,6 +18,7 @@ import {
   isPomodoroRoute,
 } from '../utils/routeTheme';
 import { forceScrollToTop } from '../utils/scroll';
+import { useSiteConfig } from '../utils/siteConfig';
 import { StarSparkle } from './EditorialOrnaments';
 import { LanguageToggle } from './LanguageToggle';
 import { SiteAnnouncementBanner } from './SiteAnnouncementBanner';
@@ -61,6 +64,9 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
   const { ensureTrackPlaying } = useRadioActions();
   const { locale, isEn, t } = useLocale();
   const isChristmas = useHoliday('christmas');
+  const siteConfig = useSiteConfig();
+  const isAdminVerified = useAdminSessionVerified();
+  const showAdminLockdownNotice = Boolean(siteConfig.lockdown.enabled && isAdminVerified);
 
   const navItems = useMemo(
     () => NAV_ROUTES.map((item) => ({ to: item.to, label: t.nav[item.key] })),
@@ -733,6 +739,24 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
           </div>
         </div>
       </header>
+
+      {showAdminLockdownNotice && (
+        <div
+          data-countdown-hideable="true"
+          className="relative z-10 mt-2.5 flex justify-center pr-[max(1rem,env(safe-area-inset-right,0px))] pl-[max(1rem,env(safe-area-inset-left,0px))] md:mt-3 md:pr-[max(2rem,env(safe-area-inset-right,0px))] md:pl-[max(2rem,env(safe-area-inset-left,0px))]"
+        >
+          <div className="inline-flex items-center gap-2 rounded-full border border-[#e08b9a]/85 bg-[#fff2f4]/95 px-3.5 py-1.5 text-xs font-medium text-[#a32c42] shadow-[0_10px_28px_-10px_rgba(163,44,66,0.28)] backdrop-blur-md">
+            <ShieldAlert className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            <span>全站紧急封锁中（仅管理员可见）</span>
+            <Link
+              to="/admin"
+              className="ml-0.5 rounded-full bg-[#bf354c] px-2 py-0.5 text-[11px] font-semibold text-white transition-opacity hover:opacity-90"
+            >
+              管理面板
+            </Link>
+          </div>
+        </div>
+      )}
 
       {!isFullScreenToolPage && <SiteAnnouncementBanner />}
 
