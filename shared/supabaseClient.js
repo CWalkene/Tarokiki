@@ -51,7 +51,10 @@ export function resolveEnvValue(env, key) {
 }
 
 export function getSupabaseConfig(env) {
-  const rawUrl = resolveEnvValue(env, 'SUPABASE_URL').replace(/\/+$/, '');
+  const rawUrl = resolveEnvValue(env, 'SUPABASE_URL')
+    .replace(/\/+$/, '')
+    .replace(/\/rest\/v1$/i, '')
+    .replace(/\/+$/, '');
   const secretKey =
     resolveEnvValue(env, 'SUPABASE_SECRET_KEY') ||
     resolveEnvValue(env, 'SUPABASE_SERVICE_ROLE_KEY');
@@ -63,6 +66,7 @@ export function buildSupabaseHeaders(secretKey, extra = {}) {
   const headers = {
     apikey: secretKey,
     Accept: 'application/json',
+    'User-Agent': 'tarokiki-edge-api/1.0',
     ...extra,
   };
   // 新版 sb_secret_ 密钥仅走 apikey 头；旧版 JWT service_role 密钥仍需 Bearer

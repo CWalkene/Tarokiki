@@ -33,7 +33,16 @@ async function fetchTopEntries(config) {
     `&limit=${TOP_LIMIT}`;
   const res = await supabaseFetch(config, query);
   if (!res.ok) {
-    throw new Error(`Supabase top query failed: ${res.status}`);
+    let errBody = null;
+    try {
+      errBody = await res.json();
+    } catch {
+      errBody = null;
+    }
+    const err = new Error(`Supabase top query failed: ${res.status} ${errBody?.code ?? ''} ${errBody?.message ?? ''}`.trim());
+    err.upstreamStatus = res.status;
+    err.upstreamCode = typeof errBody?.code === 'string' ? errBody.code : undefined;
+    throw err;
   }
   const rows = await res.json();
   return Array.isArray(rows) ? rows.map(mapRow) : [];
@@ -169,18 +178,19 @@ export async function handleMergeLeaderboardRequest(request, env) {
     });
 
     if (!rpcRes.ok) {
-      if (rpcRes.status === 400) {
-        try {
-          const errBody = await rpcRes.json();
-          const msg = String(errBody?.message ?? '');
-          if (msg.includes('BANNED_WORD')) {
-            return jsonResponse({ error: 'invalid-name', reason: 'banned-word' }, 400);
-          }
-        } catch {
-          // 忽略异常错误体
-        }
+      let errBody = null;
+      try {
+        errBody = await rpcRes.json();
+      } catch {
+        errBody = null;
       }
-      throw new Error(`Supabase RPC failed: ${rpcRes.status}`);
+      if (rpcRes.status === 400 && String(errBody?.message ?? '').includes('BANNED_WORD')) {
+        return jsonResponse({ error: 'invalid-name', reason: 'banned-word' }, 400);
+      }
+      const err = new Error(`Supabase RPC failed: ${rpcRes.status} ${errBody?.code ?? ''} ${errBody?.message ?? ''}`.trim());
+      err.upstreamStatus = rpcRes.status;
+      err.upstreamCode = typeof errBody?.code === 'string' ? errBody.code : undefined;
+      throw err;
     }
 
     const rpcRows = await rpcRes.json();
@@ -208,6 +218,13 @@ export async function handleMergeLeaderboardRequest(request, env) {
     );
   } catch (err) {
     console.error('[merge-leaderboard]', err);
-    return jsonResponse({ error: 'upstream-error' }, 502);
+    const payload = { error: 'upstream-error' };
+    if (err && typeof err.upstreamStatus === 'number') {
+      payload.upstreamStatus = err.upstreamStatus;
+    }
+    if (err && typeof err.upstreamCode === 'string' && err.upstreamCode) {
+      payload.upstreamCode = err.upstreamCode;
+    }
+    return jsonResponse(payload, 502);
   }
 }
