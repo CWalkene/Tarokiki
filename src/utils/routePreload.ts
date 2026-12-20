@@ -78,6 +78,9 @@ const mergeTarokikiPageEntry = createPreloadablePage(() =>
 const aboutPageEntry = createPreloadablePage(() =>
   import('../pages/AboutPage').then((m) => ({ default: m.AboutPage })),
 );
+const adminPageEntry = createPreloadablePage(() =>
+  import('../pages/AdminPage').then((m) => ({ default: m.AdminPage })),
+);
 
 export const MusicPage = musicPageEntry.Component;
 export const LivePage = livePageEntry.Component;
@@ -90,6 +93,7 @@ export const RadixLabPage = radixLabPageEntry.Component;
 export const ReceiptPrinterPage = receiptPrinterPageEntry.Component;
 export const MergeTarokikiPage = mergeTarokikiPageEntry.Component;
 export const AboutPage = aboutPageEntry.Component;
+export const AdminPage = adminPageEntry.Component;
 
 const ROUTE_ENTRIES: Record<string, PreloadablePage> = {
   '/music': musicPageEntry,
@@ -102,6 +106,7 @@ const ROUTE_ENTRIES: Record<string, PreloadablePage> = {
   '/tools/receipt-printer': receiptPrinterPageEntry,
   '/tools/merge-tarokiki': mergeTarokikiPageEntry,
   '/about': aboutPageEntry,
+  '/admin': adminPageEntry,
 };
 
 export function isRouteReady(path: string): boolean {

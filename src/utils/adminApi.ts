@@ -1,0 +1,568 @@
+import {
+  normalizeForWordFilter,
+  normalizePlayerKey,
+  sanitizePlayerName,
+  validatePlayerName,
+  type PlayerNameInvalidReason,
+} from '../../shared/playerNameGuard';
+import {
+  DEFAULT_SITE_CONFIG,
+  sanitizeSiteConfig,
+  type SiteConfig,
+} from './siteConfig';
+
+export const ADMIN_API_PATH = '/api/admin';
+const ADMIN_TOKEN_KEY = 'tarokiki-admin-token-v1';
+const ADMIN_DEV_DEMO_KEY = 'tarokiki-admin-demo-dev';
+
+export interface AdminTableSummary {
+  leaderboard: {
+    ready: boolean;
+    total: number;
+    visible: number;
+    hidden: number;
+    topScore: number;
+  };
+  bannedWords: {
+    ready: boolean;
+    total: number;
+  };
+  siteConfig: {
+    ready: boolean;
+    updatedAt: string | null;
+  };
+}
+
+export interface AdminStatus {
+  serverTimeMs: number;
+  supabaseConfigured: boolean;
+  tables: AdminTableSummary;
+}
+
+export interface AdminLeaderboardRow {
+  nameNorm: string;
+  displayName: string;
+  score: number;
+  isHidden: boolean;
+  updatedAt: string;
+}
+
+export interface AdminMatchedWord {
+  word: string;
+  category: string;
+  exactOnly: boolean;
+}
+
+export interface AdminFlaggedRow extends AdminLeaderboardRow {
+  reason: PlayerNameInvalidReason | 'banned-word';
+  matchedWords: AdminMatchedWord[];
+}
+
+export interface AdminScanResult {
+  scannedCount: number;
+  wordCount: number;
+  wordsTableReady: boolean;
+  flagged: AdminFlaggedRow[];
+}
+
+export interface AdminBannedWord {
+  word: string;
+  category: string;
+  exactOnly: boolean;
+  createdAt: string;
+}
+
+export interface AdminWordTestResult {
+  sanitized: string;
+  normalizedKey: string;
+  compactKey: string;
+  guardOk: boolean;
+  guardReason: PlayerNameInvalidReason | null;
+  matchedWords: AdminMatchedWord[];
+  allowed: boolean;
+  wordsTableReady: boolean;
+}
+
+export class AdminApiError extends Error {
+  code: string;
+  status: number;
+  detail?: string;
+
+  constructor(code: string, status: number, detail?: string) {
+    super(code);
+    this.name = 'AdminApiError';
+    this.code = code;
+    this.status = status;
+    this.detail = detail;
+  }
+}
+
+export function formatAdminError(err: unknown): string {
+  if (err instanceof AdminApiError) {
+    switch (err.code) {
+      case 'unauthorized':
+        return '管理口令无效，请重新输入';
+      case 'admin-unconfigured':
+        return '服务端尚未配置 ADMIN_TOKEN 环境变量';
+      case 'service-unconfigured':
+        return '服务端尚未配置 Supabase 环境变量（SUPABASE_URL / SUPABASE_SECRET_KEY）';
+      case 'name-conflict':
+        return '目标昵称已存在于排行榜中，请换一个昵称或先处理重名记录';
+      case 'invalid-name':
+        return err.detail === 'spam-link'
+          ? '昵称不能包含链接或联系方式'
+          : err.detail === 'too-long'
+            ? '昵称最多 16 个字符'
+            : '请输入有效的昵称';
+      case 'invalid-score':
+        return '分数必须是 0 到 999999 之间的整数';
+      case 'invalid-word':
+        return '请输入有效的违禁词条';
+      case 'empty-words':
+        return '未识别到可导入的词条';
+      case 'not-found':
+        return '未找到对应记录，可能已被删除或修改';
+      case 'table-missing':
+        return `数据库表 public.${err.detail || ''} 尚未创建，请先执行 SQL 迁移脚本`;
+      case 'html-fallback':
+        return '当前环境未挂载 /api/admin 边缘函数（静态开发模式可先体验演示模式）';
+      case 'forbidden-origin':
+        return '当前请求来源未被服务端允许';
+      default:
+        return `请求失败（${err.code}）`;
+    }
+  }
+  return '网络请求失败，请检查连接后重试';
+}
+
+export function loadStoredAdminToken(): string {
+  try {
+    return window.sessionStorage.getItem(ADMIN_TOKEN_KEY) || '';
+  } catch {
+    return '';
+  }
+}
+
+export function saveStoredAdminToken(token: string): void {
+  try {
+    if (token) {
+      window.sessionStorage.setItem(ADMIN_TOKEN_KEY, token);
+    } else {
+      window.sessionStorage.removeItem(ADMIN_TOKEN_KEY);
+    }
+  } catch {
+    // 忽略隐私模式限制
+  }
+}
+
+export function isAdminDemoActive(): boolean {
+  if (!import.meta.env.DEV) return false;
+  try {
+    return window.sessionStorage.getItem(ADMIN_DEV_DEMO_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+export function setAdminDemoActive(active: boolean): void {
+  if (!import.meta.env.DEV) return;
+  try {
+    if (active) {
+      window.sessionStorage.setItem(ADMIN_DEV_DEMO_KEY, '1');
+    } else {
+      window.sessionStorage.removeItem(ADMIN_DEV_DEMO_KEY);
+    }
+  } catch {
+    // 忽略隐私模式限制
+  }
+}
+
+// 仅开发环境使用的内存演示数据集，生产构建会被彻底 tree-shake
+interface DevDemoStore {
+  leaderboard: AdminLeaderboardRow[];
+  bannedWords: AdminBannedWord[];
+  siteConfig: SiteConfig;
+  siteConfigUpdatedAt: string;
+}
+
+let devDemoStore: DevDemoStore | null = null;
+
+function getDemoStore(): DevDemoStore {
+  if (!devDemoStore) {
+    devDemoStore = {
+      leaderboard: [
+        { nameNorm: '芋圆头号粉丝', displayName: '芋圆头号粉丝', score: 1428, isHidden: false, updatedAt: '2026-12-20T05:12:00Z' },
+        { nameNorm: '夜航听歌机', displayName: '夜航听歌机', score: 1186, isHidden: false, updatedAt: '2026-12-20T04:40:00Z' },
+        { nameNorm: '菲八啾比', displayName: '菲八啾比', score: 964, isHidden: false, updatedAt: '2026-12-20T03:58:00Z' },
+        { nameNorm: '示例敏感昵称', displayName: '示例敏感昵称', score: 820, isHidden: false, updatedAt: '2026-12-20T03:15:00Z' },
+        { nameNorm: '已隐藏示例用户', displayName: '已隐藏示例用户', score: 612, isHidden: true, updatedAt: '2026-12-19T22:50:00Z' },
+        { nameNorm: '(∠・ω< )⌒★', displayName: '(∠・ω< )⌒★', score: 540, isHidden: false, updatedAt: '2026-12-19T21:42:00Z' },
+      ],
+      bannedWords: [
+        { word: '示例敏感', category: 'general', exactOnly: false, createdAt: '2026-12-19T12:00:00Z' },
+        { word: '加群领', category: 'spam', exactOnly: false, createdAt: '2026-12-19T10:30:00Z' },
+        { word: 'sb', category: 'profanity', exactOnly: true, createdAt: '2026-12-19T09:00:00Z' },
+      ],
+      siteConfig: sanitizeSiteConfig(DEFAULT_SITE_CONFIG),
+      siteConfigUpdatedAt: new Date().toISOString(),
+    };
+  }
+  return devDemoStore;
+}
+
+function demoMatchWords(name: string, words: AdminBannedWord[]): AdminMatchedWord[] {
+  const norm = normalizePlayerKey(name);
+  const compact = normalizeForWordFilter(name);
+  const hits: AdminMatchedWord[] = [];
+  for (const w of words) {
+    const cw = normalizeForWordFilter(w.word);
+    if (!cw) continue;
+    if (w.exactOnly ? compact === cw || norm === w.word : compact.includes(cw) || norm.includes(w.word)) {
+      hits.push({ word: w.word, category: w.category, exactOnly: w.exactOnly });
+    }
+  }
+  return hits;
+}
+
+function buildDemoStatus(): AdminStatus {
+  const store = getDemoStore();
+  const hidden = store.leaderboard.filter((r) => r.isHidden).length;
+  const visibleRows = store.leaderboard.filter((r) => !r.isHidden);
+  const topScore = visibleRows.reduce((max, r) => Math.max(max, r.score), 0);
+  return {
+    serverTimeMs: Date.now(),
+    supabaseConfigured: true,
+    tables: {
+      leaderboard: {
+        ready: true,
+        total: store.leaderboard.length,
+        visible: store.leaderboard.length - hidden,
+        hidden,
+        topScore,
+      },
+      bannedWords: {
+        ready: true,
+        total: store.bannedWords.length,
+      },
+      siteConfig: {
+        ready: true,
+        updatedAt: store.siteConfigUpdatedAt,
+      },
+    },
+  };
+}
+
+async function rawAdminRequest<T>(
+  token: string,
+  method: 'GET' | 'POST',
+  url: string,
+  body?: unknown,
+): Promise<T> {
+  const res = await fetch(url, {
+    method,
+    headers: {
+      Accept: 'application/json',
+      Authorization: `Bearer ${token}`,
+      ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
+    },
+    cache: 'no-store',
+    body: body !== undefined ? JSON.stringify(body) : undefined,
+  });
+
+  const contentType = res.headers.get('content-type') || '';
+  if (!contentType.toLowerCase().includes('application/json')) {
+    throw new AdminApiError('html-fallback', res.status);
+  }
+
+  const data = (await res.json()) as Record<string, unknown>;
+  if (!res.ok) {
+    const code = typeof data.error === 'string' ? data.error : `http-${res.status}`;
+    const detail =
+      typeof data.reason === 'string'
+        ? data.reason
+        : typeof data.table === 'string'
+          ? data.table
+          : undefined;
+    throw new AdminApiError(code, res.status, detail);
+  }
+  return data as T;
+}
+
+export async function adminVerify(token: string): Promise<{ ok: true; status: AdminStatus }> {
+  if (import.meta.env.DEV && isAdminDemoActive()) {
+    return { ok: true, status: buildDemoStatus() };
+  }
+  return rawAdminRequest(token, 'POST', ADMIN_API_PATH, { action: 'verify' });
+}
+
+export async function adminGetStatus(token: string): Promise<AdminStatus> {
+  if (import.meta.env.DEV && isAdminDemoActive()) {
+    return buildDemoStatus();
+  }
+  return rawAdminRequest(token, 'GET', `${ADMIN_API_PATH}?section=status`);
+}
+
+export async function adminListLeaderboard(
+  token: string,
+  params: { q?: string; filter?: 'all' | 'visible' | 'hidden'; sort?: 'score' | 'updated' | 'name'; limit?: number; offset?: number },
+): Promise<{ tableReady: boolean; items: AdminLeaderboardRow[]; total: number }> {
+  if (import.meta.env.DEV && isAdminDemoActive()) {
+    const store = getDemoStore();
+    const q = (params.q || '').trim().toLowerCase();
+    let list = store.leaderboard.filter((item) => {
+      if (params.filter === 'visible' && item.isHidden) return false;
+      if (params.filter === 'hidden' && !item.isHidden) return false;
+      if (q && !item.displayName.toLowerCase().includes(q) && !item.nameNorm.includes(q)) return false;
+      return true;
+    });
+    const sort = params.sort || 'score';
+    list = [...list].sort((a, b) => {
+      if (sort === 'updated') return b.updatedAt.localeCompare(a.updatedAt);
+      if (sort === 'name') return a.displayName.localeCompare(b.displayName);
+      if (b.score !== a.score) return b.score - a.score;
+      return a.updatedAt.localeCompare(b.updatedAt);
+    });
+    const offset = params.offset || 0;
+    const limit = params.limit || 50;
+    return { tableReady: true, items: list.slice(offset, offset + limit), total: list.length };
+  }
+  const sp = new URLSearchParams({ section: 'leaderboard' });
+  if (params.q) sp.set('q', params.q);
+  if (params.filter) sp.set('filter', params.filter);
+  if (params.sort) sp.set('sort', params.sort);
+  if (params.limit) sp.set('limit', String(params.limit));
+  if (params.offset !== undefined) sp.set('offset', String(params.offset));
+  return rawAdminRequest(token, 'GET', `${ADMIN_API_PATH}?${sp.toString()}`);
+}
+
+export async function adminUpdateLeaderboard(
+  token: string,
+  payload: { nameNorm: string; displayName?: string; score?: number; isHidden?: boolean },
+): Promise<{ item: AdminLeaderboardRow; method: string }> {
+  if (import.meta.env.DEV && isAdminDemoActive()) {
+    const store = getDemoStore();
+    const idx = store.leaderboard.findIndex((r) => r.nameNorm === payload.nameNorm);
+    if (idx < 0) throw new AdminApiError('not-found', 404);
+    const current = store.leaderboard[idx];
+    let nextNorm = current.nameNorm;
+    let nextName = current.displayName;
+    if (typeof payload.displayName === 'string') {
+      const check = validatePlayerName(payload.displayName);
+      if (!check.ok) throw new AdminApiError('invalid-name', 400, check.reason);
+      if (
+        check.normalizedKey !== current.nameNorm &&
+        store.leaderboard.some((r) => r.nameNorm === check.normalizedKey)
+      ) {
+        throw new AdminApiError('name-conflict', 409);
+      }
+      nextNorm = check.normalizedKey;
+      nextName = check.name;
+    }
+    const updated: AdminLeaderboardRow = {
+      nameNorm: nextNorm,
+      displayName: nextName,
+      score: typeof payload.score === 'number' ? payload.score : current.score,
+      isHidden: typeof payload.isHidden === 'boolean' ? payload.isHidden : current.isHidden,
+      updatedAt: current.updatedAt,
+    };
+    store.leaderboard[idx] = updated;
+    return { item: updated, method: 'demo' };
+  }
+  return rawAdminRequest(token, 'POST', ADMIN_API_PATH, { action: 'leaderboard.update', ...payload });
+}
+
+export async function adminCreateLeaderboard(
+  token: string,
+  payload: { displayName: string; score: number; isHidden: boolean },
+): Promise<{ item: AdminLeaderboardRow }> {
+  if (import.meta.env.DEV && isAdminDemoActive()) {
+    const store = getDemoStore();
+    const check = validatePlayerName(payload.displayName);
+    if (!check.ok) throw new AdminApiError('invalid-name', 400, check.reason);
+    if (store.leaderboard.some((r) => r.nameNorm === check.normalizedKey)) {
+      throw new AdminApiError('name-conflict', 409);
+    }
+    const item: AdminLeaderboardRow = {
+      nameNorm: check.normalizedKey,
+      displayName: check.name,
+      score: payload.score,
+      isHidden: payload.isHidden,
+      updatedAt: new Date().toISOString(),
+    };
+    store.leaderboard.push(item);
+    return { item };
+  }
+  return rawAdminRequest(token, 'POST', ADMIN_API_PATH, { action: 'leaderboard.create', ...payload });
+}
+
+export async function adminDeleteLeaderboard(token: string, nameNorm: string): Promise<void> {
+  if (import.meta.env.DEV && isAdminDemoActive()) {
+    const store = getDemoStore();
+    store.leaderboard = store.leaderboard.filter((r) => r.nameNorm !== nameNorm);
+    return;
+  }
+  await rawAdminRequest(token, 'POST', ADMIN_API_PATH, { action: 'leaderboard.delete', nameNorm });
+}
+
+export async function adminBulkHideLeaderboard(
+  token: string,
+  nameNorms: string[],
+  isHidden: boolean,
+): Promise<{ ok: true; count: number }> {
+  if (import.meta.env.DEV && isAdminDemoActive()) {
+    const store = getDemoStore();
+    const set = new Set(nameNorms);
+    store.leaderboard = store.leaderboard.map((r) => (set.has(r.nameNorm) ? { ...r, isHidden } : r));
+    return { ok: true, count: nameNorms.length };
+  }
+  return rawAdminRequest(token, 'POST', ADMIN_API_PATH, {
+    action: 'leaderboard.bulkHide',
+    nameNorms,
+    isHidden,
+  });
+}
+
+export async function adminScanLeaderboard(token: string): Promise<AdminScanResult> {
+  if (import.meta.env.DEV && isAdminDemoActive()) {
+    const store = getDemoStore();
+    const flagged: AdminFlaggedRow[] = [];
+    for (const row of store.leaderboard) {
+      const check = validatePlayerName(row.displayName);
+      const matchedWords = demoMatchWords(row.displayName, store.bannedWords);
+      if (!check.ok || matchedWords.length > 0) {
+        flagged.push({
+          ...row,
+          reason: !check.ok ? check.reason : 'banned-word',
+          matchedWords,
+        });
+      }
+    }
+    return {
+      scannedCount: store.leaderboard.length,
+      wordCount: store.bannedWords.length,
+      wordsTableReady: true,
+      flagged,
+    };
+  }
+  return rawAdminRequest(token, 'POST', ADMIN_API_PATH, { action: 'leaderboard.scan' });
+}
+
+export async function adminListBannedWords(
+  token: string,
+): Promise<{ tableReady: boolean; items: AdminBannedWord[] }> {
+  if (import.meta.env.DEV && isAdminDemoActive()) {
+    return { tableReady: true, items: [...getDemoStore().bannedWords] };
+  }
+  return rawAdminRequest(token, 'GET', `${ADMIN_API_PATH}?section=banned-words`);
+}
+
+export async function adminUpsertBannedWord(
+  token: string,
+  payload: { word: string; category: string; exactOnly: boolean },
+): Promise<{ item: AdminBannedWord }> {
+  if (import.meta.env.DEV && isAdminDemoActive()) {
+    const store = getDemoStore();
+    const word = payload.word.normalize('NFKC').trim().toLowerCase();
+    if (!word) throw new AdminApiError('invalid-word', 400);
+    const existing = store.bannedWords.findIndex((w) => w.word === word);
+    const item: AdminBannedWord = {
+      word,
+      category: payload.category.trim() || 'general',
+      exactOnly: payload.exactOnly,
+      createdAt: new Date().toISOString(),
+    };
+    if (existing >= 0) store.bannedWords[existing] = item;
+    else store.bannedWords.unshift(item);
+    return { item };
+  }
+  return rawAdminRequest(token, 'POST', ADMIN_API_PATH, { action: 'bannedWords.upsert', ...payload });
+}
+
+export async function adminBulkAddBannedWords(
+  token: string,
+  payload: { words: string; category: string; exactOnly: boolean },
+): Promise<{ ok: true; count: number }> {
+  if (import.meta.env.DEV && isAdminDemoActive()) {
+    const store = getDemoStore();
+    const list = Array.from(
+      new Set(
+        payload.words
+          .split(/[\r\n,，]+/)
+          .map((s) => s.normalize('NFKC').trim().toLowerCase())
+          .filter(Boolean),
+      ),
+    );
+    if (list.length === 0) throw new AdminApiError('empty-words', 400);
+    for (const word of list) {
+      const idx = store.bannedWords.findIndex((w) => w.word === word);
+      const item: AdminBannedWord = {
+        word,
+        category: payload.category.trim() || 'general',
+        exactOnly: payload.exactOnly,
+        createdAt: new Date().toISOString(),
+      };
+      if (idx >= 0) store.bannedWords[idx] = item;
+      else store.bannedWords.unshift(item);
+    }
+    return { ok: true, count: list.length };
+  }
+  return rawAdminRequest(token, 'POST', ADMIN_API_PATH, { action: 'bannedWords.bulkAdd', ...payload });
+}
+
+export async function adminDeleteBannedWord(token: string, word: string): Promise<void> {
+  if (import.meta.env.DEV && isAdminDemoActive()) {
+    const store = getDemoStore();
+    store.bannedWords = store.bannedWords.filter((w) => w.word !== word);
+    return;
+  }
+  await rawAdminRequest(token, 'POST', ADMIN_API_PATH, { action: 'bannedWords.delete', word });
+}
+
+export async function adminTestBannedWord(
+  token: string,
+  name: string,
+): Promise<AdminWordTestResult> {
+  if (import.meta.env.DEV && isAdminDemoActive()) {
+    const sanitized = sanitizePlayerName(name);
+    const check = validatePlayerName(name);
+    const matchedWords = sanitized ? demoMatchWords(sanitized, getDemoStore().bannedWords) : [];
+    return {
+      sanitized,
+      normalizedKey: check.ok ? check.normalizedKey : normalizePlayerKey(sanitized),
+      compactKey: normalizeForWordFilter(sanitized),
+      guardOk: check.ok,
+      guardReason: check.ok ? null : check.reason,
+      matchedWords,
+      allowed: check.ok && matchedWords.length === 0,
+      wordsTableReady: true,
+    };
+  }
+  return rawAdminRequest(token, 'POST', ADMIN_API_PATH, { action: 'bannedWords.test', name });
+}
+
+export async function adminGetSiteConfig(
+  token: string,
+): Promise<{ config: SiteConfig; tableReady: boolean; updatedAt: string | null }> {
+  if (import.meta.env.DEV && isAdminDemoActive()) {
+    const store = getDemoStore();
+    return {
+      config: sanitizeSiteConfig(store.siteConfig),
+      tableReady: true,
+      updatedAt: store.siteConfigUpdatedAt,
+    };
+  }
+  return rawAdminRequest(token, 'GET', `${ADMIN_API_PATH}?section=site-config`);
+}
+
+export async function adminSaveSiteConfig(
+  token: string,
+  config: SiteConfig,
+): Promise<{ config: SiteConfig; updatedAt: string }> {
+  if (import.meta.env.DEV && isAdminDemoActive()) {
+    const store = getDemoStore();
+    store.siteConfig = sanitizeSiteConfig(config);
+    store.siteConfigUpdatedAt = new Date().toISOString();
+    return { config: store.siteConfig, updatedAt: store.siteConfigUpdatedAt };
+  }
+  return rawAdminRequest(token, 'POST', ADMIN_API_PATH, { action: 'siteConfig.save', config });
+}

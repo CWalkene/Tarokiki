@@ -6,5 +6,6 @@ Disallow: /shows
 Disallow: /tools
 Disallow: /gallery
 Disallow: /about
+Disallow: /admin
 
 Sitemap: https://tarokiki.cn/sitemap.xml

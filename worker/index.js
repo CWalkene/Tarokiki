@@ -1,3 +1,4 @@
+import { handleAdminRequest } from '../shared/adminApi.js';
 import { handleMergeLeaderboardRequest } from '../shared/mergeLeaderboardApi.js';
 import { handleTimeApiRequest } from '../shared/serverTime.js';
 import { handleSiteConfigRequest } from '../shared/siteConfigApi.js';
@@ -16,6 +17,9 @@ export default {
     }
     if (url.pathname === '/api/site-config' || url.pathname.endsWith('/api/site-config')) {
       return handleSiteConfigRequest(request, env);
+    }
+    if (url.pathname === '/api/admin' || url.pathname.endsWith('/api/admin')) {
+      return handleAdminRequest(request, env);
     }
 
     return env.ASSETS.fetch(request);

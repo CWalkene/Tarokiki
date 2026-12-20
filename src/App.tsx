@@ -12,6 +12,7 @@ import { type GatePhase, HomePage } from './pages/HomePage';
 import { scheduleConcertBackdropPreload } from './utils/concertBackdrop';
 import {
   AboutPage,
+  AdminPage,
   AmbientNoisePage,
   FeibaPomodoroPage,
   LivePage,
@@ -32,13 +33,14 @@ const PhoebePet = lazy(loadPhoebePet);
 const AppShell: React.FC = () => {
   const { pathname } = useLocation();
   const { startPlayback } = useRadioActions();
+  const isAdminRoute = pathname === '/admin' || pathname.startsWith('/admin/');
 
   // 从根路径进入时展示开门页；直接访问子路由（如 /music）则直接展示内容
   const [gatePhase, setGatePhase] = useState<GatePhase>(() =>
     pathname === '/' ? 'idle' : 'entered',
   );
   const enteredFromGateRef = useRef(gatePhase !== 'entered');
-  const isGateLocked = gatePhase !== 'entered';
+  const isGateLocked = !isAdminRoute && gatePhase !== 'entered';
 
   useLayoutEffect(() => {
     if (isGateLocked) {
@@ -89,21 +91,31 @@ const AppShell: React.FC = () => {
   };
 
   useEffect(() => {
-    if (gatePhase === 'entered') return;
+    if (isAdminRoute || gatePhase === 'entered') return;
     const timer = window.setTimeout(() => {
       void loadPhoebePet();
     }, 1200);
     return () => window.clearTimeout(timer);
-  }, [gatePhase]);
+  }, [gatePhase, isAdminRoute]);
 
   useEffect(() => {
-    if (gatePhase !== 'entered' || isLiveRoute(pathname)) return;
+    if (isAdminRoute || gatePhase !== 'entered' || isLiveRoute(pathname)) return;
     return scheduleConcertBackdropPreload();
-  }, [gatePhase, pathname]);
+  }, [gatePhase, isAdminRoute, pathname]);
 
   const handleMorphComplete = () => {
     setGatePhase('entered');
   };
+
+  if (isAdminRoute) {
+    return (
+      <ErrorBoundary resetKey={pathname}>
+        <Suspense fallback={<div className="min-h-dvh bg-[var(--color-cream)]" />}>
+          <AdminPage />
+        </Suspense>
+      </ErrorBoundary>
+    );
+  }
 
   const showSiteShell = gatePhase !== 'idle';
 
