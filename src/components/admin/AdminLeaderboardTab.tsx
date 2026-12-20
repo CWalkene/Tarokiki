@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   Check,
@@ -22,6 +22,7 @@ import {
 import {
   type AdminFlaggedRow,
   type AdminLeaderboardRow,
+  AdminApiError,
   adminBulkHideLeaderboard,
   adminCreateLeaderboard,
   adminDeleteLeaderboard,
@@ -37,6 +38,7 @@ interface AdminLeaderboardTabProps {
   token: string;
   onNotify: (type: 'success' | 'error', text: string) => void;
   onDataChanged: () => void;
+  onUnauthorized?: (message?: string) => void;
 }
 
 const REASON_LABEL: Record<string, string> = {
@@ -50,17 +52,20 @@ export const AdminLeaderboardTab: React.FC<AdminLeaderboardTabProps> = ({
   token,
   onNotify,
   onDataChanged,
+  onUnauthorized,
 }) => {
   const [items, setItems] = useState<AdminLeaderboardRow[]>([]);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(false);
   const [tableReady, setTableReady] = useState(true);
 
-  const [query, setQuery] = useState('');
+  const [searchInput, setSearchInput] = useState('');
+  const [appliedQuery, setAppliedQuery] = useState('');
   const [filter, setFilter] = useState<'all' | 'visible' | 'hidden'>('all');
   const [sort, setSort] = useState<'score' | 'updated' | 'name'>('score');
   const [page, setPage] = useState(0);
   const pageSize = 30;
+  const loadSeqRef = useRef(0);
 
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [scanning, setScanning] = useState(false);
@@ -86,29 +91,62 @@ export const AdminLeaderboardTab: React.FC<AdminLeaderboardTabProps> = ({
 
   const [pendingDelete, setPendingDelete] = useState<string | null>(null);
 
+  const handleRequestError = useCallback(
+    (err: unknown) => {
+      if (err instanceof AdminApiError && err.status === 401) {
+        onUnauthorized?.(formatAdminError(err));
+        return;
+      }
+      onNotify('error', formatAdminError(err));
+    },
+    [onNotify, onUnauthorized],
+  );
+
+  // 搜索输入防抖 300ms 后再更新生效查询词并回到第一页
+  useEffect(() => {
+    const trimmed = searchInput.trim();
+    if (trimmed === appliedQuery) return;
+    const timer = window.setTimeout(() => {
+      setPage(0);
+      setAppliedQuery(trimmed);
+    }, 300);
+    return () => window.clearTimeout(timer);
+  }, [appliedQuery, searchInput]);
+
+  useEffect(() => {
+    return () => {
+      loadSeqRef.current += 1;
+    };
+  }, []);
+
   const loadList = useCallback(
     async (overridePage?: number) => {
+      const seq = ++loadSeqRef.current;
       setLoading(true);
       try {
         const nextPage = overridePage ?? page;
         const res = await adminListLeaderboard(token, {
-          q: query.trim(),
+          q: appliedQuery,
           filter,
           sort,
           limit: pageSize,
           offset: nextPage * pageSize,
         });
+        if (seq !== loadSeqRef.current) return;
         setTableReady(res.tableReady);
         setItems(res.items);
         setTotal(res.total);
         setSelected(new Set());
       } catch (err) {
-        onNotify('error', formatAdminError(err));
+        if (seq !== loadSeqRef.current) return;
+        handleRequestError(err);
       } finally {
-        setLoading(false);
+        if (seq === loadSeqRef.current) {
+          setLoading(false);
+        }
       }
     },
-    [filter, onNotify, page, query, sort, token],
+    [appliedQuery, filter, handleRequestError, page, sort, token],
   );
 
   useEffect(() => {
@@ -117,8 +155,17 @@ export const AdminLeaderboardTab: React.FC<AdminLeaderboardTabProps> = ({
 
   const handleSearchSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    setPage(0);
+    const trimmed = searchInput.trim();
     setOnlyFlagged(false);
+    if (trimmed !== appliedQuery) {
+      setPage(0);
+      setAppliedQuery(trimmed);
+      return;
+    }
+    if (page !== 0) {
+      setPage(0);
+      return;
+    }
     void loadList(0);
   };
 
@@ -135,7 +182,7 @@ export const AdminLeaderboardTab: React.FC<AdminLeaderboardTabProps> = ({
         onNotify('success', `扫描完成：共检测 ${res.scannedCount} 条，未发现异常昵称`);
       }
     } catch (err) {
-      onNotify('error', formatAdminError(err));
+      handleRequestError(err);
     } finally {
       setScanning(false);
     }
@@ -194,7 +241,7 @@ export const AdminLeaderboardTab: React.FC<AdminLeaderboardTabProps> = ({
       onDataChanged();
       void loadList();
     } catch (err) {
-      onNotify('error', formatAdminError(err));
+      handleRequestError(err);
     } finally {
       setEditSaving(false);
     }
@@ -219,7 +266,7 @@ export const AdminLeaderboardTab: React.FC<AdminLeaderboardTabProps> = ({
         });
       }
     } catch (err) {
-      onNotify('error', formatAdminError(err));
+      handleRequestError(err);
     }
   };
 
@@ -237,7 +284,7 @@ export const AdminLeaderboardTab: React.FC<AdminLeaderboardTabProps> = ({
       onDataChanged();
       void loadList();
     } catch (err) {
-      onNotify('error', formatAdminError(err));
+      handleRequestError(err);
     }
   };
 
@@ -250,7 +297,7 @@ export const AdminLeaderboardTab: React.FC<AdminLeaderboardTabProps> = ({
       onDataChanged();
       void loadList();
     } catch (err) {
-      onNotify('error', formatAdminError(err));
+      handleRequestError(err);
     }
   };
 
@@ -281,7 +328,7 @@ export const AdminLeaderboardTab: React.FC<AdminLeaderboardTabProps> = ({
       onDataChanged();
       void loadList(0);
     } catch (err) {
-      onNotify('error', formatAdminError(err));
+      handleRequestError(err);
     } finally {
       setCreateSaving(false);
     }
@@ -425,8 +472,8 @@ export const AdminLeaderboardTab: React.FC<AdminLeaderboardTabProps> = ({
             <Search className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-[var(--color-ink-mute)]" />
             <input
               type="text"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
+              value={searchInput}
+              onChange={(e) => setSearchInput(e.target.value)}
               placeholder="搜索展示名或 name_norm…"
               className="w-full rounded-full border border-[var(--color-line)] bg-white/90 py-1.5 pr-3 pl-8 text-xs text-[var(--color-ink)] outline-none focus:border-[var(--color-rose)]"
             />

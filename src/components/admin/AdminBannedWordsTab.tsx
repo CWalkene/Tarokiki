@@ -13,6 +13,7 @@ import {
 import {
   type AdminBannedWord,
   type AdminWordTestResult,
+  AdminApiError,
   adminBulkAddBannedWords,
   adminDeleteBannedWord,
   adminListBannedWords,
@@ -27,6 +28,7 @@ interface AdminBannedWordsTabProps {
   token: string;
   onNotify: (type: 'success' | 'error', text: string) => void;
   onDataChanged: () => void;
+  onUnauthorized?: (message?: string) => void;
 }
 
 const CATEGORY_PRESETS = ['general', 'profanity', 'spam', 'politics', 'impersonation'];
@@ -35,6 +37,7 @@ export const AdminBannedWordsTab: React.FC<AdminBannedWordsTabProps> = ({
   token,
   onNotify,
   onDataChanged,
+  onUnauthorized,
 }) => {
   const [items, setItems] = useState<AdminBannedWord[]>([]);
   const [tableReady, setTableReady] = useState(true);
@@ -60,6 +63,17 @@ export const AdminBannedWordsTab: React.FC<AdminBannedWordsTabProps> = ({
 
   const [pendingDelete, setPendingDelete] = useState<string | null>(null);
 
+  const handleRequestError = useCallback(
+    (err: unknown) => {
+      if (err instanceof AdminApiError && err.status === 401) {
+        onUnauthorized?.(formatAdminError(err));
+        return;
+      }
+      onNotify('error', formatAdminError(err));
+    },
+    [onNotify, onUnauthorized],
+  );
+
   const loadWords = useCallback(async () => {
     setLoading(true);
     try {
@@ -67,11 +81,11 @@ export const AdminBannedWordsTab: React.FC<AdminBannedWordsTabProps> = ({
       setTableReady(res.tableReady);
       setItems(res.items);
     } catch (err) {
-      onNotify('error', formatAdminError(err));
+      handleRequestError(err);
     } finally {
       setLoading(false);
     }
-  }, [onNotify, token]);
+  }, [handleRequestError, token]);
 
   useEffect(() => {
     void loadWords();
@@ -111,7 +125,7 @@ export const AdminBannedWordsTab: React.FC<AdminBannedWordsTabProps> = ({
       onDataChanged();
       void loadWords();
     } catch (err) {
-      onNotify('error', formatAdminError(err));
+      handleRequestError(err);
     } finally {
       setAdding(false);
     }
@@ -130,7 +144,7 @@ export const AdminBannedWordsTab: React.FC<AdminBannedWordsTabProps> = ({
       );
       void loadWords();
     } catch (err) {
-      onNotify('error', formatAdminError(err));
+      handleRequestError(err);
     }
   };
 
@@ -142,7 +156,7 @@ export const AdminBannedWordsTab: React.FC<AdminBannedWordsTabProps> = ({
       onDataChanged();
       void loadWords();
     } catch (err) {
-      onNotify('error', formatAdminError(err));
+      handleRequestError(err);
     }
   };
 
@@ -162,7 +176,7 @@ export const AdminBannedWordsTab: React.FC<AdminBannedWordsTabProps> = ({
       onDataChanged();
       void loadWords();
     } catch (err) {
-      onNotify('error', formatAdminError(err));
+      handleRequestError(err);
     } finally {
       setBulkSaving(false);
     }
@@ -176,7 +190,7 @@ export const AdminBannedWordsTab: React.FC<AdminBannedWordsTabProps> = ({
       const res = await adminTestBannedWord(token, testName);
       setTestResult(res);
     } catch (err) {
-      onNotify('error', formatAdminError(err));
+      handleRequestError(err);
     } finally {
       setTesting(false);
     }

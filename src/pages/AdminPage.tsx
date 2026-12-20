@@ -25,6 +25,7 @@ import { StarSparkle } from '../components/EditorialOrnaments';
 import { useSiteConfig } from '../utils/siteConfig';
 import {
   type AdminStatus,
+  AdminApiError,
   adminGetStatus,
   adminVerify,
   formatAdminError,
@@ -34,6 +35,7 @@ import {
   saveStoredAdminToken,
   setAdminDemoActive,
 } from '../utils/adminApi';
+import { ADMIN_TOKEN_KEY } from '../utils/adminSession';
 
 type AdminTabId = 'overview' | 'leaderboard' | 'banned-words' | 'site-config';
 
@@ -120,6 +122,20 @@ export const AdminPage: React.FC = () => {
     };
   }, []);
 
+  const handleUnauthorized = useCallback(
+    (message = '管理口令已失效，请重新登录') => {
+      if (demoMode) return;
+      saveStoredAdminToken('');
+      setToken('');
+      setStatus(null);
+      setAuthenticated(false);
+      setCheckingSession(false);
+      setToast(null);
+      setLoginError(message);
+    },
+    [demoMode],
+  );
+
   const showToast = useCallback((type: 'success' | 'error', text: string) => {
     const id = Date.now();
     setToast({ id, type, text });
@@ -136,13 +152,45 @@ export const AdminPage: React.FC = () => {
         const res = await adminGetStatus(effectiveToken);
         setStatus(res);
       } catch (err) {
+        if (err instanceof AdminApiError && err.status === 401) {
+          handleUnauthorized(formatAdminError(err));
+          return;
+        }
         showToast('error', formatAdminError(err));
       } finally {
         setStatusLoading(false);
       }
     },
-    [showToast, token],
+    [handleUnauthorized, showToast, token],
   );
+
+  // 跨标签页同步退出或口令变更
+  useEffect(() => {
+    const handleStorage = (event: StorageEvent) => {
+      if (event.key !== ADMIN_TOKEN_KEY && event.key !== null) return;
+      if (demoMode || (import.meta.env.DEV && isAdminDemoActive())) return;
+      const stored = loadStoredAdminToken();
+      if (!stored) {
+        setToken('');
+        setStatus(null);
+        setAuthenticated(false);
+        setCheckingSession(false);
+        setToast(null);
+        setLoginError('');
+        return;
+      }
+      if (stored !== token) {
+        setToken(stored);
+        setStatus(null);
+        setAuthenticated(false);
+        setToast(null);
+        setLoginError('');
+        setCheckingSession(true);
+      }
+    };
+    window.addEventListener('storage', handleStorage);
+    return () => window.removeEventListener('storage', handleStorage);
+  }, [demoMode, token]);
 
   // 页面加载时验证 localStorage 里已有口令或 DEV 演示状态
   useEffect(() => {
@@ -156,11 +204,18 @@ export const AdminPage: React.FC = () => {
           setStatus(res.status);
           setAuthenticated(true);
         }
-      } catch {
+      } catch (err) {
         if (!cancelled) {
-          saveStoredAdminToken('');
-          setToken('');
-          setAuthenticated(false);
+          if (err instanceof AdminApiError && (err.status === 401 || err.status === 403)) {
+            saveStoredAdminToken('');
+            setToken('');
+            setAuthenticated(false);
+            setLoginError(formatAdminError(err));
+          } else {
+            // 网络波动/5xx/429/静态预览回退时保留本地口令，便于用户重试验证
+            setAuthenticated(false);
+            setLoginError(`会话验证失败，已保留本地口令：${formatAdminError(err)}`);
+          }
         }
       } finally {
         if (!cancelled) setCheckingSession(false);
@@ -279,9 +334,21 @@ export const AdminPage: React.FC = () => {
             </div>
 
             {loginError && (
-              <p className="rounded-xl bg-[#fff1f4] px-3 py-2 text-xs text-[#b53253]">
-                {loginError}
-              </p>
+              <div className="space-y-2 rounded-xl bg-[#fff1f4] px-3 py-2 text-xs text-[#b53253]">
+                <p>{loginError}</p>
+                {!demoMode && token && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setLoginError('');
+                      setCheckingSession(true);
+                    }}
+                    className="cursor-pointer rounded-full border border-[#e08b9a]/80 bg-white/90 px-2.5 py-1 text-[11px] font-medium text-[#b53253] hover:bg-white"
+                  >
+                    使用已保存口令重试验证
+                  </button>
+                )}
+              </div>
             )}
 
             <button
@@ -406,6 +473,7 @@ export const AdminPage: React.FC = () => {
             onNotify={showToast}
             onRefreshStatus={() => void refreshStatus()}
             onNavigateTab={switchTab}
+            onUnauthorized={handleUnauthorized}
           />
         )}
         {renderedTab === 'leaderboard' && (
@@ -413,6 +481,7 @@ export const AdminPage: React.FC = () => {
             token={token}
             onNotify={showToast}
             onDataChanged={() => void refreshStatus()}
+            onUnauthorized={handleUnauthorized}
           />
         )}
         {renderedTab === 'banned-words' && (
@@ -420,6 +489,7 @@ export const AdminPage: React.FC = () => {
             token={token}
             onNotify={showToast}
             onDataChanged={() => void refreshStatus()}
+            onUnauthorized={handleUnauthorized}
           />
         )}
         {renderedTab === 'site-config' && (
@@ -427,6 +497,7 @@ export const AdminPage: React.FC = () => {
             token={token}
             onNotify={showToast}
             onDataChanged={() => void refreshStatus()}
+            onUnauthorized={handleUnauthorized}
           />
         )}
       </main>

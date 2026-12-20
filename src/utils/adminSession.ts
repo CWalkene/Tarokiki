@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from 'react';
 
 export const ADMIN_API_PATH = '/api/admin';
-const ADMIN_TOKEN_KEY = 'tarokiki-admin-token-v1';
+export const ADMIN_TOKEN_KEY = 'tarokiki-admin-token-v1';
 const ADMIN_DEV_DEMO_KEY = 'tarokiki-admin-demo-dev';
 
 export interface AdminSessionSnapshot {
@@ -12,6 +12,7 @@ export interface AdminSessionSnapshot {
 let verifiedToken = '';
 let inflightVerify: { token: string; promise: Promise<boolean> } | null = null;
 let storageListenerBound = false;
+let autoVerifySubscribers = 0;
 const listeners = new Set<() => void>();
 let cachedSnapshot: AdminSessionSnapshot = { verified: false, checking: false };
 
@@ -51,7 +52,7 @@ function bindStorageListener(): void {
   window.addEventListener('storage', (event) => {
     if (event.key !== ADMIN_TOKEN_KEY && event.key !== null) return;
     verifiedToken = '';
-    if (loadStoredAdminToken()) {
+    if (autoVerifySubscribers > 0 && loadStoredAdminToken()) {
       void verifyStoredAdminSessionOnce();
     }
     syncSnapshotAndNotify();
@@ -170,8 +171,9 @@ export async function verifyStoredAdminSessionOnce(): Promise<boolean> {
   return promise;
 }
 
-function subscribe(listener: () => void): () => void {
+function subscribeWithVerify(listener: () => void): () => void {
   bindStorageListener();
+  autoVerifySubscribers += 1;
   listeners.add(listener);
   if (typeof window !== 'undefined' && !isDevDemoStored()) {
     const token = loadStoredAdminToken();
@@ -180,12 +182,26 @@ function subscribe(listener: () => void): () => void {
     }
   }
   return () => {
+    autoVerifySubscribers = Math.max(0, autoVerifySubscribers - 1);
     listeners.delete(listener);
   };
 }
 
-export function useAdminSessionState(): AdminSessionSnapshot {
-  return useSyncExternalStore(subscribe, readSnapshot, () => SERVER_SNAPSHOT);
+function subscribePassive(listener: () => void): () => void {
+  bindStorageListener();
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+  };
+}
+
+export function useAdminSessionState(options?: { autoVerify?: boolean }): AdminSessionSnapshot {
+  const autoVerify = options?.autoVerify !== false;
+  return useSyncExternalStore(
+    autoVerify ? subscribeWithVerify : subscribePassive,
+    readSnapshot,
+    () => SERVER_SNAPSHOT,
+  );
 }
 
 export function useAdminSessionVerified(): boolean {

@@ -14,7 +14,12 @@ import {
   Trophy,
   Wrench,
 } from 'lucide-react';
-import { adminGetSiteConfig, adminSaveSiteConfig, formatAdminError } from '../../utils/adminApi';
+import {
+  AdminApiError,
+  adminGetSiteConfig,
+  adminSaveSiteConfig,
+  formatAdminError,
+} from '../../utils/adminApi';
 import { AdminCheckbox } from './AdminCheckbox';
 import {
   DEFAULT_SITE_CONFIG,
@@ -29,6 +34,7 @@ interface AdminSiteConfigTabProps {
   token: string;
   onNotify: (type: 'success' | 'error', text: string) => void;
   onDataChanged: () => void;
+  onUnauthorized?: (message?: string) => void;
 }
 
 const TOOL_LABELS: Record<ManagedToolId, string> = {
@@ -64,6 +70,7 @@ export const AdminSiteConfigTab: React.FC<AdminSiteConfigTabProps> = ({
   token,
   onNotify,
   onDataChanged,
+  onUnauthorized,
 }) => {
   const [draft, setDraft] = useState<SiteConfig>(DEFAULT_SITE_CONFIG);
   const [tableReady, setTableReady] = useState(true);
@@ -369,11 +376,15 @@ export const AdminSiteConfigTab: React.FC<AdminSiteConfigTabProps> = ({
         applyLocalSiteConfig(res.config);
       }
     } catch (err) {
+      if (err instanceof AdminApiError && err.status === 401) {
+        onUnauthorized?.(formatAdminError(err));
+        return;
+      }
       onNotify('error', formatAdminError(err));
     } finally {
       setLoading(false);
     }
-  }, [onNotify, token]);
+  }, [onNotify, onUnauthorized, token]);
 
   useEffect(() => {
     void loadConfig();
@@ -386,6 +397,10 @@ export const AdminSiteConfigTab: React.FC<AdminSiteConfigTabProps> = ({
       try {
         latest = await adminGetSiteConfig(token);
       } catch (err) {
+        if (err instanceof AdminApiError && err.status === 401) {
+          onUnauthorized?.(formatAdminError(err));
+          return;
+        }
         // 拉取失败时中止保存，避免用本地陈旧状态覆盖线上紧急封锁等字段
         onNotify('error', `无法读取最新线上配置，已中止保存：${formatAdminError(err)}`);
         return;
@@ -420,6 +435,10 @@ export const AdminSiteConfigTab: React.FC<AdminSiteConfigTabProps> = ({
       onNotify('success', '全站动态配置已保存并立即生效');
       onDataChanged();
     } catch (err) {
+      if (err instanceof AdminApiError && err.status === 401) {
+        onUnauthorized?.(formatAdminError(err));
+        return;
+      }
       onNotify('error', formatAdminError(err));
     } finally {
       setSaving(false);

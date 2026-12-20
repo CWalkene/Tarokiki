@@ -37,8 +37,10 @@ const AppShell: React.FC = () => {
   const { pathname } = useLocation();
   const { startPlayback } = useRadioActions();
   const siteConfig = useSiteConfig();
-  const { verified: isAdminVerified, checking: isAdminChecking } = useAdminSessionState();
   const isAdminRoute = pathname === '/admin' || pathname.startsWith('/admin/');
+  const { verified: isAdminVerified, checking: isAdminChecking } = useAdminSessionState({
+    autoVerify: !isAdminRoute,
+  });
   const isLockdownActive = Boolean(siteConfig.lockdown.enabled);
   const isLockdownPending = !isAdminRoute && isLockdownActive && !isAdminVerified && isAdminChecking;
   const isLockdownBlocked = !isAdminRoute && isLockdownActive && !isAdminVerified && !isAdminChecking;

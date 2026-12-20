@@ -135,6 +135,22 @@ export function formatAdminError(err: unknown): string {
         return '当前环境未挂载 /api/admin 边缘函数（静态开发模式可先体验演示模式）';
       case 'forbidden-origin':
         return '当前请求来源未被服务端允许';
+      case 'rate-limited':
+        return '请求过于频繁，请稍后再试';
+      case 'upstream-error':
+        return '上游数据库服务暂不可用，请稍后重试';
+      case 'unsupported-media-type':
+        return '请求格式不受支持（需使用 JSON）';
+      case 'invalid-json':
+        return '请求内容不是有效的 JSON';
+      case 'empty-targets':
+        return '请至少选择一条目标记录';
+      case 'missing-name-norm':
+        return '缺少目标记录主键';
+      case 'no-changes':
+        return '未检测到需要修改的内容';
+      case 'invalid-config':
+        return '全站配置数据格式无效，已拒绝保存';
       default:
         return `请求失败（${err.code}）`;
     }
@@ -262,7 +278,8 @@ async function rawAdminRequest<T>(
     throw new AdminApiError('html-fallback', res.status);
   }
 
-  const data = (await res.json()) as Record<string, unknown>;
+  const raw: unknown = await res.json();
+  const data = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
   if (!res.ok) {
     const code = typeof data.error === 'string' ? data.error : `http-${res.status}`;
     const detail =
@@ -273,7 +290,7 @@ async function rawAdminRequest<T>(
           : undefined;
     throw new AdminApiError(code, res.status, detail);
   }
-  return data as T;
+  return raw as T;
 }
 
 export async function adminVerify(token: string): Promise<{ ok: true; status: AdminStatus }> {

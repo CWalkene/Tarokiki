@@ -16,6 +16,7 @@ import { getConcerts, getMilestones, getOfficialPlatforms } from '../../data/sit
 import type { Track } from '../../types/music';
 import {
   type AdminStatus,
+  AdminApiError,
   adminGetSiteConfig,
   adminSaveSiteConfig,
   formatAdminError,
@@ -31,6 +32,7 @@ interface AdminOverviewTabProps {
   onNotify: (type: 'success' | 'error', text: string) => void;
   onRefreshStatus: () => void;
   onNavigateTab: (tab: 'leaderboard' | 'banned-words' | 'site-config') => void;
+  onUnauthorized?: (message?: string) => void;
 }
 
 interface StaticAuditState {
@@ -51,6 +53,7 @@ export const AdminOverviewTab: React.FC<AdminOverviewTabProps> = ({
   onNotify,
   onRefreshStatus,
   onNavigateTab,
+  onUnauthorized,
 }) => {
   const siteConfig = useSiteConfig();
   const [lockdownSaving, setLockdownSaving] = useState(false);
@@ -186,6 +189,10 @@ export const AdminOverviewTab: React.FC<AdminOverviewTabProps> = ({
       );
       onRefreshStatus();
     } catch (err) {
+      if (err instanceof AdminApiError && err.status === 401) {
+        onUnauthorized?.(formatAdminError(err));
+        return;
+      }
       onNotify('error', formatAdminError(err));
     } finally {
       setLockdownSaving(false);
