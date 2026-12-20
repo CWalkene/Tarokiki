@@ -57,73 +57,11 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  html {
-    scroll-behavior: auto;
-  }
-  .twinkle,
-  .starfield-group,
-  .drift,
-  .drift-slow,
-  .fade-up,
-  .gate-letter,
-  .gate-cta-pulse,
-  .gate-cta-pulse::before,
-  .gate-cta-pulse::after,
-  .text-dream,
-  .marquee-track,
-  .concert-title-char,
-  .concert-beam,
-  .concert-fade-in,
   .phoebe-idle-breathe,
-  .phoebe-dismiss-exit,
-  .radio-disc-spin,
-  .radio-buffer-ring,
-  .radio-track-enter,
-  .eq-playing-1,
-  .eq-playing-2,
-  .eq-playing-3,
-  .eq-playing-4,
-  .eq-blocked-1,
-  .eq-blocked-2,
-  .eq-blocked-3,
-  .eq-blocked-4,
-  .hero-live-cta::after,
-  .nav-link-live-special::after,
-  .ny-roll-out-down,
-  .ny-roll-in-down,
-  .ny-roll-out-up,
-  .ny-roll-in-up,
-  .ny-celebrate-enter,
-  .lang-toggle-thumb-inner--jelly,
-  .lang-toggle-thumb-inner--jelly::after {
+  .phoebe-dismiss-exit {
     animation: none !important;
   }
-  .nav-active-pill,
-  .nav-hover-pill,
-  .lang-toggle-thumb,
-  .nav-link,
-  .nav-link-live-special,
-  .nav-link-live-special::before,
-  .nav-live-star,
-  .mobile-pill-link,
-  .radio-dock-expand,
-  .radio-dock-content,
-  .radio-orb-bg,
-  .radio-orb-layer,
-  .radio-popover-panel,
-  .radio-notice-toast,
-  .phoebe-action-menu,
-  .ny-stage-shell,
-  .ny-header-scale,
-  .ny-clock-scale,
-  .ny-footer-lift {
+  .phoebe-action-menu {
     transition-duration: 0.01ms !important;
-  }
-  .gate-cta-pulse::before,
-  .gate-cta-pulse::after {
-    opacity: 0 !important;
-  }
-  .shooting {
-    display: none;
   }
 }

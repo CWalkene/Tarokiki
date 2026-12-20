@@ -637,3 +637,38 @@ html.concert-portal-transition::view-transition-new(root) {
 .shooting {
   animation: shooting-star 12s linear infinite;
 }
+
+@media (prefers-reduced-motion: reduce) {
+  .twinkle,
+  .starfield-group,
+  .drift,
+  .drift-slow,
+  .fade-up,
+  .gate-letter,
+  .gate-cta-pulse,
+  .gate-cta-pulse::before,
+  .gate-cta-pulse::after,
+  .hero-live-cta::after,
+  .nav-link-live-special::after,
+  .lang-toggle-thumb-inner--jelly,
+  .lang-toggle-thumb-inner--jelly::after {
+    animation: none !important;
+  }
+  .nav-active-pill,
+  .nav-hover-pill,
+  .lang-toggle-thumb,
+  .nav-link,
+  .nav-link-live-special,
+  .nav-link-live-special::before,
+  .nav-live-star,
+  .mobile-pill-link {
+    transition-duration: 0.01ms !important;
+  }
+  .gate-cta-pulse::before,
+  .gate-cta-pulse::after {
+    opacity: 0 !important;
+  }
+  .shooting {
+    display: none;
+  }
+}

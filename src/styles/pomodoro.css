@@ -72,16 +72,6 @@
   }
 }
 
-@keyframes feiba-hint-sway {
-  0%,
-  100% {
-    opacity: 0.36;
-  }
-  50% {
-    opacity: 0.68;
-  }
-}
-
 @keyframes feiba-bubble-pop {
   0% {
     opacity: 0;
@@ -148,10 +138,6 @@
   animation: feiba-star-pop 1.25s ease-in-out infinite;
 }
 
-.feiba-hint-arc {
-  animation: feiba-hint-sway 3.2s ease-in-out infinite;
-}
-
 /* 与菲比手绘深棕描边立绘呼应的奶油漫画气泡 */
 .feiba-comic-bubble {
   background: #fffdf8;
@@ -185,7 +171,6 @@
   .feiba-hero-ringing,
   .feiba-hero-shrink,
   .feiba-celebrate-star,
-  .feiba-hint-arc,
   .feiba-pointer-pulse,
   .feiba-bubble-enter {
     animation: none !important;
