@@ -12,10 +12,10 @@ import { preloadConcertBackdrop } from '../utils/concertBackdrop';
 import { scheduleIdleTask } from '../utils/idle';
 import { isRouteReady, preloadNonLiveRoutes, preloadRoute } from '../utils/routePreload';
 import {
-  isAmbientDarkRoute,
+  applyRouteThemeClass,
   isLiveRoute,
-  isNewYearCountdownRoute,
   isPomodoroRoute,
+  resolveRouteTheme,
 } from '../utils/routeTheme';
 import { forceScrollToTop } from '../utils/scroll';
 import { useSiteConfig } from '../utils/siteConfig';
@@ -85,9 +85,10 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
   const portalNavTimerRef = useRef<number | null>(null);
   const portalTimerRef = useRef<number | null>(null);
 
-  const isLivePage = isLiveRoute(pathname);
-  const isCountdownPage = isNewYearCountdownRoute(pathname);
-  const isAmbientPage = isAmbientDarkRoute(pathname);
+  const routeTheme = resolveRouteTheme(pathname);
+  const isLivePage = routeTheme === 'concert';
+  const isCountdownPage = routeTheme === 'tools';
+  const isAmbientPage = routeTheme === 'ambient';
   const isPomodoroPage = isPomodoroRoute(pathname);
   const isFullScreenToolPage = isCountdownPage || isAmbientPage;
   const isFocusedToolLayout = isFullScreenToolPage || isPomodoroPage;
@@ -299,11 +300,18 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
     const seq = ++portalSeqRef.current;
     const burstId = Date.now();
     const doc = document as DocumentWithViewTransition;
+    const targetTheme = resolveRouteTheme(targetTo);
     const isToConcert = direction === 'to-concert';
-    const isToCountdown = isNewYearCountdownRoute(targetTo);
-    const isToAmbient = isAmbientDarkRoute(targetTo);
-    const isToTools = isToCountdown || isToAmbient;
+    const isToTools = targetTheme === 'tools' || targetTheme === 'ambient';
     const transitionTheme = isToConcert ? 'concert' : isToTools ? 'tools' : 'cream';
+    const navOptions = isToConcert
+      ? {
+          state: {
+            fromPortal: true,
+            ...(isCountdownPage ? { fromCountdown: true } : {}),
+          },
+        }
+      : undefined;
     clearPortalTimers();
 
     const runTransition = () => {
@@ -316,42 +324,20 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
         let transition: ViewTransitionLike;
         try {
           transition = doc.startViewTransition(() => {
-            document.documentElement.classList.toggle('theme-concert', isToConcert);
-            document.documentElement.classList.toggle('theme-tools', !isToConcert && isToCountdown);
-            document.documentElement.classList.toggle('theme-ambient', !isToConcert && isToAmbient);
+            applyRouteThemeClass(isToConcert ? 'concert' : targetTheme);
             forceScrollToTop();
             flushSync(() => {
               setHoverPill((prev) =>
                 prev.visible ? { ...prev, visible: false, glide: false } : prev,
               );
-              navigate(
-                targetTo,
-                isToConcert
-                  ? {
-                      state: {
-                        fromPortal: true,
-                        ...(isCountdownPage ? { fromCountdown: true } : {}),
-                      },
-                    }
-                  : undefined,
-              );
+              navigate(targetTo, navOptions);
             });
           });
         } catch {
           portalNavigatingRef.current = false;
           document.documentElement.classList.remove('concert-portal-transition');
           forceScrollToTop();
-          navigate(
-            targetTo,
-            isToConcert
-              ? {
-                  state: {
-                    fromPortal: true,
-                    ...(isCountdownPage ? { fromCountdown: true } : {}),
-                  },
-                }
-              : undefined,
-          );
+          navigate(targetTo, navOptions);
           return;
         }
 
@@ -406,17 +392,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
       portalNavTimerRef.current = window.setTimeout(() => {
         portalNavTimerRef.current = null;
         forceScrollToTop();
-        navigate(
-          targetTo,
-          isToConcert
-            ? {
-                state: {
-                  fromPortal: true,
-                  ...(isCountdownPage ? { fromCountdown: true } : {}),
-                },
-              }
-            : undefined,
-        );
+        navigate(targetTo, navOptions);
       }, 340);
       portalTimerRef.current = window.setTimeout(() => {
         setPortalBurst((prev) => (prev?.id === burstId ? null : prev));

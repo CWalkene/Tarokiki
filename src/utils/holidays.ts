@@ -3,7 +3,7 @@ import { useSyncExternalStore } from 'react';
 /**
  * 节日特征注册表：统一按访客本地时区判定，新增节日只需扩展 HolidayId 与 HOLIDAYS。
  */
-export type HolidayId = 'christmas';
+type HolidayId = 'christmas';
 
 interface HolidayDefinition {
   id: HolidayId;
@@ -98,7 +98,7 @@ function subscribe(listener: () => void) {
   };
 }
 
-export function isHolidayActive(id: HolidayId): boolean {
+function isHolidayActive(id: HolidayId): boolean {
   return activeKey.split(',').includes(id);
 }
 

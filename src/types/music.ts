@@ -51,11 +51,6 @@ export interface ConcertRecord {
   highlight: string;
   cover: string;
   originalCover?: string;
-  setlist?: {
-    title: string;
-    note?: string;
-    trackId?: string;
-  }[];
   videoLinks: {
     label: string;
     platform: 'bilibili' | 'youtube';

@@ -1,4 +1,5 @@
 import { resolveAsset } from './assets';
+import { scheduleIdleTask } from './idle';
 
 export const CONCERT_BACKDROP_ASSET = 'images/concerts/shanghai-backdrop.webp';
 
@@ -59,20 +60,17 @@ export function scheduleConcertBackdropPreload(delayMs = 1500): () => void {
     return () => {};
   }
 
-  let idleId: number | null = null;
+  let cancelIdle: (() => void) | null = null;
   const timerId = window.setTimeout(() => {
     if (preloadStarted || backdropReady) return;
-    if (typeof window.requestIdleCallback === 'function') {
-      idleId = window.requestIdleCallback(() => preloadConcertBackdrop(), { timeout: 2000 });
-    } else {
-      preloadConcertBackdrop();
-    }
+    cancelIdle = scheduleIdleTask(() => preloadConcertBackdrop(), {
+      timeout: 2000,
+      fallbackDelayMs: 0,
+    });
   }, delayMs);
 
   return () => {
     window.clearTimeout(timerId);
-    if (idleId !== null && typeof window.cancelIdleCallback === 'function') {
-      window.cancelIdleCallback(idleId);
-    }
+    cancelIdle?.();
   };
 }

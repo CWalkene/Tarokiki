@@ -8,9 +8,19 @@ import {
   subscribeConcertBackdropReady,
 } from '../utils/concertBackdrop';
 import { NewYearStarfield } from '../utils/routePreload';
-import { isAmbientDarkRoute, isLiveRoute, isNewYearCountdownRoute } from '../utils/routeTheme';
+import {
+  applyRouteThemeClass,
+  clearRouteThemeClasses,
+  resolveRouteTheme,
+  type SiteRouteTheme,
+} from '../utils/routeTheme';
 
-const DEFAULT_THEME_COLOR = '#fff7f2';
+const THEME_COLORS: Record<SiteRouteTheme, string> = {
+  cream: '#fff7f2',
+  concert: '#030714',
+  tools: '#030208',
+  ambient: '#0a090d',
+};
 
 // 重建 theme-color meta 节点，避免 iOS Safari 等浏览器原地修改 content 时不触发状态栏重绘
 function syncThemeColorMeta(color: string): void {
@@ -28,9 +38,9 @@ function syncThemeColorMeta(color: string): void {
 
 export const DreamyBackdrop: React.FC = () => {
   const { pathname } = useLocation();
-  const isLivePage = isLiveRoute(pathname);
-  const isDarkToolPage = isNewYearCountdownRoute(pathname);
-  const isAmbientPage = isAmbientDarkRoute(pathname);
+  const routeTheme = resolveRouteTheme(pathname);
+  const isLivePage = routeTheme === 'concert';
+  const isDarkToolPage = routeTheme === 'tools';
   const [concertMounted, setConcertMounted] = useState(
     () => isLivePage || isConcertBackdropReady(),
   );
@@ -38,27 +48,16 @@ export const DreamyBackdrop: React.FC = () => {
 
   // 使用 useLayoutEffect 同步切换主题类，确保 View Transition 捕获新视图时暗夜样式已生效
   useLayoutEffect(() => {
-    document.documentElement.classList.toggle('theme-concert', isLivePage);
-    document.documentElement.classList.toggle('theme-tools', isDarkToolPage);
-    document.documentElement.classList.toggle('theme-ambient', isAmbientPage);
-    const nextThemeColor = isLivePage
-      ? '#030714'
-      : isDarkToolPage
-        ? '#030208'
-        : isAmbientPage
-          ? '#0a090d'
-          : DEFAULT_THEME_COLOR;
-    syncThemeColorMeta(nextThemeColor);
+    applyRouteThemeClass(routeTheme);
+    syncThemeColorMeta(THEME_COLORS[routeTheme]);
     if (isLivePage) {
       setConcertMounted(true);
       preloadConcertBackdrop();
     }
     return () => {
-      document.documentElement.classList.remove('theme-concert');
-      document.documentElement.classList.remove('theme-tools');
-      document.documentElement.classList.remove('theme-ambient');
+      clearRouteThemeClasses();
     };
-  }, [isLivePage, isDarkToolPage, isAmbientPage]);
+  }, [routeTheme, isLivePage]);
 
   useEffect(() => {
     if (concertMounted && concertReady) return;
@@ -74,7 +73,7 @@ export const DreamyBackdrop: React.FC = () => {
       <div
         aria-hidden="true"
         className={`pointer-events-none fixed inset-0 z-0 overflow-hidden bg-[var(--color-cream)] [contain:strict] ${
-          isLivePage || isDarkToolPage || isAmbientPage ? 'hidden' : 'block'
+          routeTheme !== 'cream' ? 'hidden' : 'block'
         }`}
         style={{
           backgroundImage: [

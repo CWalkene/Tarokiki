@@ -5,7 +5,7 @@ import { useLocale } from '../context/LocaleContext';
 import { useRadioActions, useRadioPlayback } from '../context/RadioContext';
 
 export const SiteLockdownScreen: React.FC = () => {
-  const { isEn } = useLocale();
+  const { t } = useLocale();
   const { isPlaying } = useRadioPlayback();
   const { togglePlay } = useRadioActions();
 
@@ -27,17 +27,15 @@ export const SiteLockdownScreen: React.FC = () => {
 
         <p className="eyebrow inline-flex items-center justify-center gap-1.5 text-[#a84356]">
           <StarSparkle size={11} className="text-[#d65e73]" />
-          <span>{isEn ? 'Emergency Maintenance' : '紧急维护中'}</span>
+          <span>{t.lockdown.eyebrow}</span>
         </p>
 
         <h1 className="font-display mt-3 text-2xl font-semibold tracking-wide text-[var(--color-ink)] sm:text-3xl">
-          {isEn ? 'Site Temporarily Locked' : '站点暂时封锁维护中'}
+          {t.lockdown.title}
         </h1>
 
         <p className="mt-4 text-sm leading-7 text-[var(--color-ink-soft)]">
-          {isEn
-            ? 'Public access is temporarily paused. Please check back later.'
-            : '当前已临时关闭对外访问，请稍后再来。'}
+          {t.lockdown.description}
         </p>
       </section>
     </main>

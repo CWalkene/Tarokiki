@@ -15,13 +15,13 @@ export interface NetworkClockSample {
   source: 'api' | 'date';
 }
 
-export interface ClockBurstPlan {
+interface ClockBurstPlan {
   remainingProbes?: number;
   probeGapMs?: number;
   followUpTimeoutMs?: number;
 }
 
-export interface ClockBurstOptions {
+interface ClockBurstOptions {
   maxProbes?: number;
   probeGapMs?: number;
   initialTimeoutMs?: number;

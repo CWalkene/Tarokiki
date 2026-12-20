@@ -123,7 +123,7 @@ export function recordReceiptPrinted(): void {
   updateCounters((current) => ({ ...current, receiptsPrinted: current.receiptsPrinted + 1 }));
 }
 
-export function getSiteTelemetrySnapshot(): SiteTelemetrySnapshot {
+function getSiteTelemetrySnapshot(): SiteTelemetrySnapshot {
   return snapshot;
 }
 

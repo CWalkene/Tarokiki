@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 
-export interface AnimatedMountOptions {
+interface AnimatedMountOptions {
   exitMs: number;
   doubleRaf?: boolean;
   immediate?: boolean;
@@ -67,9 +67,10 @@ export function useAnimatedMount(
   return { mounted, visible };
 }
 
-export interface DismissableLayerOptions {
+interface DismissableLayerOptions {
   enabled: boolean;
   onEscape?: () => void;
+  preventDefaultOnEscape?: boolean;
   onPointerDownOutside?: (event: PointerEvent) => void;
   isInside?: (target: Node | null, event: PointerEvent) => boolean;
 }
@@ -77,11 +78,22 @@ export interface DismissableLayerOptions {
 export function useDismissableLayer({
   enabled,
   onEscape,
+  preventDefaultOnEscape = false,
   onPointerDownOutside,
   isInside,
 }: DismissableLayerOptions): void {
-  const handlersRef = useRef({ onEscape, onPointerDownOutside, isInside });
-  handlersRef.current = { onEscape, onPointerDownOutside, isInside };
+  const handlersRef = useRef({
+    onEscape,
+    preventDefaultOnEscape,
+    onPointerDownOutside,
+    isInside,
+  });
+  handlersRef.current = {
+    onEscape,
+    preventDefaultOnEscape,
+    onPointerDownOutside,
+    isInside,
+  };
 
   useEffect(() => {
     if (!enabled) return;
@@ -96,7 +108,11 @@ export function useDismissableLayer({
 
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key !== 'Escape') return;
-      handlersRef.current.onEscape?.();
+      const { onEscape: handleEscape, preventDefaultOnEscape: shouldPrevent } =
+        handlersRef.current;
+      if (!handleEscape) return;
+      if (shouldPrevent) event.preventDefault();
+      handleEscape();
     };
 
     window.addEventListener('pointerdown', handlePointerDown);

@@ -1,5 +1,7 @@
 import React, { useEffect, useRef } from 'react';
 import { useHoliday } from '../utils/holidays';
+import { clamp } from '../utils/random';
+import { hasDarkRouteThemeClass } from '../utils/routeTheme';
 
 type SpriteKind = 'mote' | 'puff' | 'oval' | 'crystal' | 'starlet' | 'bokeh';
 
@@ -24,15 +26,6 @@ interface Flake {
 }
 
 type SpriteBank = Record<SpriteKind, HTMLCanvasElement>;
-
-function isDarkThemeActive(): boolean {
-  const cl = document.documentElement.classList;
-  return (
-    cl.contains('theme-concert') ||
-    cl.contains('theme-tools') ||
-    cl.contains('theme-ambient')
-  );
-}
 
 function makeCanvas(size: number): [HTMLCanvasElement, CanvasRenderingContext2D] {
   const c = document.createElement('canvas');
@@ -305,7 +298,7 @@ function getTargetCount(w: number, h: number): number {
   const density = isMobile ? 1 / 5200 : 1 / 9200;
   const max = isMobile ? 76 : 138;
   const min = isMobile ? 36 : 58;
-  return Math.max(min, Math.min(max, Math.round(w * h * density)));
+  return clamp(Math.round(w * h * density), min, max);
 }
 
 /** 圣诞期间的全页面飘雪；随主题自动切换光学质感，活动结束后自动卸载。 */
@@ -322,7 +315,7 @@ export const SnowEffect: React.FC = () => {
     const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     const lightBank = createSpriteBank(false);
     const darkBank = createSpriteBank(true);
-    let currentBank = isDarkThemeActive() ? darkBank : lightBank;
+    let currentBank = hasDarkRouteThemeClass() ? darkBank : lightBank;
 
     let w = 0;
     let h = 0;
@@ -381,7 +374,7 @@ export const SnowEffect: React.FC = () => {
         const sprite = currentBank[f.kind];
         const half = f.size / 2;
 
-        ctx.globalAlpha = Math.max(0.08, Math.min(1, f.alpha * twinkle));
+        ctx.globalAlpha = clamp(f.alpha * twinkle, 0.08, 1);
         if (f.spin !== 0) {
           ctx.save();
           ctx.translate(drawX, drawY);
@@ -410,7 +403,7 @@ export const SnowEffect: React.FC = () => {
     };
 
     const themeObserver = new MutationObserver(() => {
-      currentBank = isDarkThemeActive() ? darkBank : lightBank;
+      currentBank = hasDarkRouteThemeClass() ? darkBank : lightBank;
       if (reducedMotion) drawStaticOrFrame(0);
     });
     themeObserver.observe(document.documentElement, {

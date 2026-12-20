@@ -28,7 +28,7 @@ interface AnnouncementSnapshot {
 }
 
 export const SiteAnnouncementBanner: React.FC = () => {
-  const { isEn } = useLocale();
+  const { isEn, t } = useLocale();
   const { announcement } = useSiteConfig();
   const [dismissedText, setDismissedText] = useState<string | null>(null);
   const lastSnapshotRef = useRef<AnnouncementSnapshot | null>(null);
@@ -93,7 +93,7 @@ export const SiteAnnouncementBanner: React.FC = () => {
                   to={displayed.link}
                   className="announcement-link ml-2 inline-flex items-center gap-0.5 font-semibold"
                 >
-                  <span>{displayed.linkLabel || (isEn ? 'Learn more' : '查看详情')}</span>
+                  <span>{displayed.linkLabel || t.announcement.learnMore}</span>
                   <ArrowUpRight className="announcement-link-arrow h-3 w-3" aria-hidden="true" />
                 </Link>
               ) : (
@@ -103,7 +103,7 @@ export const SiteAnnouncementBanner: React.FC = () => {
                   rel="noopener noreferrer"
                   className="announcement-link ml-2 inline-flex items-center gap-0.5 font-semibold"
                 >
-                  <span>{displayed.linkLabel || (isEn ? 'Open link' : '前往查看')}</span>
+                  <span>{displayed.linkLabel || t.announcement.openLink}</span>
                   <ArrowUpRight className="announcement-link-arrow h-3 w-3" aria-hidden="true" />
                 </a>
               ))}
@@ -111,7 +111,7 @@ export const SiteAnnouncementBanner: React.FC = () => {
           <button
             type="button"
             onClick={() => setDismissedText(displayed.fingerprint)}
-            aria-label={isEn ? 'Dismiss announcement' : '关闭公告'}
+            aria-label={t.announcement.dismissAria}
             className="announcement-close inline-flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center rounded-full opacity-65"
           >
             <X className="h-3.5 w-3.5" aria-hidden="true" />

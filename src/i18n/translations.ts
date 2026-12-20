@@ -317,9 +317,6 @@ export interface TranslationDictionary {
     backToClock: string;
     replayShow: string;
     debug: {
-      launchSalvo: string;
-      launchPhoebe: string;
-      replayMessages: string;
       resumeAuto: string;
       pauseAuto: string;
       soundLabel: (enabled: boolean) => string;
@@ -400,6 +397,16 @@ export interface TranslationDictionary {
     title: string;
     description: string;
     reloadCta: string;
+  };
+  announcement: {
+    learnMore: string;
+    openLink: string;
+    dismissAria: string;
+  };
+  lockdown: {
+    eyebrow: string;
+    title: string;
+    description: string;
   };
 }
 
@@ -738,9 +745,6 @@ export const TRANSLATIONS: Record<Locale, TranslationDictionary> = {
       backToClock: '返回正计时',
       replayShow: '重温烟花秀',
       debug: {
-        launchSalvo: '齐射烟花',
-        launchPhoebe: '发射菲比',
-        replayMessages: '重播文字烟花',
         resumeAuto: '继续自动燃放',
         pauseAuto: '暂停自动燃放',
         soundLabel: (enabled) => `烟花音效 ${enabled ? '开' : '关'}`,
@@ -826,6 +830,16 @@ export const TRANSLATIONS: Record<Locale, TranslationDictionary> = {
       title: '页面资源已更新',
       description: '当前页面分包加载中断或站点已发布新版本，刷新页面即可恢复正常浏览。',
       reloadCta: '刷新页面',
+    },
+    announcement: {
+      learnMore: '查看详情',
+      openLink: '前往查看',
+      dismissAria: '关闭公告',
+    },
+    lockdown: {
+      eyebrow: '紧急维护中',
+      title: '站点暂时封锁维护中',
+      description: '当前已临时关闭对外访问，请稍后再来。',
     },
   },
 
@@ -1184,9 +1198,6 @@ export const TRANSLATIONS: Record<Locale, TranslationDictionary> = {
       backToClock: 'Back to Clock',
       replayShow: 'Replay Fireworks',
       debug: {
-        launchSalvo: 'Launch Salvo',
-        launchPhoebe: 'Launch Phoebe',
-        replayMessages: 'Replay Text Fireworks',
         resumeAuto: 'Resume Auto',
         pauseAuto: 'Pause Auto',
         soundLabel: (enabled) => `Firework SFX ${enabled ? 'On' : 'Off'}`,
@@ -1274,6 +1285,16 @@ export const TRANSLATIONS: Record<Locale, TranslationDictionary> = {
       description:
         'A page bundle was interrupted or a new version of the site was just deployed. Reload to continue.',
       reloadCta: 'Reload Page',
+    },
+    announcement: {
+      learnMore: 'Learn more',
+      openLink: 'Open link',
+      dismissAria: 'Dismiss announcement',
+    },
+    lockdown: {
+      eyebrow: 'Emergency Maintenance',
+      title: 'Site Temporarily Locked',
+      description: 'Public access is temporarily paused. Please check back later.',
     },
   },
 };

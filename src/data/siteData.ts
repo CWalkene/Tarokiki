@@ -109,486 +109,406 @@ const MILESTONES_BY_LOCALE: Record<Locale, MilestoneItem[]> = {
   ],
 };
 
-const CONCERTS_BY_LOCALE: Record<Locale, ConcertRecord[]> = {
-  zh: [
-    {
-      id: 'ww-new-world-shanghai',
-      date: '2026.07.16 - 07.18',
-      year: '2026',
+interface ConcertBase {
+  id: string;
+  date: string;
+  year: string;
+  tour: string;
+  status: ConcertRecord['status'];
+  cover: string;
+  originalCover?: string;
+  videoLinks: readonly {
+    platform: 'bilibili' | 'youtube';
+    url: string;
+  }[];
+}
+
+interface ConcertCopy {
+  title: string;
+  city: string;
+  venue: string;
+  statusLabel: string;
+  highlight: string;
+  videoLabels: readonly string[];
+}
+
+const CONCERT_BASES = [
+  {
+    id: 'ww-new-world-shanghai',
+    date: '2026.07.16 - 07.18',
+    year: '2026',
+    tour: 'To the New World Global Tour',
+    status: 'past',
+    cover: 'images/concerts/shanghai.webp',
+    originalCover: 'images/concerts/originals/shanghai.png',
+    videoLinks: [
+      {
+        platform: 'bilibili',
+        url: 'https://www.bilibili.com/video/BV1XhKr69EDd/',
+      },
+      {
+        platform: 'youtube',
+        url: 'https://www.youtube.com/results?search_query=Tarokiki+Wuthering+Waves+Shanghai+Concert+2026',
+      },
+    ],
+  },
+  {
+    id: 'ww-new-world-tokyo',
+    date: '2026.08.22',
+    year: '2026',
+    tour: 'To the New World Global Tour',
+    status: 'past',
+    cover: 'images/concerts/tokyo.webp',
+    originalCover: 'images/concerts/originals/tokyo.jpg',
+    videoLinks: [
+      {
+        platform: 'bilibili',
+        url: 'https://search.bilibili.com/all?keyword=Tarokiki+%E9%B8%A3%E6%BD%AE+%E4%B8%9C%E4%BA%AC+%E6%BC%94%E5%94%B1%E4%BC%9A',
+      },
+      {
+        platform: 'youtube',
+        url: 'https://www.youtube.com/results?search_query=Tarokiki+Wuthering+Waves+Tokyo+Concert+2026',
+      },
+    ],
+  },
+  {
+    id: 'ww-new-world-seoul',
+    date: '2026.08.29',
+    year: '2026',
+    tour: 'To the New World Global Tour',
+    status: 'past',
+    cover: 'images/concerts/seoul.webp',
+    originalCover: 'images/concerts/originals/seoul.jpg',
+    videoLinks: [
+      {
+        platform: 'bilibili',
+        url: 'https://search.bilibili.com/all?keyword=Tarokiki+%E9%B8%A3%E6%BD%AE+%E9%A6%96%E5%B0%94+%E6%BC%94%E5%94%B1%E4%BC%9A',
+      },
+      {
+        platform: 'youtube',
+        url: 'https://www.youtube.com/results?search_query=Tarokiki+Wuthering+Waves+Seoul+Concert+2026',
+      },
+    ],
+  },
+  {
+    id: 'ww-new-world-taipei',
+    date: '2026.09.05',
+    year: '2026',
+    tour: 'To the New World Global Tour',
+    status: 'past',
+    cover: 'images/concerts/taipei.webp',
+    originalCover: 'images/concerts/originals/taipei.jpg',
+    videoLinks: [
+      {
+        platform: 'bilibili',
+        url: 'https://search.bilibili.com/all?keyword=Tarokiki+%E9%B8%A3%E6%BD%AE+%E5%8F%B0%E5%8C%97+%E6%BC%94%E5%94%B1%E4%BC%9A',
+      },
+      {
+        platform: 'youtube',
+        url: 'https://www.youtube.com/results?search_query=Tarokiki+Wuthering+Waves+Taipei+Concert+2026',
+      },
+    ],
+  },
+  {
+    id: 'ww-new-world-singapore',
+    date: '2026.09.26',
+    year: '2026',
+    tour: 'To the New World Global Tour',
+    status: 'past',
+    cover: 'images/concerts/singapore.webp',
+    originalCover: 'images/concerts/originals/singapore.jpg',
+    videoLinks: [
+      {
+        platform: 'bilibili',
+        url: 'https://search.bilibili.com/all?keyword=Tarokiki+%E9%B8%A3%E6%BD%AE+%E6%96%B0%E5%8A%A0%E5%9D%A1+%E6%BC%94%E5%94%B1%E4%BC%9A',
+      },
+      {
+        platform: 'youtube',
+        url: 'https://www.youtube.com/results?search_query=Tarokiki+Wuthering+Waves+Singapore+Concert+2026',
+      },
+    ],
+  },
+  {
+    id: 'ww-new-world-los-angeles',
+    date: '2026.10.17',
+    year: '2026',
+    tour: 'To the New World Global Tour',
+    status: 'past',
+    cover: 'images/concerts/los-angeles.webp',
+    originalCover: 'images/concerts/originals/los-angeles.jpg',
+    videoLinks: [
+      {
+        platform: 'bilibili',
+        url: 'https://search.bilibili.com/all?keyword=Tarokiki+%E9%B8%A3%E6%BD%AE+%E6%B4%9B%E6%9D%89%E7%9F%B6+%E6%BC%94%E5%94%B1%E4%BC%9A',
+      },
+      {
+        platform: 'youtube',
+        url: 'https://www.youtube.com/results?search_query=Tarokiki+Wuthering+Waves+Los+Angeles+Concert+2026',
+      },
+    ],
+  },
+] as const satisfies readonly ConcertBase[];
+
+type ConcertId = (typeof CONCERT_BASES)[number]['id'];
+
+const CONCERT_COPY_BY_LOCALE: Record<Locale, Record<ConcertId, ConcertCopy>> = {
+  zh: {
+    'ww-new-world-shanghai': {
       title: '《鸣潮》“致予新世界”全球巡回演唱会 上海站',
-      tour: 'To the New World Global Tour',
       city: '中国 · 上海',
       venue: '上海浦发银行东方体育中心',
-      status: 'past',
       statusLabel: '巡演首站',
       highlight:
         '作为《鸣潮》首度全球巡回演唱会的开幕首站连开三场，在浦发银行东方体育中心的湛蓝星海中拉开序幕，清澈声线与现场乐队交织出令人难忘的启程之夜。',
-      cover: 'images/concerts/shanghai.webp',
-      originalCover: 'images/concerts/originals/shanghai.png',
-      videoLinks: [
-        {
-          label: 'B站上海站官方录像',
-          platform: 'bilibili',
-          url: 'https://www.bilibili.com/video/BV1XhKr69EDd/',
-        },
-        {
-          label: 'YouTube 现场切片',
-          platform: 'youtube',
-          url: 'https://www.youtube.com/results?search_query=Tarokiki+Wuthering+Waves+Shanghai+Concert+2026',
-        },
-      ],
+      videoLabels: ['B站上海站官方录像', 'YouTube 现场切片'],
     },
-    {
-      id: 'ww-new-world-tokyo',
-      date: '2026.08.22',
-      year: '2026',
+    'ww-new-world-tokyo': {
       title: '《鸣潮》“致予新世界”全球巡回演唱会 东京站',
-      tour: 'To the New World Global Tour',
       city: '日本 · 东京',
       venue: '东京花园剧院 (Tokyo Garden Theater)',
-      status: 'past',
       statusLabel: '海外首站',
       highlight:
         '海外巡演第一站落地东京花园剧院，与交响编制同台演绎多首高人气作品，通透空灵的现场声线让整座剧场安静如夜空，安可时灯光汇成温柔星海。',
-      cover: 'images/concerts/tokyo.webp',
-      originalCover: 'images/concerts/originals/tokyo.jpg',
-      videoLinks: [
-        {
-          label: 'B站搜索东京站实录',
-          platform: 'bilibili',
-          url: 'https://search.bilibili.com/all?keyword=Tarokiki+%E9%B8%A3%E6%BD%AE+%E4%B8%9C%E4%BA%AC+%E6%BC%94%E5%94%B1%E4%BC%9A',
-        },
-        {
-          label: 'YouTube 现场切片',
-          platform: 'youtube',
-          url: 'https://www.youtube.com/results?search_query=Tarokiki+Wuthering+Waves+Tokyo+Concert+2026',
-        },
-      ],
+      videoLabels: ['B站搜索东京站实录', 'YouTube 现场切片'],
     },
-    {
-      id: 'ww-new-world-seoul',
-      date: '2026.08.29',
-      year: '2026',
+    'ww-new-world-seoul': {
       title: '《鸣潮》“致予新世界”全球巡回演唱会 首尔站',
-      tour: 'To the New World Global Tour',
       city: '韩国 · 首尔',
       venue: '高丽大学化汀体育馆',
-      status: 'past',
       statusLabel: '亚洲巡演',
       highlight:
         '巡演接棒登陆首尔高丽大学化汀体育馆，现场气氛炽热真挚，在乐队张力与细腻人声之间将角色故事与旅途记忆娓娓道来。',
-      cover: 'images/concerts/seoul.webp',
-      originalCover: 'images/concerts/originals/seoul.jpg',
-      videoLinks: [
-        {
-          label: 'B站搜索首尔站实录',
-          platform: 'bilibili',
-          url: 'https://search.bilibili.com/all?keyword=Tarokiki+%E9%B8%A3%E6%BD%AE+%E9%A6%96%E5%B0%94+%E6%BC%94%E5%94%B1%E4%BC%9A',
-        },
-        {
-          label: 'YouTube 现场切片',
-          platform: 'youtube',
-          url: 'https://www.youtube.com/results?search_query=Tarokiki+Wuthering+Waves+Seoul+Concert+2026',
-        },
-      ],
+      videoLabels: ['B站搜索首尔站实录', 'YouTube 现场切片'],
     },
-    {
-      id: 'ww-new-world-taipei',
-      date: '2026.09.05',
-      year: '2026',
+    'ww-new-world-taipei': {
       title: '《鸣潮》“致予新世界”全球巡回演唱会 台北站',
-      tour: 'To the New World Global Tour',
       city: '中国台湾 · 桃园',
       venue: '桃园会展中心北馆',
-      status: 'past',
       statusLabel: '往期高光',
       highlight:
         '在桃园会展中心北馆展现气声与弱混声的丝滑过渡，无修音 Live 稳健度引爆全场欢呼与合唱，定格温暖而震撼的舞台夜晚。',
-      cover: 'images/concerts/taipei.webp',
-      originalCover: 'images/concerts/originals/taipei.jpg',
-      videoLinks: [
-        {
-          label: 'B站搜索台北站实录',
-          platform: 'bilibili',
-          url: 'https://search.bilibili.com/all?keyword=Tarokiki+%E9%B8%A3%E6%BD%AE+%E5%8F%B0%E5%8C%97+%E6%BC%94%E5%94%B1%E4%BC%9A',
-        },
-        {
-          label: 'YouTube 现场切片',
-          platform: 'youtube',
-          url: 'https://www.youtube.com/results?search_query=Tarokiki+Wuthering+Waves+Taipei+Concert+2026',
-        },
-      ],
+      videoLabels: ['B站搜索台北站实录', 'YouTube 现场切片'],
     },
-    {
-      id: 'ww-new-world-singapore',
-      date: '2026.09.26',
-      year: '2026',
+    'ww-new-world-singapore': {
       title: '《鸣潮》“致予新世界”全球巡回演唱会 新加坡站',
-      tour: 'To the New World Global Tour',
       city: '新加坡',
       venue: '滨海艺术中心剧院 (Esplanade Theatre)',
-      status: 'past',
       statusLabel: '东南亚专场',
       highlight:
         '走进新加坡滨海艺术中心剧院，在清澈通透的剧院声场中细腻诠释每一段旋律起伏，与东南亚漂泊者共赴夏末的音乐之约。',
-      cover: 'images/concerts/singapore.webp',
-      originalCover: 'images/concerts/originals/singapore.jpg',
-      videoLinks: [
-        {
-          label: 'B站搜索新加坡站实录',
-          platform: 'bilibili',
-          url: 'https://search.bilibili.com/all?keyword=Tarokiki+%E9%B8%A3%E6%BD%AE+%E6%96%B0%E5%8A%A0%E5%9D%A1+%E6%BC%94%E5%94%B1%E4%BC%9A',
-        },
-        {
-          label: 'YouTube 现场切片',
-          platform: 'youtube',
-          url: 'https://www.youtube.com/results?search_query=Tarokiki+Wuthering+Waves+Singapore+Concert+2026',
-        },
-      ],
+      videoLabels: ['B站搜索新加坡站实录', 'YouTube 现场切片'],
     },
-    {
-      id: 'ww-new-world-los-angeles',
-      date: '2026.10.17',
-      year: '2026',
+    'ww-new-world-los-angeles': {
       title: '《鸣潮》“致予新世界”全球巡回演唱会 洛杉矶站',
-      tour: 'To the New World Global Tour',
       city: '美国 · 洛杉矶',
       venue: '孔雀剧院 (Peacock Theater)',
-      status: 'past',
       statusLabel: '巡演收官',
       highlight:
         '全球巡演最终站落地洛杉矶孔雀剧院。虽在演出前夕因美签突发状况遗憾未能亲临现场，Tarokiki 仍以特别录制的影像与歌声跨越山海亮相舞台，为整场巡演画下动人句点。',
-      cover: 'images/concerts/los-angeles.webp',
-      originalCover: 'images/concerts/originals/los-angeles.jpg',
-      videoLinks: [
-        {
-          label: 'B站搜索洛杉矶站实录',
-          platform: 'bilibili',
-          url: 'https://search.bilibili.com/all?keyword=Tarokiki+%E9%B8%A3%E6%BD%AE+%E6%B4%9B%E6%9D%89%E7%9F%B6+%E6%BC%94%E5%94%B1%E4%BC%9A',
-        },
-        {
-          label: 'YouTube 现场切片',
-          platform: 'youtube',
-          url: 'https://www.youtube.com/results?search_query=Tarokiki+Wuthering+Waves+Los+Angeles+Concert+2026',
-        },
-      ],
+      videoLabels: ['B站搜索洛杉矶站实录', 'YouTube 现场切片'],
     },
-  ],
-  en: [
-    {
-      id: 'ww-new-world-shanghai',
-      date: '2026.07.16 - 07.18',
-      year: '2026',
+  },
+  en: {
+    'ww-new-world-shanghai': {
       title: 'Wuthering Waves “To the New World” Global Concert — Shanghai',
-      tour: 'To the New World Global Tour',
       city: 'Shanghai, China',
       venue: 'SPD Bank Oriental Sports Center',
-      status: 'past',
       statusLabel: 'Tour Opening',
       highlight:
         'Opened Wuthering Waves’ first global concert tour with three consecutive shows beneath a sea of azure lightsticks, pairing crystalline live vocals with a full band for an unforgettable launch night.',
-      cover: 'images/concerts/shanghai.webp',
-      originalCover: 'images/concerts/originals/shanghai.png',
-      videoLinks: [
-        {
-          label: 'Official Shanghai Recording (Bilibili)',
-          platform: 'bilibili',
-          url: 'https://www.bilibili.com/video/BV1XhKr69EDd/',
-        },
-        {
-          label: 'YouTube Live Clips',
-          platform: 'youtube',
-          url: 'https://www.youtube.com/results?search_query=Tarokiki+Wuthering+Waves+Shanghai+Concert+2026',
-        },
-      ],
+      videoLabels: ['Official Shanghai Recording (Bilibili)', 'YouTube Live Clips'],
     },
-    {
-      id: 'ww-new-world-tokyo',
-      date: '2026.08.22',
-      year: '2026',
+    'ww-new-world-tokyo': {
       title: 'Wuthering Waves “To the New World” Global Concert — Tokyo',
-      tour: 'To the New World Global Tour',
       city: 'Tokyo, Japan',
       venue: 'Tokyo Garden Theater',
-      status: 'past',
       statusLabel: 'First Overseas Stop',
       highlight:
         'The tour’s first overseas stop arrived at Tokyo Garden Theater. Joined by an orchestral ensemble, her ethereal vocals hushed the entire hall like a clear night sky before glowing lightsticks filled the encore.',
-      cover: 'images/concerts/tokyo.webp',
-      originalCover: 'images/concerts/originals/tokyo.jpg',
-      videoLinks: [
-        {
-          label: 'Search Tokyo Live on Bilibili',
-          platform: 'bilibili',
-          url: 'https://search.bilibili.com/all?keyword=Tarokiki+%E9%B8%A3%E6%BD%AE+%E4%B8%9C%E4%BA%AC+%E6%BC%94%E5%94%B1%E4%BC%9A',
-        },
-        {
-          label: 'YouTube Live Clips',
-          platform: 'youtube',
-          url: 'https://www.youtube.com/results?search_query=Tarokiki+Wuthering+Waves+Tokyo+Concert+2026',
-        },
-      ],
+      videoLabels: ['Search Tokyo Live on Bilibili', 'YouTube Live Clips'],
     },
-    {
-      id: 'ww-new-world-seoul',
-      date: '2026.08.29',
-      year: '2026',
+    'ww-new-world-seoul': {
       title: 'Wuthering Waves “To the New World” Global Concert — Seoul',
-      tour: 'To the New World Global Tour',
       city: 'Seoul, South Korea',
       venue: 'Korea University Hwajeong Gymnasium',
-      status: 'past',
       statusLabel: 'Asia Leg',
       highlight:
         'Carried the tour’s momentum to Seoul with heartfelt energy, weaving character stories and journey memories between dynamic live arrangements and nuanced vocal storytelling.',
-      cover: 'images/concerts/seoul.webp',
-      originalCover: 'images/concerts/originals/seoul.jpg',
-      videoLinks: [
-        {
-          label: 'Search Seoul Live on Bilibili',
-          platform: 'bilibili',
-          url: 'https://search.bilibili.com/all?keyword=Tarokiki+%E9%B8%A3%E6%BD%AE+%E9%A6%96%E5%B0%94+%E6%BC%94%E5%94%B1%E4%BC%9A',
-        },
-        {
-          label: 'YouTube Live Clips',
-          platform: 'youtube',
-          url: 'https://www.youtube.com/results?search_query=Tarokiki+Wuthering+Waves+Seoul+Concert+2026',
-        },
-      ],
+      videoLabels: ['Search Seoul Live on Bilibili', 'YouTube Live Clips'],
     },
-    {
-      id: 'ww-new-world-taipei',
-      date: '2026.09.05',
-      year: '2026',
+    'ww-new-world-taipei': {
       title: 'Wuthering Waves “To the New World” Global Concert — Taipei',
-      tour: 'To the New World Global Tour',
       city: 'Taoyuan, Taiwan (China)',
       venue: 'Messe Taoyuan North Hall',
-      status: 'past',
       statusLabel: 'Tour Highlight',
       highlight:
         'Showcased effortless transitions between airy head voice and delicate mix at Messe Taoyuan, sparking roaring cheers and sing-alongs with unedited live stability.',
-      cover: 'images/concerts/taipei.webp',
-      originalCover: 'images/concerts/originals/taipei.jpg',
-      videoLinks: [
-        {
-          label: 'Search Taipei Live on Bilibili',
-          platform: 'bilibili',
-          url: 'https://search.bilibili.com/all?keyword=Tarokiki+%E9%B8%A3%E6%BD%AE+%E5%8F%B0%E5%8C%97+%E6%BC%94%E5%94%B1%E4%BC%9A',
-        },
-        {
-          label: 'YouTube Live Clips',
-          platform: 'youtube',
-          url: 'https://www.youtube.com/results?search_query=Tarokiki+Wuthering+Waves+Taipei+Concert+2026',
-        },
-      ],
+      videoLabels: ['Search Taipei Live on Bilibili', 'YouTube Live Clips'],
     },
-    {
-      id: 'ww-new-world-singapore',
-      date: '2026.09.26',
-      year: '2026',
+    'ww-new-world-singapore': {
       title: 'Wuthering Waves “To the New World” Global Concert — Singapore',
-      tour: 'To the New World Global Tour',
       city: 'Singapore',
       venue: 'Esplanade Theatre',
-      status: 'past',
       statusLabel: 'SEA Special',
       highlight:
         'Stepped into the crisp acoustics of Singapore’s Esplanade Theatre, tracing every melodic rise and fall for Rovers across Southeast Asia in a luminous late-summer rendezvous.',
-      cover: 'images/concerts/singapore.webp',
-      originalCover: 'images/concerts/originals/singapore.jpg',
-      videoLinks: [
-        {
-          label: 'Search Singapore Live on Bilibili',
-          platform: 'bilibili',
-          url: 'https://search.bilibili.com/all?keyword=Tarokiki+%E9%B8%A3%E6%BD%AE+%E6%96%B0%E5%8A%A0%E5%9D%A1+%E6%BC%94%E5%94%B1%E4%BC%9A',
-        },
-        {
-          label: 'YouTube Live Clips',
-          platform: 'youtube',
-          url: 'https://www.youtube.com/results?search_query=Tarokiki+Wuthering+Waves+Singapore+Concert+2026',
-        },
-      ],
+      videoLabels: ['Search Singapore Live on Bilibili', 'YouTube Live Clips'],
     },
-    {
-      id: 'ww-new-world-los-angeles',
-      date: '2026.10.17',
-      year: '2026',
+    'ww-new-world-los-angeles': {
       title: 'Wuthering Waves “To the New World” Global Concert — Los Angeles',
-      tour: 'To the New World Global Tour',
       city: 'Los Angeles, USA',
       venue: 'Peacock Theater',
-      status: 'past',
       statusLabel: 'Tour Finale',
       highlight:
         'The global tour concluded at Peacock Theater in Los Angeles. Though an unexpected U.S. visa issue prevented her from attending in person, Tarokiki bridged the ocean with a specially recorded performance on the main screen, closing the tour on a deeply moving note.',
-      cover: 'images/concerts/los-angeles.webp',
-      originalCover: 'images/concerts/originals/los-angeles.jpg',
-      videoLinks: [
-        {
-          label: 'Search LA Live on Bilibili',
-          platform: 'bilibili',
-          url: 'https://search.bilibili.com/all?keyword=Tarokiki+%E9%B8%A3%E6%BD%AE+%E6%B4%9B%E6%9D%89%E7%9F%B6+%E6%BC%94%E5%94%B1%E4%BC%9A',
-        },
-        {
-          label: 'YouTube Live Clips',
-          platform: 'youtube',
-          url: 'https://www.youtube.com/results?search_query=Tarokiki+Wuthering+Waves+Los+Angeles+Concert+2026',
-        },
-      ],
+      videoLabels: ['Search LA Live on Bilibili', 'YouTube Live Clips'],
     },
-  ],
+  },
 };
 
+function buildConcerts(locale: Locale): ConcertRecord[] {
+  const copyMap = CONCERT_COPY_BY_LOCALE[locale];
+  return CONCERT_BASES.map((base) => {
+    const copy = copyMap[base.id];
+    return {
+      id: base.id,
+      date: base.date,
+      year: base.year,
+      title: copy.title,
+      tour: base.tour,
+      city: copy.city,
+      venue: copy.venue,
+      status: base.status,
+      statusLabel: copy.statusLabel,
+      highlight: copy.highlight,
+      cover: base.cover,
+      originalCover: base.originalCover,
+      videoLinks: base.videoLinks.map((link, index) => ({
+        label: copy.videoLabels[index],
+        platform: link.platform,
+        url: link.url,
+      })),
+    };
+  });
+}
+
+const CONCERTS_BY_LOCALE: Record<Locale, ConcertRecord[]> = {
+  zh: buildConcerts('zh'),
+  en: buildConcerts('en'),
+};
+
+interface ConcertPhotoBase {
+  id: string;
+  image: string;
+  originalImage: string;
+  width: number;
+  height: number;
+  row: ConcertPhotoItem['row'];
+}
+
+const CONCERT_PHOTO_BASES = [
+  {
+    id: 'stage-blue-beams',
+    image: 'images/concerts/tarokiki/stage-blue-beams.webp',
+    originalImage: 'images/concerts/tarokiki/originals/stage-blue-beams.jpg',
+    width: 1200,
+    height: 800,
+    row: 1,
+  },
+  {
+    id: 'stage-singing-closeup',
+    image: 'images/concerts/tarokiki/stage-singing-closeup.webp',
+    originalImage: 'images/concerts/tarokiki/originals/stage-singing-closeup.jpg',
+    width: 800,
+    height: 1200,
+    row: 1,
+  },
+  {
+    id: 'stage-pink-dress-full',
+    image: 'images/concerts/tarokiki/stage-pink-dress-full.webp',
+    originalImage: 'images/concerts/tarokiki/originals/stage-pink-dress-full.jpg',
+    width: 800,
+    height: 1200,
+    row: 2,
+  },
+  {
+    id: 'stage-singing-smile',
+    image: 'images/concerts/tarokiki/stage-singing-smile.webp',
+    originalImage: 'images/concerts/tarokiki/originals/stage-singing-smile.png',
+    width: 1200,
+    height: 802,
+    row: 2,
+  },
+  {
+    id: 'stage-radiant-gaze',
+    image: 'images/concerts/tarokiki/stage-radiant-gaze.webp',
+    originalImage: 'images/concerts/tarokiki/originals/stage-radiant-gaze.jpg',
+    width: 800,
+    height: 1200,
+    row: 2,
+  },
+  {
+    id: 'stage-wide-backdrop',
+    image: 'images/concerts/tarokiki/stage-wide-backdrop.webp',
+    originalImage: 'images/concerts/tarokiki/originals/stage-wide-backdrop.jpg',
+    width: 1200,
+    height: 804,
+    row: 3,
+  },
+  {
+    id: 'backstage-floral-gown',
+    image: 'images/concerts/tarokiki/backstage-floral-gown.webp',
+    originalImage: 'images/concerts/tarokiki/originals/backstage-floral-gown.jpg',
+    width: 800,
+    height: 1200,
+    row: 3,
+  },
+  {
+    id: 'backstage-flower-bouquet',
+    image: 'images/concerts/tarokiki/backstage-flower-bouquet.webp',
+    originalImage: 'images/concerts/tarokiki/originals/backstage-flower-bouquet.jpg',
+    width: 900,
+    height: 1200,
+    row: 3,
+  },
+] as const satisfies readonly ConcertPhotoBase[];
+
+type ConcertPhotoId = (typeof CONCERT_PHOTO_BASES)[number]['id'];
+
+const CONCERT_PHOTO_TITLES_BY_LOCALE: Record<Locale, Record<ConcertPhotoId, string>> = {
+  zh: {
+    'stage-blue-beams': '湛蓝光束 · 粉裙登场',
+    'stage-singing-closeup': '追光特写 · 璀璨声线',
+    'stage-pink-dress-full': '粉羽蓬裙 · 舞台全貌',
+    'stage-singing-smile': '闭眼高歌 · 沉浸瞬间',
+    'stage-radiant-gaze': '望向星海 · 温柔笑颜',
+    'stage-wide-backdrop': '巨幕流光 · 舞台全景',
+    'backstage-floral-gown': '侧台花纱 · 幕后留影',
+    'backstage-flower-bouquet': '粉白花束 · 签名贺卡',
+  },
+  en: {
+    'stage-blue-beams': 'Azure Beams · Pink Gown Entrance',
+    'stage-singing-closeup': 'Spotlight Close-up · Radiant Vocals',
+    'stage-pink-dress-full': 'Pink Feathered Gown · Full Stage',
+    'stage-singing-smile': 'Lost in Song · Eyes Closed',
+    'stage-radiant-gaze': 'Gazing at the Starlight · Warm Smile',
+    'stage-wide-backdrop': 'Luminous Backdrop · Panoramic Stage',
+    'backstage-floral-gown': 'Floral Tulle · Backstage Portrait',
+    'backstage-flower-bouquet': 'Blush Bouquet · Signed Card',
+  },
+};
+
+function buildConcertPhotoWall(locale: Locale): ConcertPhotoItem[] {
+  const titles = CONCERT_PHOTO_TITLES_BY_LOCALE[locale];
+  return CONCERT_PHOTO_BASES.map((base) => ({
+    ...base,
+    title: titles[base.id],
+  }));
+}
+
 const CONCERT_PHOTO_WALL_BY_LOCALE: Record<Locale, ConcertPhotoItem[]> = {
-  zh: [
-    {
-      id: 'stage-blue-beams',
-      title: '湛蓝光束 · 粉裙登场',
-      image: 'images/concerts/tarokiki/stage-blue-beams.webp',
-      originalImage: 'images/concerts/tarokiki/originals/stage-blue-beams.jpg',
-      width: 1200,
-      height: 800,
-      row: 1,
-    },
-    {
-      id: 'stage-singing-closeup',
-      title: '追光特写 · 璀璨声线',
-      image: 'images/concerts/tarokiki/stage-singing-closeup.webp',
-      originalImage: 'images/concerts/tarokiki/originals/stage-singing-closeup.jpg',
-      width: 800,
-      height: 1200,
-      row: 1,
-    },
-    {
-      id: 'stage-pink-dress-full',
-      title: '粉羽蓬裙 · 舞台全貌',
-      image: 'images/concerts/tarokiki/stage-pink-dress-full.webp',
-      originalImage: 'images/concerts/tarokiki/originals/stage-pink-dress-full.jpg',
-      width: 800,
-      height: 1200,
-      row: 2,
-    },
-    {
-      id: 'stage-singing-smile',
-      title: '闭眼高歌 · 沉浸瞬间',
-      image: 'images/concerts/tarokiki/stage-singing-smile.webp',
-      originalImage: 'images/concerts/tarokiki/originals/stage-singing-smile.png',
-      width: 1200,
-      height: 802,
-      row: 2,
-    },
-    {
-      id: 'stage-radiant-gaze',
-      title: '望向星海 · 温柔笑颜',
-      image: 'images/concerts/tarokiki/stage-radiant-gaze.webp',
-      originalImage: 'images/concerts/tarokiki/originals/stage-radiant-gaze.jpg',
-      width: 800,
-      height: 1200,
-      row: 2,
-    },
-    {
-      id: 'stage-wide-backdrop',
-      title: '巨幕流光 · 舞台全景',
-      image: 'images/concerts/tarokiki/stage-wide-backdrop.webp',
-      originalImage: 'images/concerts/tarokiki/originals/stage-wide-backdrop.jpg',
-      width: 1200,
-      height: 804,
-      row: 3,
-    },
-    {
-      id: 'backstage-floral-gown',
-      title: '侧台花纱 · 幕后留影',
-      image: 'images/concerts/tarokiki/backstage-floral-gown.webp',
-      originalImage: 'images/concerts/tarokiki/originals/backstage-floral-gown.jpg',
-      width: 800,
-      height: 1200,
-      row: 3,
-    },
-    {
-      id: 'backstage-flower-bouquet',
-      title: '粉白花束 · 签名贺卡',
-      image: 'images/concerts/tarokiki/backstage-flower-bouquet.webp',
-      originalImage: 'images/concerts/tarokiki/originals/backstage-flower-bouquet.jpg',
-      width: 900,
-      height: 1200,
-      row: 3,
-    },
-  ],
-  en: [
-    {
-      id: 'stage-blue-beams',
-      title: 'Azure Beams · Pink Gown Entrance',
-      image: 'images/concerts/tarokiki/stage-blue-beams.webp',
-      originalImage: 'images/concerts/tarokiki/originals/stage-blue-beams.jpg',
-      width: 1200,
-      height: 800,
-      row: 1,
-    },
-    {
-      id: 'stage-singing-closeup',
-      title: 'Spotlight Close-up · Radiant Vocals',
-      image: 'images/concerts/tarokiki/stage-singing-closeup.webp',
-      originalImage: 'images/concerts/tarokiki/originals/stage-singing-closeup.jpg',
-      width: 800,
-      height: 1200,
-      row: 1,
-    },
-    {
-      id: 'stage-pink-dress-full',
-      title: 'Pink Feathered Gown · Full Stage',
-      image: 'images/concerts/tarokiki/stage-pink-dress-full.webp',
-      originalImage: 'images/concerts/tarokiki/originals/stage-pink-dress-full.jpg',
-      width: 800,
-      height: 1200,
-      row: 2,
-    },
-    {
-      id: 'stage-singing-smile',
-      title: 'Lost in Song · Eyes Closed',
-      image: 'images/concerts/tarokiki/stage-singing-smile.webp',
-      originalImage: 'images/concerts/tarokiki/originals/stage-singing-smile.png',
-      width: 1200,
-      height: 802,
-      row: 2,
-    },
-    {
-      id: 'stage-radiant-gaze',
-      title: 'Gazing at the Starlight · Warm Smile',
-      image: 'images/concerts/tarokiki/stage-radiant-gaze.webp',
-      originalImage: 'images/concerts/tarokiki/originals/stage-radiant-gaze.jpg',
-      width: 800,
-      height: 1200,
-      row: 2,
-    },
-    {
-      id: 'stage-wide-backdrop',
-      title: 'Luminous Backdrop · Panoramic Stage',
-      image: 'images/concerts/tarokiki/stage-wide-backdrop.webp',
-      originalImage: 'images/concerts/tarokiki/originals/stage-wide-backdrop.jpg',
-      width: 1200,
-      height: 804,
-      row: 3,
-    },
-    {
-      id: 'backstage-floral-gown',
-      title: 'Floral Tulle · Backstage Portrait',
-      image: 'images/concerts/tarokiki/backstage-floral-gown.webp',
-      originalImage: 'images/concerts/tarokiki/originals/backstage-floral-gown.jpg',
-      width: 800,
-      height: 1200,
-      row: 3,
-    },
-    {
-      id: 'backstage-flower-bouquet',
-      title: 'Blush Bouquet · Signed Card',
-      image: 'images/concerts/tarokiki/backstage-flower-bouquet.webp',
-      originalImage: 'images/concerts/tarokiki/originals/backstage-flower-bouquet.jpg',
-      width: 900,
-      height: 1200,
-      row: 3,
-    },
-  ],
+  zh: buildConcertPhotoWall('zh'),
+  en: buildConcertPhotoWall('en'),
 };
 
 const OFFICIAL_PLATFORMS_BY_LOCALE: Record<Locale, OfficialPlatformItem[]> = {

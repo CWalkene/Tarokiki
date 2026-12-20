@@ -30,3 +30,21 @@ export function resolveRouteTheme(pathname: string): SiteRouteTheme {
   if (isAmbientDarkRoute(pathname)) return 'ambient';
   return 'cream';
 }
+
+const DARK_ROUTE_THEME_CLASSES = ['theme-concert', 'theme-tools', 'theme-ambient'] as const;
+
+export function applyRouteThemeClass(theme: SiteRouteTheme): void {
+  const { classList } = document.documentElement;
+  classList.toggle('theme-concert', theme === 'concert');
+  classList.toggle('theme-tools', theme === 'tools');
+  classList.toggle('theme-ambient', theme === 'ambient');
+}
+
+export function clearRouteThemeClasses(): void {
+  document.documentElement.classList.remove(...DARK_ROUTE_THEME_CLASSES);
+}
+
+export function hasDarkRouteThemeClass(): boolean {
+  const { classList } = document.documentElement;
+  return DARK_ROUTE_THEME_CLASSES.some((name) => classList.contains(name));
+}

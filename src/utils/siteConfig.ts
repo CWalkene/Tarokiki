@@ -4,7 +4,9 @@ import {
   sanitizeSiteConfig,
   type SiteConfig,
 } from '../../shared/siteConfig';
+import { resolveAsset } from './assets';
 import { setHolidayOverride } from './holidays';
+import { isJsonResponse } from './http';
 
 export type {
   AnnouncementTone,
@@ -19,7 +21,7 @@ export type {
 
 export { DEFAULT_SITE_CONFIG, MANAGED_TOOL_IDS, sanitizeSiteConfig } from '../../shared/siteConfig';
 
-export const SITE_CONFIG_API_PATH = '/api/site-config';
+const SITE_CONFIG_API_PATH = 'api/site-config';
 
 let currentConfig: SiteConfig = DEFAULT_SITE_CONFIG;
 let hasFetched = false;
@@ -37,18 +39,16 @@ export function applyLocalSiteConfig(next: SiteConfig): void {
   notifyListeners();
 }
 
-export async function refreshSiteConfig(): Promise<SiteConfig> {
+async function refreshSiteConfig(): Promise<SiteConfig> {
   if (inflight) return inflight;
   inflight = (async () => {
     try {
-      const res = await fetch(SITE_CONFIG_API_PATH, {
+      const res = await fetch(resolveAsset(SITE_CONFIG_API_PATH), {
         method: 'GET',
         headers: { Accept: 'application/json' },
         cache: 'no-store',
       });
-      if (!res.ok) return currentConfig;
-      const contentType = res.headers.get('content-type') || '';
-      if (!contentType.toLowerCase().includes('application/json')) return currentConfig;
+      if (!res.ok || !isJsonResponse(res)) return currentConfig;
       const data: unknown = await res.json();
       if (data && typeof data === 'object' && 'config' in data) {
         applyLocalSiteConfig((data as { config: unknown }).config as SiteConfig);
