@@ -10,7 +10,7 @@ from fontTools.varLib.instancer import instantiateVariableFont
 ROOT = Path(__file__).resolve().parent.parent
 OUTPUT_FONT = ROOT / "public" / "fonts" / "noto-serif-sc-subset.woff"
 SOURCE_CANDIDATES = [
-    ROOT / "fonts" / "NotoSerifSC-VF.ttf",
+    ROOT / "raw" / "fonts" / "NotoSerifSC-VF.ttf",
     Path(r"C:\Windows\Fonts\NotoSerifSC-VF.ttf"),
 ]
 
@@ -33,7 +33,7 @@ def resolve_source_font() -> Path:
             return candidate
 
     raise FileNotFoundError(
-        "未找到 NotoSerifSC-VF.ttf，请将其放到 fonts/NotoSerifSC-VF.ttf "
+        "未找到 NotoSerifSC-VF.ttf，请将其放到 raw/fonts/NotoSerifSC-VF.ttf "
         "或通过环境变量 NOTO_SERIF_SC_FONT 指定路径"
     )
 

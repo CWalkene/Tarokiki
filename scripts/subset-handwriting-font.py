@@ -1,4 +1,4 @@
-"""从 fonts/NiShiWoDeKeAiBaoBei-2.ttf 生成轻量站内手写字体子集（页脚/倒计时标题 + 烟花祝福语）。"""
+"""从 raw/fonts/NiShiWoDeKeAiBaoBei-2.ttf 生成轻量站内手写字体子集（页脚/倒计时标题 + 烟花祝福语）。"""
 
 import json
 from pathlib import Path
@@ -6,7 +6,7 @@ from fontTools.subset import Options, Subsetter
 from fontTools.ttLib import TTFont
 
 ROOT = Path(__file__).resolve().parent.parent
-SOURCE_FONT = ROOT / "fonts" / "NiShiWoDeKeAiBaoBei-2.ttf"
+SOURCE_FONT = ROOT / "raw" / "fonts" / "NiShiWoDeKeAiBaoBei-2.ttf"
 FOOTER_OUTPUT_FONT = ROOT / "public" / "fonts" / "footer-motto-handwriting-subset.woff"
 FIREWORK_OUTPUT_FONT = ROOT / "public" / "fonts" / "firework-handwriting-subset.woff"
 FIREWORK_MESSAGES_JSON = ROOT / "public" / "firework-messages.json"

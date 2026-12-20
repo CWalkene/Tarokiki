@@ -1,5 +1,5 @@
 """
-将 music/ 下的全部真实音频同步到 public/audio/，为缺失封面的曲目生成轻量暖奶油梦境风 .svg 占位封面，
+将 raw/music/ 下的曲库音频同步到 public/audio/，为缺失封面的曲目生成轻量暖奶油梦境风 .svg 占位封面，
 并在保留已有官方封面与署名元数据的前提下按实际时长更新 public/playlist.json。
 """
 
@@ -9,7 +9,7 @@ import subprocess
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-SRC_DIR = ROOT / "music"
+SRC_DIR = ROOT / "raw" / "music"
 AUDIO_DIR = ROOT / "public" / "audio"
 COVERS_DIR = ROOT / "public" / "images" / "covers"
 PLAYLIST_JSON = ROOT / "public" / "playlist.json"
@@ -621,12 +621,12 @@ def main() -> None:
         playlist.append(entry)
         print(f"  [{entry['orderLabel']}] {entry['title']} -> {size_bytes/1024/1024:.2f}MB ({dur}s)")
 
-    # 校验 music/ 中所有音频均已收录
+    # 检查是否有尚未录入曲库的源音频
     catalog_srcs = {item["src"] for item in TRACK_CATALOG}
     actual_srcs = {f.name for f in SRC_DIR.iterdir() if f.is_file() and f.suffix.lower() in {".mp3", ".flac", ".wav", ".m4a", ".ogg"}}
     missing = actual_srcs - catalog_srcs
     if missing:
-        print(f"WARNING: Unmapped files in music/: {missing}")
+        print(f"WARNING: Unmapped files in {SRC_DIR.relative_to(ROOT)}: {missing}")
 
     PLAYLIST_JSON.write_text(json.dumps(playlist, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     print(f"Synced {len(playlist)} tracks to {PLAYLIST_JSON}. Total audio: {total_audio_bytes/1024/1024:.2f} MB")
