@@ -144,7 +144,7 @@ export const AdminPage: React.FC = () => {
     [showToast, token],
   );
 
-  // 页面加载时验证 sessionStorage 里已有口令或 DEV 演示状态
+  // 页面加载时验证 localStorage 里已有口令或 DEV 演示状态
   useEffect(() => {
     if (!checkingSession) return;
     let cancelled = false;
@@ -250,7 +250,7 @@ export const AdminPage: React.FC = () => {
             </h1>
             <p className="mt-1.5 text-xs leading-relaxed text-[var(--color-ink-soft)]">
               请输入服务端环境变量 <code className="font-mono">ADMIN_TOKEN</code> 对应的口令。
-              口令仅保存在当前标签页会话中。
+              口令保存在当前浏览器本地（<code className="font-mono">localStorage</code>），便于跨标签页共享登录态；在公共或共用设备上使用后请务必点击退出登录。
             </p>
           </div>
 

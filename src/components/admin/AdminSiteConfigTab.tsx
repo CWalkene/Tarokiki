@@ -365,6 +365,9 @@ export const AdminSiteConfigTab: React.FC<AdminSiteConfigTabProps> = ({
       setDraft(res.config);
       setTableReady(res.tableReady);
       setUpdatedAt(res.updatedAt);
+      if (res.tableReady) {
+        applyLocalSiteConfig(res.config);
+      }
     } catch (err) {
       onNotify('error', formatAdminError(err));
     } finally {
@@ -379,10 +382,36 @@ export const AdminSiteConfigTab: React.FC<AdminSiteConfigTabProps> = ({
   const handleSave = async () => {
     setSaving(true);
     try {
-      // 保留首页实时切换的全站封锁状态，避免旧草稿覆盖
+      let latest: Awaited<ReturnType<typeof adminGetSiteConfig>>;
+      try {
+        latest = await adminGetSiteConfig(token);
+      } catch (err) {
+        // 拉取失败时中止保存，避免用本地陈旧状态覆盖线上紧急封锁等字段
+        onNotify('error', `无法读取最新线上配置，已中止保存：${formatAdminError(err)}`);
+        return;
+      }
+      if (!latest.tableReady) {
+        setTableReady(false);
+        onNotify('error', '尚未检测到 public.site_config 表，已中止保存');
+        return;
+      }
+      applyLocalSiteConfig(latest.config);
       const payload: SiteConfig = {
-        ...draft,
-        lockdown: { enabled: getSiteConfigSnapshot().lockdown.enabled },
+        ...latest.config,
+        announcement: {
+          ...latest.config.announcement,
+          ...draft.announcement,
+          linkLabelEn: latest.config.announcement.linkLabelEn,
+        },
+        holidays: { ...latest.config.holidays, ...draft.holidays },
+        leaderboard: {
+          ...latest.config.leaderboard,
+          ...draft.leaderboard,
+          noticeEn: latest.config.leaderboard.noticeEn,
+        },
+        toolOrder: draft.toolOrder,
+        tools: draft.tools,
+        lockdown: latest.config.lockdown,
       };
       const res = await adminSaveSiteConfig(token, payload);
       setDraft(res.config);
