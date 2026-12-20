@@ -142,6 +142,36 @@ async function countTableRows(config, table, filter = '', selectCol = '*') {
   };
 }
 
+function mapAdminStatusRpcPayload(payload) {
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
+    return null;
+  }
+  const lb = payload.leaderboard;
+  const bw = payload.bannedWords;
+  const sc = payload.siteConfig;
+  if (!lb || !bw || !sc) return null;
+
+  const total = Math.max(0, Number(lb.total ?? 0) || 0);
+  const hidden = Math.max(0, Number(lb.hidden ?? 0) || 0);
+  return {
+    leaderboard: {
+      ready: Boolean(lb.ready),
+      total,
+      hidden,
+      visible: Math.max(0, Number(lb.visible ?? total - hidden) || 0),
+      topScore: Math.max(0, Number(lb.topScore ?? 0) || 0),
+    },
+    bannedWords: {
+      ready: Boolean(bw.ready),
+      total: Math.max(0, Number(bw.total ?? 0) || 0),
+    },
+    siteConfig: {
+      ready: Boolean(sc.ready),
+      updatedAt: sc.updatedAt ? String(sc.updatedAt) : null,
+    },
+  };
+}
+
 async function fetchAdminStatus(config) {
   const status = {
     supabaseConfigured: Boolean(config),
@@ -152,6 +182,27 @@ async function fetchAdminStatus(config) {
     },
   };
   if (!config) return status;
+
+  // 优先走单次聚合 RPC，避免边缘运行时多次出网与 Content-Range 响应头兼容问题；未创建 RPC 时回退 REST 查询
+  const rpcRes = await supabaseFetch(config, '/rest/v1/rpc/admin_get_status', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ p_config_key: SITE_CONFIG_KEY }),
+  });
+  if (rpcRes.ok) {
+    const mapped = mapAdminStatusRpcPayload(await readJsonSafe(rpcRes));
+    if (mapped) {
+      status.tables = mapped;
+      return status;
+    }
+    throw new Error('Supabase admin_get_status RPC returned invalid payload');
+  }
+  const rpcErr = await readJsonSafe(rpcRes);
+  if (!isMissingFunctionError(rpcRes.status, rpcErr)) {
+    throw new Error(
+      `Supabase admin_get_status RPC failed: ${rpcRes.status} ${rpcErr?.code ?? ''}`.trim(),
+    );
+  }
 
   // 分两小批执行，避免边缘运行时单次并发出网连接过多导致偶发失败
   const [lbTotal, lbHidden, topRes] = await Promise.allSettled([
