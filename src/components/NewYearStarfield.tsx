@@ -1,4 +1,5 @@
 import React, { useEffect, useRef } from 'react';
+import { clamp } from '../utils/random';
 import { getViewportSize } from '../utils/viewport';
 
 interface Star {
@@ -60,7 +61,7 @@ function createStars(): Star[] {
     const x = random();
     const bandCenter = 0.76 - x * 0.48;
     const y = inGalaxyBand
-      ? Math.max(0, Math.min(1, bandCenter + (random() - 0.5) * 0.34))
+      ? clamp(bandCenter + (random() - 0.5) * 0.34, 0, 1)
       : random();
     const sizeRoll = random();
 
@@ -308,18 +309,6 @@ export const NewYearStarfield: React.FC = () => {
       updatePointer(event.clientX, event.clientY);
     };
 
-    const handleTouchMove = (event: TouchEvent) => {
-      const touch = event.touches[0] ?? event.changedTouches[0];
-      if (!touch) return;
-      updatePointer(touch.clientX, touch.clientY);
-    };
-
-    const handleTouchStart = (event: TouchEvent) => {
-      const touch = event.touches[0] ?? event.changedTouches[0];
-      if (!touch) return;
-      updatePointer(touch.clientX, touch.clientY);
-    };
-
     resize();
     if (!document.hidden) {
       rafId = window.requestAnimationFrame(animate);
@@ -329,8 +318,6 @@ export const NewYearStarfield: React.FC = () => {
     window.visualViewport?.addEventListener('resize', resize);
     window.addEventListener('pointermove', handlePointerMove, { passive: true });
     window.addEventListener('pointerdown', handlePointerDown, { passive: true });
-    window.addEventListener('touchmove', handleTouchMove, { passive: true });
-    window.addEventListener('touchstart', handleTouchStart, { passive: true });
     document.addEventListener('visibilitychange', handleVisibilityChange);
 
     return () => {
@@ -340,8 +327,6 @@ export const NewYearStarfield: React.FC = () => {
       window.visualViewport?.removeEventListener('resize', resize);
       window.removeEventListener('pointermove', handlePointerMove);
       window.removeEventListener('pointerdown', handlePointerDown);
-      window.removeEventListener('touchmove', handleTouchMove);
-      window.removeEventListener('touchstart', handleTouchStart);
       document.removeEventListener('visibilitychange', handleVisibilityChange);
       glowSprite.width = 0;
       glowSprite.height = 0;

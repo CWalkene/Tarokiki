@@ -1,14 +1,10 @@
 export interface FireworksCanvasHandle {
-  launchSalvo: () => void;
-  launchPhoebe: () => void;
-  playMessages: () => void;
   launchAt: (clientX: number, clientY: number) => void;
   unlockAudio: (force?: boolean) => void;
 }
 
 export interface FireworksCanvasProps {
   active: boolean;
-  paused?: boolean;
   soundEnabled?: boolean;
   clickToLaunch?: boolean;
   enableMessages?: boolean;
@@ -170,7 +166,6 @@ export interface Spark {
   isPattern?: boolean;
   isProtected?: boolean;
   patternHaloScale?: number;
-  patternHaloAlpha?: number;
   tx: Float32Array;
   ty: Float32Array;
   tLen: number;

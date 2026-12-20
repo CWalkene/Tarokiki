@@ -1,12 +1,10 @@
-import { pick, rand, type ShellKind, type SpawnRocketOptions } from './types';
+import type { ShellKind, SpawnRocketOptions } from './types';
 
 export interface ChoreographyContext {
   width: number;
   height: number;
   isMobilePortrait: boolean;
   isActive: () => boolean;
-  isCenterClear: () => boolean;
-  pickPortraitAccentPos: () => { x: number; y: number };
   spawnRocket: (options?: SpawnRocketOptions) => void;
   schedule: (fn: () => void, delayMs: number) => void;
 }
@@ -284,76 +282,4 @@ export function launchOpeningShow(ctx: ChoreographyContext): void {
       silentLaunch: true,
     });
   }, 3450);
-}
-
-export function launchGrandSalvo(ctx: ChoreographyContext): void {
-  const {
-    width: w,
-    height: h,
-    isMobilePortrait,
-    isActive,
-    isCenterClear,
-    pickPortraitAccentPos,
-    spawnRocket,
-    schedule,
-  } = ctx;
-
-  if (isMobilePortrait) {
-    if (isCenterClear()) {
-      for (let idx = 0; idx < 3; idx++) {
-        schedule(() => {
-          if (!isActive()) return;
-          const pos = pickPortraitAccentPos();
-          spawnRocket({
-            startX: pos.x,
-            targetX: pos.x,
-            targetY: pos.y,
-            kind: idx === 1 ? 'silverStrobe' : 'peonyClassic',
-            scale: 0.82,
-          });
-        }, idx * 170);
-      }
-      return;
-    }
-    const portraitArch: readonly [number, number][] = [
-      [0.2, 0.37],
-      [0.36, 0.24],
-      [0.5, 0.14],
-      [0.64, 0.24],
-      [0.8, 0.37],
-    ];
-    portraitArch.forEach(([px, py], idx) => {
-      schedule(() => {
-        if (!isActive()) return;
-        spawnRocket({
-          startX: w * (0.5 + (px - 0.5) * 0.65),
-          targetX: w * px,
-          targetY: h * py,
-          kind:
-            idx === 2
-              ? 'kamuro'
-              : pick(['chrysanthemumPistil', 'silverStrobe', 'goldenPalm'] as const),
-          scale: idx === 2 ? 1.42 : 1.14,
-        });
-      }, idx * 150);
-    });
-    return;
-  }
-
-  const fanXs = isCenterClear() ? [0.1, 0.14, 0.86, 0.9] : [0.16, 0.36, 0.5, 0.64, 0.84];
-  fanXs.forEach((px, idx) => {
-    schedule(() => {
-      if (!isActive()) return;
-      spawnRocket({
-        startX: w * px,
-        targetX: w * px,
-        targetY: h * rand(0.18, 0.34),
-        kind:
-          idx === 2
-            ? 'kamuro'
-            : pick(['chrysanthemumPistil', 'silverStrobe', 'goldenPalm'] as const),
-        scale: idx === 2 ? 1.52 : 1.26,
-      });
-    }, idx * 130);
-  });
 }

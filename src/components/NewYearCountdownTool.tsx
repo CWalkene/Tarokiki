@@ -16,6 +16,7 @@ import {
 } from '../utils/networkClock';
 import { useLocale } from '../context/LocaleContext';
 import { useRadioActions, useRadioPlayback } from '../context/RadioContext';
+import { clamp } from '../utils/random';
 
 // 按访客设备所在本地时区的 2027-01-01 00:00:00 触发跨年
 const TARGET_2027_MS = new Date(2027, 0, 1, 0, 0, 0, 0).getTime();
@@ -230,9 +231,9 @@ export const NewYearCountdownTool: React.FC = () => {
         const msIntoSecond = ((internetNow % 1000) + 1000) % 1000;
         const remainingMs = TARGET_2027_MS - internetNow;
         if (remainingMs <= 15_000 && remainingMs > -2_000) {
-          delayMs = Math.max(1, Math.min(120, Math.ceil(1000 - msIntoSecond) + 1));
+          delayMs = clamp(Math.ceil(1000 - msIntoSecond) + 1, 1, 120);
         } else {
-          delayMs = Math.max(16, Math.min(250, 1000 - msIntoSecond + 4));
+          delayMs = clamp(1000 - msIntoSecond + 4, 16, 250);
         }
       }
 
@@ -415,15 +416,17 @@ export const NewYearCountdownTool: React.FC = () => {
       }
     };
 
-    function runTick() {
-      if (disposed) return;
-
+    const reconcileClock = (source: 'tick' | 'resume') => {
+      const isResume = source === 'resume';
       const sleepDrifted = detectSleepDrift();
       updateClock();
 
       const realNow = getRealNow();
       if (realNow === null) {
-        if (!syncing && performance.now() - lastInitialAttemptAt >= INITIAL_SYNC_RETRY_MS) {
+        if (
+          !syncing &&
+          (isResume || performance.now() - lastInitialAttemptAt >= INITIAL_SYNC_RETRY_MS)
+        ) {
           void syncClock('initial');
         }
         scheduleNextTick();
@@ -437,7 +440,9 @@ export const NewYearCountdownTool: React.FC = () => {
       }
 
       if (pendingRecovery) {
-        if (previewOffsetRef.current === null) {
+        if (isResume) {
+          requestRecovery(true);
+        } else if (previewOffsetRef.current === null) {
           requestRecovery(false);
         }
         scheduleNextTick();
@@ -448,6 +453,17 @@ export const NewYearCountdownTool: React.FC = () => {
         const remainingSec = Math.ceil(Math.max(0, TARGET_2027_MS - realNow) / 1000);
         if (remainingSec <= FINAL_SYNC_LOCK_SEC) {
           syncLocked = true;
+        } else if (isResume) {
+          const sinceLastSyncMs = currentSample
+            ? performance.now() - currentSample.syncedAt
+            : Number.POSITIVE_INFINITY;
+          const minIntervalMs =
+            remainingSec <= FINAL_SYNC_WINDOW_SEC
+              ? FINAL_WINDOW_FRESH_SKIP_MS
+              : RESUME_SYNC_MIN_INTERVAL_MS;
+          if (sinceLastSyncMs >= minIntervalMs) {
+            void syncClock(remainingSec <= FINAL_SYNC_WINDOW_SEC ? 'window' : 'resume');
+          }
         } else if (remainingSec <= FINAL_SYNC_WINDOW_SEC) {
           const nowPerf = performance.now();
           if (nextWindowSyncAt === 0) {
@@ -463,46 +479,16 @@ export const NewYearCountdownTool: React.FC = () => {
       }
 
       scheduleNextTick();
+    };
+
+    function runTick() {
+      if (disposed) return;
+      reconcileClock('tick');
     }
 
     const handleVisibilityChange = () => {
       if (document.visibilityState !== 'visible') return;
-
-      const sleepDrifted = detectSleepDrift();
-      updateClock();
-
-      const realNow = getRealNow();
-      if (realNow === null) {
-        if (!syncing) void syncClock('initial');
-        scheduleNextTick();
-        return;
-      }
-
-      if (sleepDrifted || pendingRecovery) {
-        requestRecovery(true);
-        scheduleNextTick();
-        return;
-      }
-
-      if (!syncLocked && !syncing && previewOffsetRef.current === null) {
-        const remainingSec = Math.ceil(Math.max(0, TARGET_2027_MS - realNow) / 1000);
-        if (remainingSec <= FINAL_SYNC_LOCK_SEC) {
-          syncLocked = true;
-        } else {
-          const sinceLastSyncMs = currentSample
-            ? performance.now() - currentSample.syncedAt
-            : Number.POSITIVE_INFINITY;
-          const minIntervalMs =
-            remainingSec <= FINAL_SYNC_WINDOW_SEC
-              ? FINAL_WINDOW_FRESH_SKIP_MS
-              : RESUME_SYNC_MIN_INTERVAL_MS;
-          if (sinceLastSyncMs >= minIntervalMs) {
-            void syncClock(remainingSec <= FINAL_SYNC_WINDOW_SEC ? 'window' : 'resume');
-          }
-        }
-      }
-
-      scheduleNextTick();
+      reconcileClock('resume');
     };
 
     const handleOnline = () => {
@@ -659,7 +645,7 @@ export const NewYearCountdownTool: React.FC = () => {
     }
     if (finalTenTriggeredRef.current) return;
     finalTenTriggeredRef.current = true;
-    const fadeDurationMs = Math.max(0, Math.min(5000, Math.round(diffMsRef.current - 5000)));
+    const fadeDurationMs = clamp(Math.round(diffMsRef.current - 5000), 0, 5000);
     fadeOutForDuration(fadeDurationMs);
   }, [fadeOutForDuration, isFinalTenSeconds]);
 

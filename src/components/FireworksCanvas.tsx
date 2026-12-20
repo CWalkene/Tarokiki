@@ -16,7 +16,6 @@ export const FireworksCanvas = React.forwardRef<FireworksCanvasHandle, Fireworks
   (
     {
       active,
-      paused = false,
       soundEnabled = false,
       clickToLaunch = true,
       enableMessages = true,
@@ -29,7 +28,6 @@ export const FireworksCanvas = React.forwardRef<FireworksCanvasHandle, Fireworks
     const canvasRef = useRef<HTMLCanvasElement | null>(null);
     const safeAreaRef = useRef<HTMLDivElement | null>(null);
     const activeRef = useRef(active);
-    const pausedRef = useRef(paused);
     const clickToLaunchRef = useRef(clickToLaunch);
     const enableMessagesRef = useRef(enableMessages);
     const getElapsedSecRef = useRef(getElapsedSec);
@@ -39,7 +37,6 @@ export const FireworksCanvas = React.forwardRef<FireworksCanvasHandle, Fireworks
     const [author, setAuthor] = useState<FireworkAuthor | null>(null);
 
     activeRef.current = active;
-    pausedRef.current = paused;
     clickToLaunchRef.current = clickToLaunch;
     enableMessagesRef.current = enableMessages;
     getElapsedSecRef.current = getElapsedSec;
@@ -68,9 +65,6 @@ export const FireworksCanvas = React.forwardRef<FireworksCanvasHandle, Fireworks
     useImperativeHandle(
       ref,
       () => ({
-        launchSalvo: () => engineRef.current?.launchSalvo(),
-        launchPhoebe: () => engineRef.current?.launchPhoebe(),
-        playMessages: () => engineRef.current?.playMessages(),
         launchAt: (x: number, y: number) => engineRef.current?.launchAt(x, y),
         unlockAudio: (force = true) =>
           soundEngineRef.current?.unlockFromUserGesture({ force, recreateIfSuspended: true }),
@@ -88,7 +82,6 @@ export const FireworksCanvas = React.forwardRef<FireworksCanvasHandle, Fireworks
         canvas,
         ctx,
         activeRef,
-        pausedRef,
         clickToLaunchRef,
         enableMessagesRef,
         getMessageBounds: () => {

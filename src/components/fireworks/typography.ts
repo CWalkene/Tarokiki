@@ -1,4 +1,5 @@
 import { resolveAsset } from '../../utils/assets';
+import { clamp } from '../../utils/random';
 import {
   MESSAGE_FLIGHT_SEC,
   MESSAGE_HOLD_SEC,
@@ -382,7 +383,7 @@ export function filterGlyphPointsForSpan(
 ): { x: number; y: number }[] {
   if (points.length <= 24 || spanPx >= 52) return points;
   if (isHeart) {
-    const target = Math.max(76, Math.min(points.length, Math.round(spanPx * 1.9)));
+    const target = clamp(Math.round(spanPx * 1.9), 76, points.length);
     if (target >= points.length) return points;
     const step = points.length / target;
     const picked: { x: number; y: number }[] = [];
@@ -392,7 +393,7 @@ export function filterGlyphPointsForSpan(
     return picked;
   }
 
-  const minDistNorm = Math.max(1.85, Math.min(2.25, 2.45 - spanPx * 0.008)) / spanPx;
+  const minDistNorm = clamp(2.45 - spanPx * 0.008, 1.85, 2.25) / spanPx;
   const minDistSq = minDistNorm * minDistNorm;
   const kept: { x: number; y: number }[] = [];
   for (let i = 0; i < points.length; i++) {
