@@ -1,6 +1,6 @@
 import { resolveAsset } from './assets';
-import { decodeAudioBuffer, releasePlaybackAudioSession } from './audioCompat';
-import { sharedAudio } from './sharedAudio';
+import { releasePlaybackAudioSession } from './audioCompat';
+import { safeStopAndDisconnect, sharedAudio } from './sharedAudio';
 
 export type AmbientSceneId = 'campfire' | 'forest' | 'ocean' | 'vinyl';
 
@@ -38,8 +38,6 @@ class AmbientNoiseEngine {
   private ctx: AudioContext | null = null;
   private activeTrack: ActiveTrack | null = null;
   private fadingOutTracks = new Set<{ track: ActiveTrack; timerId: number }>();
-  private rawBuffers = new Map<AmbientSceneId, ArrayBuffer>();
-  private pendingRawLoads = new Map<AmbientSceneId, Promise<ArrayBuffer | null>>();
   private decodedBuffers = new WeakMap<AudioContext, Partial<Record<AmbientSceneId, AudioBuffer>>>();
   private pendingLoads = new Map<AmbientSceneId, Promise<AudioBuffer | null>>();
   private stateListeners = new Set<StateListener>();
@@ -61,7 +59,14 @@ class AmbientNoiseEngine {
   private timerIntervalId: number | null = null;
   private desiredScene: AmbientSceneId | null = null;
   private playSeq = 0;
-  private disposed = false;
+
+  constructor() {
+    sharedAudio.onContextChange((nextCtx) => {
+      if (this.ctx !== nextCtx) {
+        this.teardownAllTracks();
+      }
+    });
+  }
 
   public getState = (): AmbientNoiseState => this.state;
 
@@ -168,36 +173,10 @@ class AmbientNoiseEngine {
     return ctx;
   }
 
-  private fetchRawBuffer(scene: AmbientSceneId): Promise<ArrayBuffer | null> {
-    const cached = this.rawBuffers.get(scene);
-    if (cached) return Promise.resolve(cached);
-
-    const existing = this.pendingRawLoads.get(scene);
-    if (existing) return existing;
-
-    const rawTask = (async () => {
-      try {
-        const response = await fetch(resolveAsset(SCENE_AUDIO_PATHS[scene]));
-        if (!response.ok) {
-          throw new Error(`Failed to fetch ambient audio: ${scene}`);
-        }
-        const raw = await response.arrayBuffer();
-        this.rawBuffers.set(scene, raw);
-        return raw;
-      } catch {
-        return null;
-      } finally {
-        this.pendingRawLoads.delete(scene);
-      }
-    })();
-
-    this.pendingRawLoads.set(scene, rawTask);
-    return rawTask;
-  }
-
   public async preloadScene(scene: AmbientSceneId): Promise<void> {
-    if (this.rawBuffers.has(scene)) return;
-    await this.fetchRawBuffer(scene);
+    const url = resolveAsset(SCENE_AUDIO_PATHS[scene]);
+    if (sharedAudio.getCachedRawBytes(url)) return;
+    await sharedAudio.fetchRawBytes(url);
   }
 
   private async loadAudioBuffer(scene: AmbientSceneId, ctx: AudioContext): Promise<AudioBuffer | null> {
@@ -214,16 +193,13 @@ class AmbientNoiseEngine {
       return existingPromise;
     }
 
+    const url = resolveAsset(SCENE_AUDIO_PATHS[scene]);
     let loadTask!: Promise<AudioBuffer | null>;
     loadTask = (async () => {
       this.setSceneLoading(scene, true);
       try {
-        const raw = await this.fetchRawBuffer(scene);
-        if (!raw || this.disposed) return null;
-
-        // decodeAudioData 会 detach ArrayBuffer，需传入副本以保留缓存
-        const audioBuffer = await decodeAudioBuffer(ctx, raw.slice(0));
-        if (this.disposed || this.ctx !== ctx) return null;
+        const audioBuffer = await sharedAudio.decodeUrl(ctx, url, { keepRawBytes: true });
+        if (!audioBuffer || this.ctx !== ctx) return null;
         ctxBuffers[scene] = audioBuffer;
         return audioBuffer;
       } catch {
@@ -263,25 +239,11 @@ class AmbientNoiseEngine {
   }
 
   private stopAndDisconnect(track: ActiveTrack): void {
-    try {
-      track.source.stop();
-    } catch {
-      // 忽略已停止音源
-    }
-    try {
-      track.source.disconnect();
-    } catch {
-      // 忽略断开异常
-    }
-    try {
-      track.gain.disconnect();
-    } catch {
-      // 忽略断开异常
-    }
+    safeStopAndDisconnect(track.source);
+    safeStopAndDisconnect(track.gain);
   }
 
   public async playScene(scene: AmbientSceneId, fromUserGesture = true): Promise<void> {
-    this.disposed = false;
     this.desiredScene = scene;
     const seq = ++this.playSeq;
 
@@ -321,8 +283,8 @@ class AmbientNoiseEngine {
     }
 
     const buffer = await this.loadAudioBuffer(scene, ctx);
-    if (!buffer || this.disposed || this.playSeq !== seq || this.desiredScene !== scene || this.ctx !== ctx) {
-      if (!buffer && !this.disposed && this.playSeq === seq && this.desiredScene === scene) {
+    if (!buffer || this.playSeq !== seq || this.desiredScene !== scene || this.ctx !== ctx) {
+      if (!buffer && this.playSeq === seq && this.desiredScene === scene) {
         this.desiredScene = null;
         this.clearTimerInterval();
         this.patchState({ isPlaying: false });
@@ -360,19 +322,20 @@ class AmbientNoiseEngine {
     }
   }
 
-  public dispose(): void {
-    this.disposed = true;
-    this.desiredScene = null;
-    this.playSeq += 1;
-    this.clearTimerInterval();
-    this.patchState({ isPlaying: false });
-    this.pendingLoads.clear();
-    this.teardownAllTracks();
-    releasePlaybackAudioSession(AMBIENT_SESSION_OWNER);
-  }
-
   private teardownAllTracks(): void {
-    this.pendingLoads.clear();
+    if (this.pendingLoads.size > 0) {
+      this.pendingLoads.clear();
+      if (Object.values(this.state.loadingState).some(Boolean)) {
+        this.patchState({
+          loadingState: {
+            campfire: false,
+            forest: false,
+            ocean: false,
+            vinyl: false,
+          },
+        });
+      }
+    }
     if (this.activeTrack) {
       this.stopAndDisconnect(this.activeTrack);
       this.activeTrack = null;

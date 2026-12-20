@@ -1,6 +1,6 @@
 import { resolveAsset } from './assets';
 import { shuffleWithoutRepeat } from './random';
-import { sharedAudio } from './sharedAudio';
+import { safeStopAndDisconnect, sharedAudio } from './sharedAudio';
 
 const INTRO_CLIP = 'audio/phoebe/wa-feibijiubi.mp3';
 
@@ -25,10 +25,13 @@ const RANDOM_CLIPS: readonly string[] = [
   ...FEIBA_CLIPS,
 ];
 
-const ALL_CLIPS: readonly string[] = [
-  INTRO_CLIP,
-  ...RANDOM_CLIPS.filter((clip) => clip !== INTRO_CLIP),
-];
+const ALL_CLIPS: readonly string[] = [...new Set([INTRO_CLIP, ...RANDOM_CLIPS])];
+
+interface ClipQueue {
+  clips: readonly string[];
+  queue: number[];
+  lastIndex: number;
+}
 
 const VOICE_CACHE_NAME = 'phoebe-voice-v1';
 const PRELOAD_CONCURRENCY = 4;
@@ -41,10 +44,8 @@ export interface PlayVoiceOptions {
 }
 
 class PhoebeVoicePlayer {
-  private randomQueue: number[] = [];
-  private lastRandomIndex = -1;
-  private feibaQueue: number[] = [];
-  private lastFeibaIndex = -1;
+  private randomBag: ClipQueue = { clips: RANDOM_CLIPS, queue: [], lastIndex: -1 };
+  private feibaBag: ClipQueue = { clips: FEIBA_CLIPS, queue: [], lastIndex: -1 };
   private boundCtx: AudioContext | null = null;
   private gainNode: GainNode | null = null;
   private bufferCache = new Map<string, AudioBuffer>();
@@ -68,31 +69,21 @@ class PhoebeVoicePlayer {
     });
   }
 
+  private stopActiveSource(): void {
+    if (!this.activeSource) return;
+    this.activeSource.onended = null;
+    safeStopAndDisconnect(this.activeSource);
+    this.activeSource = null;
+  }
+
   private detachGraph(): void {
-    if (this.activeSource) {
-      this.activeSource.onended = null;
-      try {
-        this.activeSource.stop();
-      } catch {
-        // 已自然结束的节点无需处理
-      }
-      try {
-        this.activeSource.disconnect();
-      } catch {
-        // 忽略已断开的节点
-      }
-      this.activeSource = null;
-    }
+    this.stopActiveSource();
     if (this.isSpeaking && !this.activeFallbackAudio) {
       this.playToken += 1;
       this.isSpeaking = false;
       this.speakingCb?.(false);
     }
-    try {
-      this.gainNode?.disconnect();
-    } catch {
-      // 忽略已断开的节点
-    }
+    safeStopAndDisconnect(this.gainNode);
     this.boundCtx = null;
     this.gainNode = null;
     this.bufferCache.clear();
@@ -187,20 +178,7 @@ class PhoebeVoicePlayer {
   }
 
   private stopActiveNodes(): void {
-    if (this.activeSource) {
-      this.activeSource.onended = null;
-      try {
-        this.activeSource.stop();
-      } catch {
-        // 已自然结束的节点无需处理
-      }
-      try {
-        this.activeSource.disconnect();
-      } catch {
-        // 忽略已断开的节点
-      }
-      this.activeSource = null;
-    }
+    this.stopActiveSource();
     if (this.activeFallbackAudio) {
       this.activeFallbackAudio.onended = null;
       this.activeFallbackAudio.onerror = null;
@@ -307,11 +285,7 @@ class PhoebeVoicePlayer {
         source.start(0);
       } catch {
         source.onended = null;
-        try {
-          source.disconnect();
-        } catch {
-          // 忽略已断开的节点
-        }
+        safeStopAndDisconnect(source);
         this.activeSource = null;
         this.finishPlayback(token);
       }
@@ -333,27 +307,28 @@ class PhoebeVoicePlayer {
     });
   }
 
+  private pickNextClip(bag: ClipQueue): string {
+    if (bag.queue.length === 0) {
+      const indices = Array.from({ length: bag.clips.length }, (_, i) => i);
+      bag.queue = shuffleWithoutRepeat(indices, bag.lastIndex >= 0 ? bag.lastIndex : undefined);
+    }
+    const nextIdx = bag.queue.shift() ?? 0;
+    bag.lastIndex = nextIdx;
+    return bag.clips[nextIdx];
+  }
+
   public playIntro(options?: Omit<PlayVoiceOptions, 'cooldownMs'>): void {
     const playOpts: PlayVoiceOptions = { ...options, cooldownMs: 0 };
     if (!this.canPlayNow(playOpts)) return;
     // 同步记为最近播放项，避免刚播完出场句后下一次随机立刻连续重复
-    this.lastRandomIndex = 0;
-    this.randomQueue = this.randomQueue.filter((idx) => idx !== 0);
+    this.randomBag.lastIndex = 0;
+    this.randomBag.queue = this.randomBag.queue.filter((idx) => idx !== 0);
     this.playPath(INTRO_CLIP, playOpts);
   }
 
   public playRandom(options?: PlayVoiceOptions): void {
     if (!this.canPlayNow(options)) return;
-    if (this.randomQueue.length === 0) {
-      const indices = Array.from({ length: RANDOM_CLIPS.length }, (_, i) => i);
-      this.randomQueue = shuffleWithoutRepeat(
-        indices,
-        this.lastRandomIndex >= 0 ? this.lastRandomIndex : undefined,
-      );
-    }
-    const nextIdx = this.randomQueue.shift() ?? 0;
-    this.lastRandomIndex = nextIdx;
-    this.playPath(RANDOM_CLIPS[nextIdx], options);
+    this.playPath(this.pickNextClip(this.randomBag), options);
   }
 
   public preloadFeiba(): void {
@@ -381,16 +356,7 @@ class PhoebeVoicePlayer {
 
   public playFeiba(options?: PlayVoiceOptions): void {
     if (!this.canPlayNow(options)) return;
-    if (this.feibaQueue.length === 0) {
-      const indices = Array.from({ length: FEIBA_CLIPS.length }, (_, i) => i);
-      this.feibaQueue = shuffleWithoutRepeat(
-        indices,
-        this.lastFeibaIndex >= 0 ? this.lastFeibaIndex : undefined,
-      );
-    }
-    const nextIdx = this.feibaQueue.shift() ?? 0;
-    this.lastFeibaIndex = nextIdx;
-    this.playPath(FEIBA_CLIPS[nextIdx], options);
+    this.playPath(this.pickNextClip(this.feibaBag), options);
   }
 
   public stop(): void {

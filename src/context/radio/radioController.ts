@@ -11,9 +11,13 @@ import {
   isIOSLikeDevice,
   releasePlaybackAudioSession,
 } from '../../utils/audioCompat';
+import { clamp } from '../../utils/random';
+import { AutoplayRecoveryController } from './autoplayRecovery';
 import { IOSFadeController, type IOSFadeHooks } from './iosFadeController';
 import { bindMediaSessionActions, syncMediaSessionMetadata } from './mediaSession';
 import { pickNextTrackIndex } from './playlistUtils';
+import { fetchPlaylistTracks, fetchTrackAudioBuffer, preloadTrackAudio } from './trackLoader';
+import { VolumeFader } from './volumeFader';
 import {
   CIRCUIT_BREAK_NOTICE_MS,
   DEFAULT_VOLUME,
@@ -80,11 +84,8 @@ export class RadioPlayerController {
 
   private progress: RadioProgressValue = { currentTime: 0, duration: 0 };
 
-  private fadeRafId: number | null = null;
-  private fadeIntervalId: number | null = null;
-  private fadeResolve: (() => void) | null = null;
-  private fadeTarget: number | null = null;
-  private fadeDuration = 0;
+  private readonly fader = new VolumeFader();
+  private readonly autoplayRecovery = new AutoplayRecoveryController();
   private skipTimerId: number | null = null;
   private noticeTimerId: number | null = null;
 
@@ -116,8 +117,6 @@ export class RadioPlayerController {
   private isSwitching = false;
   private audioUnlocked = false;
   private isUnlockingAudio = false;
-  private pendingAutoplayRecovery = false;
-  private cleanupAutoplayRecovery: (() => void) | null = null;
   private preloadedTrackIds = new Set<string>();
   // 外部长淡出（如倒计时）期间锁定静默态，防止自然切歌/桌宠语音恢复/切回前台打断
   private countdownFadeActive = false;
@@ -288,7 +287,7 @@ export class RadioPlayerController {
           Number.isFinite(audio.duration) && audio.duration > 0
             ? audio.duration
             : this.progress.duration;
-        const clamped = Math.max(0, Math.min(maxDur || 0, this.pendingSeek));
+        const clamped = clamp(this.pendingSeek, 0, maxDur || 0);
         this.pendingSeek = null;
         audio.currentTime = clamped;
         this.setProgress(clamped);
@@ -450,15 +449,7 @@ export class RadioPlayerController {
     const handleVisibility = () => {
       if (document.visibilityState === 'hidden') {
         // 仅短淡入/暂停淡出在退后台时立即收敛；长淡出交由定时采样继续在后台平滑推进
-        if (
-          this.fadeTarget !== null &&
-          this.fadeDuration <= SHORT_FADE_COMMIT_THRESHOLD_MS &&
-          (this.fadeRafId !== null || this.fadeIntervalId !== null)
-        ) {
-          const target = this.fadeTarget;
-          this.cancelFade();
-          audio.volume = target;
-        }
+        this.fader.commitIfShort(audio, SHORT_FADE_COMMIT_THRESHOLD_MS);
         return;
       }
       this.iosFade?.resumeIfNeeded();
@@ -533,9 +524,7 @@ export class RadioPlayerController {
     this.playlistAbort = controller;
 
     try {
-      const res = await fetch(resolveAsset('playlist.json'), { signal: controller.signal });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const data = (await res.json()) as Track[];
+      const data = await fetchPlaylistTracks(controller.signal);
       if (this.disposed || controller.signal.aborted) return;
 
       this.patchState({ tracks: data, isLoadingList: false });
@@ -633,21 +622,7 @@ export class RadioPlayerController {
   }
 
   private cancelFade(): void {
-    if (this.fadeRafId !== null) {
-      window.cancelAnimationFrame(this.fadeRafId);
-      this.fadeRafId = null;
-    }
-    if (this.fadeIntervalId !== null) {
-      window.clearInterval(this.fadeIntervalId);
-      this.fadeIntervalId = null;
-    }
-    this.fadeDuration = 0;
-    this.fadeTarget = null;
-    if (this.fadeResolve) {
-      const resolve = this.fadeResolve;
-      this.fadeResolve = null;
-      resolve();
-    }
+    this.fader.cancel();
   }
 
   private clearSkipTimer(): void {
@@ -658,56 +633,16 @@ export class RadioPlayerController {
   }
 
   private fadeVolume(from: number, to: number, durationMs: number): Promise<void> {
-    this.cancelFade();
     const audio = this.audio;
-    if (!audio || !this.volumeWritable) return Promise.resolve();
-
-    const safeFrom = Math.max(0, Math.min(1, from));
-    const safeTo = Math.max(0, Math.min(1, to));
-    if (durationMs <= 0 || Math.abs(safeFrom - safeTo) < 0.002) {
-      audio.volume = safeTo;
+    if (!audio || !this.volumeWritable) {
+      this.fader.cancel();
       return Promise.resolve();
     }
-
-    return new Promise((resolve) => {
-      this.fadeResolve = resolve;
-      this.fadeTarget = safeTo;
-      this.fadeDuration = durationMs;
-      const start = performance.now();
-      audio.volume = safeFrom;
-
-      const tick = () => {
-        const progress = Math.min(1, (performance.now() - start) / durationMs);
-        const eased =
-          progress < 0.5
-            ? 2 * progress * progress
-            : 1 - Math.pow(-2 * progress + 2, 2) / 2;
-        audio.volume = Math.max(0, Math.min(1, safeFrom + (safeTo - safeFrom) * eased));
-        if (progress >= 1) {
-          this.cancelFade();
-          return true;
-        }
-        return false;
-      };
-
-      const step = () => {
-        if (!tick()) {
-          this.fadeRafId = window.requestAnimationFrame(step);
-        }
-      };
-
-      this.fadeRafId = window.requestAnimationFrame(step);
-      // 后台标签页或窗口遮挡时 rAF 会暂停，用定时采样兜底推进同一时间轴
-      this.fadeIntervalId = window.setInterval(() => {
-        tick();
-      }, 100);
-    });
+    return this.fader.fade(audio, from, to, durationMs);
   }
 
   private clearAutoplayRecovery(): void {
-    this.pendingAutoplayRecovery = false;
-    this.cleanupAutoplayRecovery?.();
-    this.cleanupAutoplayRecovery = null;
+    this.autoplayRecovery.clear();
   }
 
   private unlockPlaybackElement(): void {
@@ -1001,57 +936,7 @@ export class RadioPlayerController {
   }
 
   private armAutoplayRecovery(): void {
-    this.clearAutoplayRecovery();
-    this.pendingAutoplayRecovery = true;
-
-    const ignoredKeys = new Set([
-      'Shift',
-      'Control',
-      'Alt',
-      'Meta',
-      'CapsLock',
-      'NumLock',
-      'ScrollLock',
-      'Escape',
-      'Tab',
-      'ArrowUp',
-      'ArrowDown',
-      'ArrowLeft',
-      'ArrowRight',
-      'PageUp',
-      'PageDown',
-      'Home',
-      'End',
-      'AudioVolumeUp',
-      'AudioVolumeDown',
-      'AudioVolumeMute',
-      'VolumeUp',
-      'VolumeDown',
-      'VolumeMute',
-      'Dead',
-      'Unidentified',
-    ]);
-
-    const recoverPlayback = (event: Event) => {
-      if (!this.pendingAutoplayRecovery) return;
-      if (event instanceof KeyboardEvent) {
-        if (
-          event.metaKey ||
-          event.ctrlKey ||
-          event.altKey ||
-          event.repeat ||
-          ignoredKeys.has(event.key) ||
-          ignoredKeys.has(event.code)
-        ) {
-          return;
-        }
-      }
-      const target = event.target;
-      if (target instanceof Element && target.closest('[data-radio-dock="true"]')) {
-        this.clearAutoplayRecovery();
-        return;
-      }
-      this.clearAutoplayRecovery();
+    this.autoplayRecovery.arm(() => {
       const curAudio = this.audio;
       const curTrack = this.state.currentTrack;
       if (!curAudio || !curTrack) return;
@@ -1069,13 +954,7 @@ export class RadioPlayerController {
       const retryToken = ++this.switchToken;
       this.patchState({ isBuffering: true });
       void this.attemptPlayWithFadeIn(retryToken, { retryOnAutoplayBlock: true });
-    };
-
-    const events = ['click', 'touchend', 'keydown'] as const;
-    events.forEach((ev) => window.addEventListener(ev, recoverPlayback, { capture: true }));
-    this.cleanupAutoplayRecovery = () => {
-      events.forEach((ev) => window.removeEventListener(ev, recoverPlayback, true));
-    };
+    });
   }
 
   // 通过整包 fetch -> Blob URL 绕过 Safari 流式 Range 分片或损坏缓存导致的 0 秒结束与加载异常
@@ -1099,18 +978,10 @@ export class RadioPlayerController {
     this.patchState({ isBuffering: true });
 
     try {
-      const res = await fetch(resolveAsset(track.audio), {
+      const buf = await fetchTrackAudioBuffer(track, {
         signal: controller.signal,
-        cache: options?.cacheMode ?? 'default',
+        cacheMode: options?.cacheMode,
       });
-      const contentType = (res.headers.get('content-type') || '').toLowerCase();
-      if (!res.ok || contentType.includes('text/html')) {
-        throw new Error('Invalid audio response');
-      }
-      const buf = await res.arrayBuffer();
-      if (buf.byteLength <= 1024) {
-        throw new Error('Truncated audio response');
-      }
       if (
         controller.signal.aborted ||
         this.switchToken !== token ||
@@ -1316,8 +1187,12 @@ export class RadioPlayerController {
     if (!track) return;
 
     this.preloadedTrackIds.add(trackId);
-    void fetch(resolveAsset(track.audio))
-      .then((res) => (res.ok ? res.blob() : null))
+    void preloadTrackAudio(track)
+      .then((ok) => {
+        if (!ok) {
+          this.preloadedTrackIds.delete(trackId);
+        }
+      })
       .catch(() => {
         this.preloadedTrackIds.delete(trackId);
       });
@@ -1630,7 +1505,7 @@ export class RadioPlayerController {
       Number.isFinite(audio.duration) && audio.duration > 0
         ? audio.duration
         : this.progress.duration;
-    const clamped = Math.max(0, Math.min(maxDur || 0, time));
+    const clamped = clamp(time, 0, maxDur || 0);
     this.lastUserSeekAt = performance.now();
     this.setProgress(clamped);
     if (audio.readyState >= 1) {
@@ -1643,7 +1518,7 @@ export class RadioPlayerController {
 
   public setVolume(vol: number): void {
     this.clearCountdownFadeState();
-    const clamped = Math.max(0, Math.min(1, vol));
+    const clamped = clamp(vol, 0, 1);
     if (clamped > 0.01) {
       this.lastNonZeroVolume = clamped;
     }

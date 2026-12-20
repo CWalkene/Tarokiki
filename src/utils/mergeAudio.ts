@@ -1,5 +1,6 @@
 import { releasePlaybackAudioSession } from './audioCompat';
-import { sharedAudio } from './sharedAudio';
+import { clamp } from './random';
+import { createWhiteNoiseBuffer, disconnectOnEnded, sharedAudio } from './sharedAudio';
 
 // C 大调五声音阶：连击与任意等级叠加都和谐悦耳，不会跑调刺耳
 const PENTATONIC_HZ = [
@@ -38,15 +39,11 @@ let lastBumpAtMs = 0;
 let pendingSound: PendingSound | null = null;
 let unsubRunning: (() => void) | null = null;
 
-function getNoiseBuffer(ctx: AudioContext): AudioBuffer {
-  const len = Math.floor(ctx.sampleRate * 0.12);
-  const buf = ctx.createBuffer(1, len, ctx.sampleRate);
-  const data = buf.getChannelData(0);
-  for (let i = 0; i < len; i += 1) {
-    data[i] = Math.random() * 2 - 1;
+sharedAudio.onContextChange((nextCtx) => {
+  if (cachedBus && cachedBus.ctx !== nextCtx) {
+    cachedBus = null;
   }
-  return buf;
-}
+});
 
 function getBus(ctx: AudioContext): AudioBus {
   if (cachedBus && cachedBus.ctx === ctx) {
@@ -100,7 +97,7 @@ function getBus(ctx: AudioContext): AudioBus {
     ctx,
     dry,
     wet,
-    noise: getNoiseBuffer(ctx),
+    noise: createWhiteNoiseBuffer(ctx, 0.12),
   };
   return cachedBus;
 }
@@ -143,18 +140,6 @@ function getActiveBus(): AudioBus | null {
   return getBus(ctx);
 }
 
-function disconnectOnEnded(source: AudioScheduledSourceNode, nodes: AudioNode[]): void {
-  source.onended = () => {
-    for (const node of nodes) {
-      try {
-        node.disconnect();
-      } catch {
-        // 忽略已断开节点
-      }
-    }
-  };
-}
-
 /** 柔弹气泡 "boop" 瞬态 */
 function triggerBubblePop(
   bus: AudioBus,
@@ -176,7 +161,7 @@ function triggerBubblePop(
 
   osc.connect(gain);
   gain.connect(bus.dry);
-  disconnectOnEnded(osc, [osc, gain]);
+  disconnectOnEnded(osc, [gain]);
   osc.start(startTime);
   osc.stop(startTime + duration + 0.015);
 }
@@ -204,7 +189,7 @@ function triggerKalimbaNote(
   body.connect(bodyGain);
   bodyGain.connect(bus.dry);
   if (sendWet) bodyGain.connect(bus.wet);
-  disconnectOnEnded(body, [body, bodyGain]);
+  disconnectOnEnded(body, [bodyGain]);
   body.start(startTime);
   body.stop(startTime + decay + 0.03);
 
@@ -220,7 +205,7 @@ function triggerKalimbaNote(
 
   over.connect(overGain);
   overGain.connect(bus.dry);
-  disconnectOnEnded(over, [over, overGain]);
+  disconnectOnEnded(over, [overGain]);
   over.start(startTime);
   over.stop(startTime + 0.16);
 }
@@ -250,7 +235,7 @@ function triggerSoftClick(
   src.connect(filter);
   filter.connect(gain);
   gain.connect(bus.dry);
-  disconnectOnEnded(src, [src, filter, gain]);
+  disconnectOnEnded(src, [filter, gain]);
   src.start(startTime);
   src.stop(startTime + duration + 0.01);
 }
@@ -303,7 +288,7 @@ export function playBumpSound(intensity: number, muted: boolean): void {
   if (!bus) return;
 
   const now = bus.ctx.currentTime;
-  const clamped = Math.min(1, Math.max(0, intensity));
+  const clamped = clamp(intensity, 0, 1);
   const jitter = 0.92 + Math.random() * 0.16;
   const vol = 0.025 + clamped * 0.06;
 
@@ -317,9 +302,10 @@ export function playMergeSound(newTier: number, combo: number, muted: boolean): 
   if (!bus) return;
 
   const now = bus.ctx.currentTime;
-  const stepIndex = Math.min(
+  const stepIndex = clamp(
+    newTier - 1 + Math.min(combo - 1, 4),
+    0,
     PENTATONIC_HZ.length - 1,
-    Math.max(0, newTier - 1 + Math.min(combo - 1, 4)),
   );
   const baseFreq = PENTATONIC_HZ[stepIndex];
   const popScale = Math.max(0.8, 1.16 - (newTier - 1) * 0.045);

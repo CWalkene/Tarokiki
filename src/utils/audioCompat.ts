@@ -54,7 +54,7 @@ export function isIOSLikeDevice(): boolean {
   );
 }
 
-export function getAudioSession(): NavigatorWithAudioSession['audioSession'] | null {
+function getAudioSession(): NavigatorWithAudioSession['audioSession'] | null {
   if (typeof navigator === 'undefined') return null;
   return (navigator as NavigatorWithAudioSession).audioSession ?? null;
 }

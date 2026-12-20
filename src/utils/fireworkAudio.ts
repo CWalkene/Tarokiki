@@ -6,15 +6,14 @@ import lift1 from '../assets/fireworks/lift1.mp3';
 import lift2 from '../assets/fireworks/lift2.mp3';
 import lift3 from '../assets/fireworks/lift3.mp3';
 import { acquirePlaybackAudioSession, releasePlaybackAudioSession } from './audioCompat';
-import { pick, rand } from './random';
-import { sharedAudio } from './sharedAudio';
+import { clamp, pick, rand } from './random';
+import { safeStopAndDisconnect, sharedAudio } from './sharedAudio';
 
 type SoundGroup = 'lift' | 'burst' | 'burstSmall';
 type PlayBufferOptions = {
   volume: number;
   playbackRate: number;
   panX?: number;
-  delaySec?: number;
 };
 
 export interface UnlockGestureOptions {
@@ -153,29 +152,12 @@ export class FireworkSoundEngine {
   private detachGraph(): void {
     this.activeSources.forEach((source) => {
       source.onended = null;
-      try {
-        source.stop();
-      } catch {
-        // 忽略已停止节点
-      }
-      try {
-        source.disconnect();
-      } catch {
-        // 忽略断开异常
-      }
+      safeStopAndDisconnect(source);
     });
     this.activeSources.clear();
 
-    try {
-      this.compressor?.disconnect();
-    } catch {
-      // 忽略断开异常
-    }
-    try {
-      this.masterGain?.disconnect();
-    } catch {
-      // 忽略断开异常
-    }
+    safeStopAndDisconnect(this.compressor);
+    safeStopAndDisconnect(this.masterGain);
 
     this.boundCtx = null;
     this.compressor = null;
@@ -290,19 +272,19 @@ export class FireworkSoundEngine {
     const source = ctx.createBufferSource();
     source.buffer = buffer;
     source.playbackRate.setValueAtTime(
-      Math.max(0.55, Math.min(1.65, options.playbackRate)),
+      clamp(options.playbackRate, 0.55, 1.65),
       ctx.currentTime,
     );
 
     const gain = ctx.createGain();
-    gain.gain.setValueAtTime(Math.max(0, Math.min(1.6, options.volume)), ctx.currentTime);
+    gain.gain.setValueAtTime(clamp(options.volume, 0, 1.6), ctx.currentTime);
 
     const dest = this.compressor ?? ctx.destination;
     let panner: StereoPannerNode | null = null;
     if (typeof ctx.createStereoPanner === 'function') {
       panner = ctx.createStereoPanner();
       panner.pan.setValueAtTime(
-        Math.max(-0.85, Math.min(0.85, options.panX ?? 0)),
+        clamp(options.panX ?? 0, -0.85, 0.85),
         ctx.currentTime,
       );
       source.connect(gain);
@@ -325,9 +307,8 @@ export class FireworkSoundEngine {
       }
     };
 
-    const delaySec = options.delaySec ?? 0;
     try {
-      source.start(delaySec > 0 ? ctx.currentTime + delaySec : 0);
+      source.start(0);
     } catch {
       this.activeSources.delete(source);
       source.onended = null;
@@ -349,7 +330,7 @@ export class FireworkSoundEngine {
 
   public playBurst(panX = 0, scale = 1): void {
     if (!this.enabled) return;
-    const clampedScale = Math.max(0.65, Math.min(1.65, scale));
+    const clampedScale = clamp(scale, 0.65, 1.65);
     const isLarge = clampedScale >= 0.95;
 
     const rate = isLarge

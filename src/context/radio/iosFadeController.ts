@@ -1,7 +1,7 @@
 import type { Track } from '../../types/music';
 import { resolveAsset } from '../../utils/assets';
 import { acquirePlaybackAudioSession, releasePlaybackAudioSession } from '../../utils/audioCompat';
-import { sharedAudio } from '../../utils/sharedAudio';
+import { safeStopAndDisconnect, sharedAudio } from '../../utils/sharedAudio';
 
 const IOS_FADE_SESSION_OWNER = 'radio-ios-fade';
 
@@ -59,17 +59,8 @@ export class IOSFadeController {
       window.clearTimeout(active.timerId);
     }
     active.source.onended = null;
-    try {
-      active.source.stop();
-    } catch {
-      // 忽略已停止节点
-    }
-    try {
-      active.source.disconnect();
-      active.gain.disconnect();
-    } catch {
-      // 忽略断开异常
-    }
+    safeStopAndDisconnect(active.source);
+    safeStopAndDisconnect(active.gain);
   }
 
   public startFade(trackId: string, durationMs: number, hooks: IOSFadeHooks): boolean {

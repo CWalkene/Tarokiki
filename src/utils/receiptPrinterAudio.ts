@@ -1,4 +1,5 @@
-import { sharedAudio } from './sharedAudio';
+import { clamp } from './random';
+import { createWhiteNoiseBuffer, disconnectOnEnded, sharedAudio } from './sharedAudio';
 
 let noiseBuffer: AudioBuffer | null = null;
 let masterBusCtx: AudioContext | null = null;
@@ -8,14 +9,8 @@ function getNoiseBuffer(ctx: AudioContext): AudioBuffer {
   if (noiseBuffer && noiseBuffer.sampleRate === ctx.sampleRate) {
     return noiseBuffer;
   }
-  const length = Math.floor(ctx.sampleRate * 1.0);
-  const buf = ctx.createBuffer(1, length, ctx.sampleRate);
-  const data = buf.getChannelData(0);
-  for (let i = 0; i < length; i += 1) {
-    data[i] = Math.random() * 2 - 1;
-  }
-  noiseBuffer = buf;
-  return buf;
+  noiseBuffer = createWhiteNoiseBuffer(ctx, 1.0);
+  return noiseBuffer;
 }
 
 /** 满幅硬限幅输出总线：将机械与撕纸瞬态推至逼近 0dBFS，压过正常音乐响度同时防止爆音 */
@@ -58,18 +53,6 @@ export function warmUpPrinterAudio(): void {
   void sharedAudio.ensureContext({ fromUserGesture: true });
 }
 
-function disconnectOnEnded(source: AudioScheduledSourceNode, nodes: AudioNode[]): void {
-  source.onended = () => {
-    for (const node of nodes) {
-      try {
-        node.disconnect();
-      } catch {
-        // 忽略已断开节点
-      }
-    }
-  };
-}
-
 /** 实体机械按键按下时的微动开关“咔嗒”声 */
 export function playButtonClickSound(): void {
   const ctx = ensureGestureCtx();
@@ -88,7 +71,7 @@ export function playButtonClickSound(): void {
 
   osc.connect(gain);
   gain.connect(out);
-  disconnectOnEnded(osc, [osc, gain]);
+  disconnectOnEnded(osc, [gain]);
   osc.start(now);
   osc.stop(now + 0.045);
 }
@@ -120,7 +103,7 @@ export function playPrinterStepTick(stepIndex = 0): void {
   osc.connect(lpf);
   lpf.connect(gain);
   gain.connect(out);
-  disconnectOnEnded(osc, [osc, lpf, gain]);
+  disconnectOnEnded(osc, [lpf, gain]);
   osc.start(now);
   osc.stop(now + 0.062);
 
@@ -140,7 +123,7 @@ export function playPrinterStepTick(stepIndex = 0): void {
   noise.connect(bpf);
   bpf.connect(nGain);
   nGain.connect(out);
-  disconnectOnEnded(noise, [noise, bpf, nGain]);
+  disconnectOnEnded(noise, [bpf, nGain]);
   noise.start(now, offset, 0.055);
 }
 
@@ -159,8 +142,8 @@ export function playTearGrain(
 
   const out = getMasterBus(ctx);
   const now = ctx.currentTime;
-  const clampedProgress = Math.max(0, Math.min(1, progress));
-  const clampedVel = Math.max(0.3, Math.min(1.4, velocityNorm));
+  const clampedProgress = clamp(progress, 0, 1);
+  const clampedVel = clamp(velocityNorm, 0.3, 1.4);
   const buf = getNoiseBuffer(ctx);
 
   const grainDur = 0.034 + Math.random() * 0.016;
@@ -184,7 +167,7 @@ export function playTearGrain(
   src.connect(bp);
   bp.connect(gain);
   gain.connect(out);
-  disconnectOnEnded(src, [src, bp, gain]);
+  disconnectOnEnded(src, [bp, gain]);
   src.start(now, startOffset, grainDur + 0.008);
 
   // 锯齿“咔”脆点，增强颗粒冲击感
@@ -200,7 +183,7 @@ export function playTearGrain(
 
     snapOsc.connect(snapGain);
     snapGain.connect(out);
-    disconnectOnEnded(snapOsc, [snapOsc, snapGain]);
+    disconnectOnEnded(snapOsc, [snapGain]);
     snapOsc.start(now);
     snapOsc.stop(now + 0.02);
   }
@@ -231,7 +214,7 @@ export function playTearFinishSnap(fromUserGesture = false): void {
   src.connect(bp);
   bp.connect(gain);
   gain.connect(out);
-  disconnectOnEnded(src, [src, bp, gain]);
+  disconnectOnEnded(src, [bp, gain]);
   src.start(now, Math.random() * 0.8, 0.125);
 }
 
@@ -253,7 +236,7 @@ export function playStampThudSound(): void {
 
   osc.connect(gain);
   gain.connect(out);
-  disconnectOnEnded(osc, [osc, gain]);
+  disconnectOnEnded(osc, [gain]);
   osc.start(now);
   osc.stop(now + 0.11);
 }

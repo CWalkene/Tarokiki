@@ -16,6 +16,59 @@ export interface EnsureAudioContextOptions {
 type ContextListener = (ctx: AudioContext | null) => void;
 type RunningListener = (ctx: AudioContext) => void;
 
+export function isValidAudioResponse(resp: Response): boolean {
+  if (!resp.ok) return false;
+  const contentType = resp.headers.get('content-type')?.toLowerCase() ?? '';
+  return !contentType.includes('text/html');
+}
+
+export function disconnectOnEnded(
+  node: AudioScheduledSourceNode,
+  extraNodes: ReadonlyArray<AudioNode | null | undefined> = [],
+): void {
+  node.onended = () => {
+    try {
+      node.disconnect();
+    } catch {
+      // 忽略已断开节点
+    }
+    for (const extra of extraNodes) {
+      if (!extra || extra === node) continue;
+      try {
+        extra.disconnect();
+      } catch {
+        // 忽略已断开节点
+      }
+    }
+  };
+}
+
+export function createWhiteNoiseBuffer(ctx: AudioContext, durationSeconds: number): AudioBuffer {
+  const length = Math.max(1, Math.floor(ctx.sampleRate * durationSeconds));
+  const buf = ctx.createBuffer(1, length, ctx.sampleRate);
+  const data = buf.getChannelData(0);
+  for (let i = 0; i < length; i += 1) {
+    data[i] = Math.random() * 2 - 1;
+  }
+  return buf;
+}
+
+export function safeStopAndDisconnect(node: AudioNode | null | undefined): void {
+  if (!node) return;
+  if (typeof (node as Partial<AudioScheduledSourceNode>).stop === 'function') {
+    try {
+      (node as AudioScheduledSourceNode).stop();
+    } catch {
+      // 忽略已停止节点
+    }
+  }
+  try {
+    node.disconnect();
+  } catch {
+    // 忽略已断开节点
+  }
+}
+
 class SharedAudioManager {
   private ctx: AudioContext | null = null;
   private primedCtx: AudioContext | null = null;
@@ -252,12 +305,6 @@ class SharedAudioManager {
     }
   }
 
-  private isValidAudioResponse(resp: Response): boolean {
-    if (!resp.ok) return false;
-    const contentType = resp.headers.get('content-type')?.toLowerCase() ?? '';
-    return !contentType.includes('text/html');
-  }
-
   public fetchRawBytes(
     url: string,
     options?: { cacheName?: string; signal?: AbortSignal; storeInMemory?: boolean },
@@ -276,7 +323,7 @@ class SharedAudioManager {
         const cache = await this.openCache(options?.cacheName);
         const cachedResp = await cache?.match(url);
         if (cachedResp) {
-          if (this.isValidAudioResponse(cachedResp)) {
+          if (isValidAudioResponse(cachedResp)) {
             const buf = await cachedResp.arrayBuffer();
             if (buf.byteLength > 0) {
               if (storeInMemory) this.rawCache.set(url, buf);
@@ -287,7 +334,7 @@ class SharedAudioManager {
         }
 
         const resp = await fetch(url, { signal: options?.signal });
-        if (!this.isValidAudioResponse(resp)) return null;
+        if (!isValidAudioResponse(resp)) return null;
         if (cache) {
           void cache.put(url, resp.clone()).catch(() => {});
         }
