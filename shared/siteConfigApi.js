@@ -7,6 +7,7 @@ import {
   getSupabaseConfig,
   isMissingTableError,
   jsonResponse,
+  readJsonSafe,
   supabaseFetch,
 } from './supabaseClient.js';
 
@@ -28,12 +29,7 @@ export async function fetchSiteConfigFromDb(config) {
     `&limit=1`;
   const res = await supabaseFetch(config, query);
   if (!res.ok) {
-    let errBody = null;
-    try {
-      errBody = await res.json();
-    } catch {
-      errBody = null;
-    }
+    const errBody = await readJsonSafe(res);
     if (isMissingTableError(res.status, errBody)) {
       return {
         config: DEFAULT_SITE_CONFIG,
@@ -43,7 +39,7 @@ export async function fetchSiteConfigFromDb(config) {
     }
     throw new Error(`Supabase site_config query failed: ${res.status}`);
   }
-  const rows = await res.json();
+  const rows = await readJsonSafe(res);
   const row = Array.isArray(rows) ? rows[0] : null;
   if (!row) {
     return {

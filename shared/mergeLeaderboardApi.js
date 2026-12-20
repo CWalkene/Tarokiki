@@ -2,18 +2,19 @@ import { fetchAllBannedWords, matchBannedWords } from './bannedWords.js';
 import { normalizeForWordFilter, normalizePlayerKey, validatePlayerName } from './playerNameGuard.js';
 import { fetchSiteConfigFromDb } from './siteConfigApi.js';
 import {
+  MAX_SCORE,
   createSlidingWindowLimiter,
   getClientIp,
   getSupabaseConfig,
   hasJsonContentType,
   isAllowedOrigin,
   jsonResponse,
+  readJsonSafe,
   supabaseFetch,
 } from './supabaseClient.js';
 
 const TOP_LIMIT = 100;
 const MAX_EXACT_RANK = 999;
-const MAX_SCORE = 999999;
 
 const getRateLimiter = createSlidingWindowLimiter({
   maxRequests: 30,
@@ -46,12 +47,7 @@ async function fetchTopEntries(config) {
     `&limit=${TOP_LIMIT}`;
   const res = await supabaseFetch(config, query);
   if (!res.ok) {
-    let errBody = null;
-    try {
-      errBody = await res.json();
-    } catch {
-      errBody = null;
-    }
+    const errBody = await readJsonSafe(res);
     const err = new Error(`Supabase top query failed: ${res.status} ${errBody?.code ?? ''} ${errBody?.message ?? ''}`.trim());
     err.upstreamStatus = res.status;
     err.upstreamCode = typeof errBody?.code === 'string' ? errBody.code : undefined;
@@ -70,7 +66,7 @@ async function fetchPlayerRow(config, nameNorm) {
   const rowRes = await supabaseFetch(config, rowQuery);
   if (!rowRes.ok) return null;
 
-  const rows = await rowRes.json();
+  const rows = await readJsonSafe(rowRes);
   const row = Array.isArray(rows) ? rows[0] : null;
   if (!row || row.is_hidden) return null;
   return row;
@@ -105,7 +101,7 @@ async function resolvePlayerStanding(config, nameNorm, entries, prefetchedRowPro
 
   let rank = null;
   if (aheadRes.ok) {
-    const aheadRows = await aheadRes.json();
+    const aheadRows = await readJsonSafe(aheadRes);
     if (Array.isArray(aheadRows)) {
       rank = aheadRows.length >= MAX_EXACT_RANK ? MAX_EXACT_RANK + 1 : aheadRows.length + 1;
     }
@@ -249,12 +245,7 @@ export async function handleMergeLeaderboardRequest(request, env, options) {
     });
 
     if (!rpcRes.ok) {
-      let errBody = null;
-      try {
-        errBody = await rpcRes.json();
-      } catch {
-        errBody = null;
-      }
+      const errBody = await readJsonSafe(rpcRes);
       if (rpcRes.status === 400 && String(errBody?.message ?? '').includes('BANNED_WORD')) {
         return jsonResponse({ error: 'invalid-name', reason: 'banned-word' }, 400);
       }

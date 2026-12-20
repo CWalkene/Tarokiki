@@ -1,10 +1,10 @@
 export const MANAGED_TOOL_IDS = [
   'new-year-2027',
-  'ambient-noise',
-  'feiba-pomodoro',
-  'radix-lab',
-  'receipt-printer',
   'merge-tarokiki',
+  'receipt-printer',
+  'feiba-pomodoro',
+  'ambient-noise',
+  'radix-lab',
 ];
 
 export const SITE_CONFIG_KEY = 'global';
@@ -29,7 +29,7 @@ function normalizeToolOrder(rawOrder) {
   return result;
 }
 
-export function createDefaultSiteConfig() {
+function createDefaultSiteConfig() {
   const tools = {};
   for (const id of MANAGED_TOOL_IDS) {
     tools[id] = {

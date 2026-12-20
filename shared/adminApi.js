@@ -11,12 +11,12 @@ import {
   validatePlayerName,
 } from './playerNameGuard.js';
 import {
-  DEFAULT_SITE_CONFIG,
   SITE_CONFIG_KEY,
   sanitizeSiteConfig,
 } from './siteConfig.js';
 import { fetchSiteConfigFromDb } from './siteConfigApi.js';
 import {
+  MAX_SCORE,
   createSlidingWindowLimiter,
   getClientIp,
   getSupabaseConfig,
@@ -26,11 +26,11 @@ import {
   isMissingTableError,
   jsonResponse,
   parseContentRangeTotal,
+  readJsonSafe,
   resolveEnvValue,
   supabaseFetch,
 } from './supabaseClient.js';
 
-const MAX_SCORE = 999999;
 const MAX_PAGE_SIZE = 100;
 const ALLOWED_METHODS_HEADERS = {
   Allow: 'GET, POST, OPTIONS',
@@ -75,14 +75,6 @@ async function verifyAdminToken(provided, expected) {
   return diff === 0;
 }
 
-async function readJsonSafe(res) {
-  try {
-    return await res.json();
-  } catch {
-    return null;
-  }
-}
-
 function mapAdminLeaderboardRow(row) {
   return {
     nameNorm: String(row.name_norm ?? ''),
@@ -105,52 +97,23 @@ async function countTableRows(config, table, filter = '', selectCol = '*') {
     method: 'GET',
     headers: { Prefer: 'count=exact' },
   });
-  if (res.ok) {
-    const total = parseContentRangeTotal(res.headers.get('Content-Range'));
-    if (total !== null) {
-      return { ready: true, count: total };
-    }
-  } else {
+  if (!res.ok) {
     const errBody = await readJsonSafe(res);
     if (isMissingTableError(res.status, errBody)) {
       return { ready: false, count: 0 };
     }
+    throw new Error(`Supabase COUNT ${table} failed: ${res.status} ${errBody?.code ?? ''}`.trim());
   }
-
-  // 回退：按页拉取主键列计数，避开部分边缘运行时对 limit=0 / Content-Range 的兼容问题及 PostgREST 1000 行上限
-  const pageSize = 500;
-  const maxRows = 20000;
-  const orderClause =
-    selectCol && selectCol !== '*' ? `&order=${encodeURIComponent(selectCol)}.asc` : '';
-  let totalCount = 0;
-  for (let offset = 0; offset < maxRows; offset += pageSize) {
-    const fallbackQuery = `/rest/v1/${table}?select=${selectCol}${filter ? `&${filter}` : ''}${orderClause}&limit=${pageSize}&offset=${offset}`;
-    const fbRes = await supabaseFetch(config, fallbackQuery, { method: 'GET' });
-    if (!fbRes.ok) {
-      const fbErr = await readJsonSafe(fbRes);
-      if (isMissingTableError(fbRes.status, fbErr)) {
-        return { ready: false, count: 0 };
-      }
-      throw new Error(
-        `Supabase COUNT ${table} failed: ${res.status}/${fbRes.status} ${fbErr?.code ?? ''}`.trim(),
-      );
-    }
-    const rows = await readJsonSafe(fbRes);
-    const pageLen = Array.isArray(rows) ? rows.length : 0;
-    totalCount += pageLen;
-    if (pageLen < pageSize) {
-      break;
-    }
+  const total = parseContentRangeTotal(res.headers.get('Content-Range'));
+  if (total === null) {
+    console.warn(`[admin/status] Missing Content-Range header for ${table}`);
+    throw new Error(`Supabase COUNT ${table} missing Content-Range header`);
   }
-  return {
-    ready: true,
-    count: totalCount,
-  };
+  return { ready: true, count: total };
 }
 
 async function fetchAdminStatus(config) {
   const status = {
-    serverTimeMs: Date.now(),
     supabaseConfigured: Boolean(config),
     tables: {
       leaderboard: { ready: false, total: 0, visible: 0, hidden: 0, topScore: 0 },
@@ -347,7 +310,7 @@ async function handleLeaderboardUpdate(config, body) {
     return jsonResponse({ item: mapAdminLeaderboardRow(updated), method: 'patch' }, 200);
   }
 
-  // 主键发生变化（改名）：优先调用事务 RPC，未创建时自动回退至安全 REST 替换
+  // 主键发生变化（改名）：统一通过事务 RPC 原子执行，避免非原子插入+删除造成双份数据
   const rpcRes = await supabaseFetch(config, '/rest/v1/rpc/admin_rename_merge_player', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -375,76 +338,10 @@ async function handleLeaderboardUpdate(config, body) {
   if (rpcMsg.includes('NOT_FOUND')) {
     return jsonResponse({ error: 'not-found' }, 404);
   }
-  if (!isMissingFunctionError(rpcRes.status, rpcErr)) {
-    throw new Error(`Supabase rename RPC failed: ${rpcRes.status}`);
+  if (isMissingFunctionError(rpcRes.status, rpcErr)) {
+    return jsonResponse({ error: 'function-missing', function: 'admin_rename_merge_player' }, 503);
   }
-
-  // REST 安全回退：先查目标冲突与原记录
-  const [oldRes, conflictRes] = await Promise.all([
-    supabaseFetch(
-      config,
-      `/rest/v1/merge_leaderboard?select=name_norm,display_name,score,is_hidden,updated_at&name_norm=eq.${encodeURIComponent(targetNorm)}&limit=1`,
-    ),
-    supabaseFetch(
-      config,
-      `/rest/v1/merge_leaderboard?select=name_norm&name_norm=eq.${encodeURIComponent(nextNorm)}&limit=1`,
-    ),
-  ]);
-  if (!oldRes.ok || !conflictRes.ok) {
-    throw new Error('Supabase rename precheck failed');
-  }
-  const oldRows = await readJsonSafe(oldRes);
-  const oldRow = Array.isArray(oldRows) ? oldRows[0] : null;
-  if (!oldRow) {
-    return jsonResponse({ error: 'not-found' }, 404);
-  }
-  const conflictRows = await readJsonSafe(conflictRes);
-  if (Array.isArray(conflictRows) && conflictRows.length > 0) {
-    return jsonResponse({ error: 'name-conflict' }, 409);
-  }
-
-  const newRowPayload = {
-    name_norm: nextNorm,
-    display_name: nextDisplayName,
-    score: patch.score ?? Number(oldRow.score ?? 0),
-    is_hidden: patch.is_hidden ?? Boolean(oldRow.is_hidden),
-    updated_at: oldRow.updated_at ?? new Date().toISOString(),
-  };
-
-  const insertRes = await supabaseFetch(config, '/rest/v1/merge_leaderboard', {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Prefer: 'return=representation',
-    },
-    body: JSON.stringify(newRowPayload),
-  });
-  if (!insertRes.ok) {
-    const insertErr = await readJsonSafe(insertRes);
-    if (insertRes.status === 409 || String(insertErr?.code ?? '') === '23505') {
-      return jsonResponse({ error: 'name-conflict' }, 409);
-    }
-    throw new Error(`Supabase rename insert failed: ${insertRes.status}`);
-  }
-  const insertedRows = await readJsonSafe(insertRes);
-  const inserted = Array.isArray(insertedRows) ? insertedRows[0] : newRowPayload;
-
-  const deleteRes = await supabaseFetch(
-    config,
-    `/rest/v1/merge_leaderboard?name_norm=eq.${encodeURIComponent(targetNorm)}`,
-    { method: 'DELETE' },
-  );
-  if (!deleteRes.ok) {
-    // 尽力回滚新建的记录，防止出现双份数据
-    await supabaseFetch(
-      config,
-      `/rest/v1/merge_leaderboard?name_norm=eq.${encodeURIComponent(nextNorm)}`,
-      { method: 'DELETE' },
-    );
-    throw new Error(`Supabase rename cleanup failed: ${deleteRes.status}`);
-  }
-
-  return jsonResponse({ item: mapAdminLeaderboardRow(inserted), method: 'rest-fallback' }, 200);
+  throw new Error(`Supabase rename RPC failed: ${rpcRes.status}`);
 }
 
 async function handleLeaderboardCreate(config, body) {
@@ -812,10 +709,6 @@ export async function handleAdminRequest(request, env, options) {
         return await handleLeaderboardBulkHide(config, body);
       case 'leaderboard.scan':
         return await handleLeaderboardScan(config);
-      case 'bannedWords.list': {
-        const data = await fetchAllBannedWords(config);
-        return jsonResponse(data, 200);
-      }
       case 'bannedWords.upsert':
         return await handleBannedWordUpsert(config, body);
       case 'bannedWords.bulkAdd':
@@ -824,10 +717,6 @@ export async function handleAdminRequest(request, env, options) {
         return await handleBannedWordDelete(config, body);
       case 'bannedWords.test':
         return await handleBannedWordTest(config, body);
-      case 'siteConfig.get': {
-        const data = await fetchSiteConfigFromDb(config);
-        return jsonResponse(data, 200);
-      }
       case 'siteConfig.save':
         return await handleSiteConfigSave(config, body);
       default:
@@ -838,5 +727,3 @@ export async function handleAdminRequest(request, env, options) {
     return jsonResponse({ error: 'upstream-error' }, 502);
   }
 }
-
-export { DEFAULT_SITE_CONFIG };

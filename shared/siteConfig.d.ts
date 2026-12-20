@@ -49,5 +49,4 @@ export const MANAGED_TOOL_IDS: readonly ManagedToolId[];
 export const SITE_CONFIG_KEY: string;
 export const DEFAULT_SITE_CONFIG: SiteConfig;
 
-export function createDefaultSiteConfig(): SiteConfig;
 export function sanitizeSiteConfig(raw: unknown): SiteConfig;

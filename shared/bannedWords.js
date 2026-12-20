@@ -1,5 +1,5 @@
 import { normalizeForWordFilter, normalizePlayerKey } from './playerNameGuard.js';
-import { isMissingTableError, supabaseFetch } from './supabaseClient.js';
+import { isMissingTableError, readJsonSafe, supabaseFetch } from './supabaseClient.js';
 
 export function cleanWord(raw) {
   if (typeof raw !== 'string') return '';
@@ -47,18 +47,13 @@ export async function fetchAllBannedWords(config) {
       `/rest/v1/merge_banned_words?select=word,category,exact_only,created_at&order=created_at.desc,word.asc&limit=${BANNED_WORDS_PAGE_SIZE}&offset=${offset}`,
     );
     if (!res.ok) {
-      let errBody = null;
-      try {
-        errBody = await res.json();
-      } catch {
-        errBody = null;
-      }
+      const errBody = await readJsonSafe(res);
       if (offset === 0 && isMissingTableError(res.status, errBody)) {
         return { tableReady: false, items: [] };
       }
       throw new Error(`Supabase banned words query failed: ${res.status}`);
     }
-    const rows = await res.json();
+    const rows = await readJsonSafe(res);
     if (!Array.isArray(rows) || rows.length === 0) {
       break;
     }

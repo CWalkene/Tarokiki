@@ -95,11 +95,9 @@ export function normalizeForWordFilter(name) {
 }
 
 /**
- * 校验昵称是否可用（前后端共用）。
- * 前端仅执行轻量格式与外链校验，不携带大体积敏感词表；
- * 服务端可通过 options.hasBannedWord 接入开源词库（如 DFA / mint-filter）或数据库词表。
+ * 校验昵称是否可用（前后端共用，仅执行轻量格式与外链校验；敏感词过滤由服务端数据库词表负责）。
  */
-export function validatePlayerName(raw, options) {
+export function validatePlayerName(raw) {
   const name = sanitizePlayerName(raw);
   if (!name) {
     return { ok: false, reason: 'empty' };
@@ -119,13 +117,6 @@ export function validatePlayerName(raw, options) {
   }
   if (SPAM_LINK_RE.test(normalizedKey) || hasContactNumber(normalizedKey)) {
     return { ok: false, reason: 'spam-link' };
-  }
-
-  if (options && typeof options.hasBannedWord === 'function') {
-    const compact = normalizeForWordFilter(name);
-    if (options.hasBannedWord(compact, normalizedKey)) {
-      return { ok: false, reason: 'banned-word' };
-    }
   }
 
   return {

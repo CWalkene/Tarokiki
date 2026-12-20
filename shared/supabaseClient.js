@@ -1,12 +1,14 @@
-export const UPSTREAM_TIMEOUT_MS = 8000;
+const UPSTREAM_TIMEOUT_MS = 8000;
 
-export const JSON_HEADERS = {
+export const MAX_SCORE = 999999;
+
+const JSON_HEADERS = {
   'Content-Type': 'application/json; charset=utf-8',
   'Cache-Control': 'no-store, no-cache, must-revalidate, max-age=0',
   'CDN-Cache-Control': 'no-store',
 };
 
-export const ALLOWED_ORIGIN_HOSTS = new Set([
+const ALLOWED_ORIGIN_HOSTS = new Set([
   'tarokiki.cn',
   'www.tarokiki.cn',
 ]);
@@ -171,15 +173,6 @@ export function createSlidingWindowLimiter({ maxRequests, windowMs, maxEntries =
     buckets.set(key, timestamps);
   }
 
-  function check(key, now = Date.now()) {
-    const active = getActiveTimestamps(key, now);
-    if (active.length >= maxRequests) {
-      const retryAfter = Math.max(1, Math.ceil((active[0] + windowMs - now) / 1000));
-      return { allowed: false, retryAfter };
-    }
-    return { allowed: true, retryAfter: 0 };
-  }
-
   function consume(key, now = Date.now()) {
     const active = getActiveTimestamps(key, now);
     if (active.length >= maxRequests) {
@@ -191,20 +184,11 @@ export function createSlidingWindowLimiter({ maxRequests, windowMs, maxEntries =
     return { allowed: true, retryAfter: 0 };
   }
 
-  function record(key, now = Date.now()) {
-    const active = getActiveTimestamps(key, now);
-    if (active.length >= maxRequests) {
-      active.shift();
-    }
-    active.push(now);
-    saveTimestamps(key, active);
-  }
-
   function reset(key) {
     buckets.delete(key);
   }
 
-  return { check, consume, record, reset };
+  return { consume, reset };
 }
 
 export function resolveEnvValue(env, key) {
@@ -230,7 +214,7 @@ export function getSupabaseConfig(env) {
   return { url: rawUrl, secretKey };
 }
 
-export function buildSupabaseHeaders(secretKey, extra = {}) {
+function buildSupabaseHeaders(secretKey, extra = {}) {
   const headers = {
     apikey: secretKey,
     Accept: 'application/json',
@@ -255,6 +239,14 @@ export async function supabaseFetch(config, path, init = {}) {
     });
   } finally {
     clearTimeout(timer);
+  }
+}
+
+export async function readJsonSafe(res) {
+  try {
+    return await res.json();
+  } catch {
+    return null;
   }
 }
 
