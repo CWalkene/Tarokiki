@@ -104,72 +104,65 @@ export const ToolsPage: React.FC = () => {
           const toolCfg = siteConfig.tools[tool.id];
           const isPinned = Boolean(toolCfg?.pinned);
           const inMaintenance = Boolean(toolCfg?.maintenance);
-          const maintenanceNote = isEn
-            ? toolCfg?.maintenanceNoteEn || toolCfg?.maintenanceNoteZh || 'Under maintenance'
-            : toolCfg?.maintenanceNoteZh || toolCfg?.maintenanceNoteEn || '维护中';
 
-          if (inMaintenance) {
-            return (
-              <div
-                key={tool.id}
-                aria-disabled="true"
-                className="glass-card relative flex items-center justify-between gap-4 rounded-[1.5rem] px-6 py-5 opacity-75"
-              >
-                <span className="absolute -top-2.5 left-5 inline-flex items-center gap-1 rounded-full border border-[#e6be73]/75 bg-[#fff8e8] px-2.5 py-0.5 text-[11px] font-medium tracking-wide text-[#9a6318]">
-                  <span>{isEn ? 'Maintenance' : '维护中'}</span>
-                </span>
-                <div className="min-w-0">
-                  <p className="font-script truncate text-[19px] leading-tight tracking-[0.04em] text-[var(--color-ink-soft)]">
-                    {tool.subtitle}
-                  </p>
-                  <h2 className="font-countdown-num mt-1 truncate text-xl font-semibold tracking-wide text-[var(--color-ink)]/80">
-                    {tool.title}
-                  </h2>
-                  <p className="mt-1 truncate text-[11px] text-[var(--color-ink-soft)]">
-                    {maintenanceNote}
-                  </p>
-                </div>
-              </div>
-            );
-          }
-
+          // 固定外层容器承载入场动画，避免维护态 opacity-75 跳变及配置切换时重挂载重播动画
           return (
-            <Link
-              key={tool.id}
-              to={tool.to}
-              data-portal-to={tool.usePortalTransition ? tool.to : undefined}
-              onClick={() => {
-                if (tool.id === 'new-year-2027') {
-                  warmUpFireworkAudioFromUserGesture();
-                  prepareFadeOut(true);
-                }
-              }}
-              onMouseEnter={() => void preloadRoute(tool.to)}
-              onFocus={() => void preloadRoute(tool.to)}
-              className={`glass-card group relative flex items-center justify-between gap-4 rounded-[1.5rem] px-6 py-5 transition-all duration-300 hover:-translate-y-0.5 hover:shadow-[0_20px_44px_-20px_rgba(184,154,196,0.44)] ${
-                isPinned ? '!border-2 !border-[var(--color-rose)]/85' : ''
-              }`}
-            >
-              {isPinned && (
-                <span className="absolute -top-2.5 left-5 inline-flex items-center gap-1 rounded-full border border-[var(--color-rose)]/65 bg-[var(--color-cream)] px-2.5 py-0.5 text-[11px] font-medium tracking-wide text-[var(--color-rose-deep)]">
-                  <Pin className="h-3 w-3 rotate-45" aria-hidden="true" />
-                  <span>{t.tools.featuredBadge}</span>
-                </span>
-              )}
-              <div className="min-w-0">
-                <p className="font-script truncate text-[19px] leading-tight tracking-[0.04em] text-[var(--color-rose-deep)]/85">
-                  {tool.subtitle}
-                </p>
-                <h2 className="font-countdown-num mt-1 truncate text-xl font-semibold tracking-wide text-[var(--color-ink)] transition-colors group-hover:text-[var(--color-rose-deep)]">
-                  {tool.title}
-                </h2>
-              </div>
+            <div key={tool.id} className="flex min-w-0">
+              {inMaintenance ? (
+                <div
+                  aria-disabled="true"
+                  className="glass-card relative flex w-full items-center justify-between gap-4 rounded-[1.5rem] px-6 py-5 opacity-75"
+                >
+                  <span className="absolute -top-2.5 left-5 inline-flex items-center gap-1 rounded-full border border-[#e6be73]/75 bg-[#fff8e8] px-2.5 py-0.5 text-[11px] font-medium tracking-wide text-[#9a6318]">
+                    <span>{isEn ? 'Maintenance' : '维护中'}</span>
+                  </span>
+                  <div className="min-w-0">
+                    <p className="font-script truncate text-[19px] leading-tight tracking-[0.04em] text-[var(--color-ink-soft)]">
+                      {tool.subtitle}
+                    </p>
+                    <h2 className="font-countdown-num mt-1 truncate text-xl font-semibold tracking-wide text-[var(--color-ink)]/80">
+                      {tool.title}
+                    </h2>
+                  </div>
+                </div>
+              ) : (
+                <Link
+                  to={tool.to}
+                  data-portal-to={tool.usePortalTransition ? tool.to : undefined}
+                  onClick={() => {
+                    if (tool.id === 'new-year-2027') {
+                      warmUpFireworkAudioFromUserGesture();
+                      prepareFadeOut(true);
+                    }
+                  }}
+                  onMouseEnter={() => void preloadRoute(tool.to)}
+                  onFocus={() => void preloadRoute(tool.to)}
+                  className={`glass-card group relative flex w-full items-center justify-between gap-4 rounded-[1.5rem] px-6 py-5 transition-all duration-300 hover:-translate-y-0.5 hover:shadow-[0_20px_44px_-20px_rgba(184,154,196,0.44)] ${
+                    isPinned ? '!border-2 !border-[var(--color-rose)]/85' : ''
+                  }`}
+                >
+                  {isPinned && (
+                    <span className="absolute -top-2.5 left-5 inline-flex items-center gap-1 rounded-full border border-[var(--color-rose)]/65 bg-[var(--color-cream)] px-2.5 py-0.5 text-[11px] font-medium tracking-wide text-[var(--color-rose-deep)]">
+                      <Pin className="h-3 w-3 rotate-45" aria-hidden="true" />
+                      <span>{t.tools.featuredBadge}</span>
+                    </span>
+                  )}
+                  <div className="min-w-0">
+                    <p className="font-script truncate text-[19px] leading-tight tracking-[0.04em] text-[var(--color-rose-deep)]/85">
+                      {tool.subtitle}
+                    </p>
+                    <h2 className="font-countdown-num mt-1 truncate text-xl font-semibold tracking-wide text-[var(--color-ink)] transition-colors group-hover:text-[var(--color-rose-deep)]">
+                      {tool.title}
+                    </h2>
+                  </div>
 
-              <span className="inline-flex shrink-0 items-center gap-1 text-xs font-semibold text-[var(--color-rose-deep)]">
-                <span>{t.tools.enterCta}</span>
-                <ArrowUpRight className="h-4 w-4 transition-transform duration-300 group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
-              </span>
-            </Link>
+                  <span className="inline-flex shrink-0 items-center gap-1 text-xs font-semibold text-[var(--color-rose-deep)]">
+                    <span>{t.tools.enterCta}</span>
+                    <ArrowUpRight className="h-4 w-4 transition-transform duration-300 group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
+                  </span>
+                </Link>
+              )}
+            </div>
           );
         })}
       </section>

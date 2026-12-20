@@ -36,8 +36,6 @@ export function createDefaultSiteConfig() {
       visible: true,
       pinned: id === 'new-year-2027',
       maintenance: false,
-      maintenanceNoteZh: '',
-      maintenanceNoteEn: '',
     };
   }
   return {
@@ -122,8 +120,6 @@ export function sanitizeSiteConfig(raw) {
       visible: typeof entry.visible === 'boolean' ? entry.visible : true,
       pinned: hasExplicitPinned ? Boolean(entry.pinned) : id === 'new-year-2027',
       maintenance: typeof entry.maintenance === 'boolean' ? entry.maintenance : false,
-      maintenanceNoteZh: cleanText(entry.maintenanceNoteZh, 80),
-      maintenanceNoteEn: cleanText(entry.maintenanceNoteEn, 120),
     };
   }
 

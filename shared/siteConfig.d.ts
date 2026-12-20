@@ -24,8 +24,6 @@ export interface SiteToolConfig {
   visible: boolean;
   pinned: boolean;
   maintenance: boolean;
-  maintenanceNoteZh: string;
-  maintenanceNoteEn: string;
 }
 
 export interface SiteConfig {

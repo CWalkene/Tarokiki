@@ -500,28 +500,6 @@ export const AdminSiteConfigTab: React.FC<AdminSiteConfigTabProps> = ({
             />
           </div>
         </div>
-        {item.maintenance && (
-          <input
-            type="text"
-            value={item.maintenanceNoteZh}
-            readOnly={isOverlay}
-            tabIndex={isOverlay ? -1 : 0}
-            onChange={
-              isOverlay
-                ? undefined
-                : (e) =>
-                    setDraft((d) => ({
-                      ...d,
-                      tools: {
-                        ...d.tools,
-                        [id]: { ...d.tools[id], maintenanceNoteZh: e.target.value },
-                      },
-                    }))
-            }
-            placeholder="维护说明（中文）"
-            className="w-full rounded-xl border border-[var(--color-line)] bg-white/95 px-3 py-1.5 text-[11px] outline-none focus:border-[var(--color-rose)]"
-          />
-        )}
       </>
     );
   };
