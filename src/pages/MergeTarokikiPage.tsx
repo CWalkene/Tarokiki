@@ -695,6 +695,21 @@ export const MergeTarokikiPage: React.FC = () => {
     };
   }, [submitScoreForRound, syncHudFromWorld]);
 
+  // 阻止 iOS Safari 长按画布时弹出选中放大镜与拷贝菜单（须为非 passive 监听）
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const prevent = (e: Event) => {
+      e.preventDefault();
+    };
+    canvas.addEventListener('touchstart', prevent, { passive: false });
+    canvas.addEventListener('selectstart', prevent);
+    return () => {
+      canvas.removeEventListener('touchstart', prevent);
+      canvas.removeEventListener('selectstart', prevent);
+    };
+  }, []);
+
   const clientXToWorldX = (clientX: number): number | null => {
     const canvas = canvasRef.current;
     if (!canvas) return null;
@@ -716,6 +731,9 @@ export const MergeTarokikiPage: React.FC = () => {
     if (e.pointerType === 'mouse' && e.button !== 0) return;
     if (worldRef.current.gameOver) return;
 
+    if (e.pointerType !== 'mouse') {
+      window.getSelection()?.removeAllRanges();
+    }
     warmUpMergeAudio();
     const wx = clientXToWorldX(e.clientX);
     if (wx !== null) {
@@ -810,7 +828,7 @@ export const MergeTarokikiPage: React.FC = () => {
   return (
     <div className="relative z-10 flex flex-1 flex-col pt-3 pb-[calc(5.25rem+env(safe-area-inset-bottom,0px))] md:pt-7 md:pb-12">
       {/* 顶部返回与快捷控制 */}
-      <div className="page-rise flex items-center justify-between gap-2">
+      <div className="page-rise flex select-none items-center justify-between gap-2 [-webkit-touch-callout:none] [-webkit-user-select:none] [&_*]:select-none [&_*]:[-webkit-touch-callout:none] [&_*]:[-webkit-user-select:none]">
         <Link
           to="/tools"
           className="glass-card inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-3.5 py-2 text-xs font-medium text-[var(--color-ink-soft)] transition-all hover:-translate-x-0.5 hover:text-[var(--color-ink)] sm:px-4 sm:text-[13px]"
@@ -857,7 +875,7 @@ export const MergeTarokikiPage: React.FC = () => {
         aria-label={t.mergeTarokiki.title}
         className="mx-auto mt-2.5 flex w-full flex-1 flex-col items-center sm:mt-4 md:mt-5"
       >
-        <header className="page-rise text-center [--page-rise-delay:60ms]">
+        <header className="page-rise select-none text-center [-webkit-touch-callout:none] [-webkit-user-select:none] [--page-rise-delay:60ms] [&_*]:select-none [&_*]:[-webkit-touch-callout:none] [&_*]:[-webkit-user-select:none]">
           <p className="eyebrow inline-flex items-center gap-2">
             <StarSparkle size={12} className="text-[var(--color-rose)]" />
             <span>{t.mergeTarokiki.eyebrow}</span>
@@ -868,7 +886,7 @@ export const MergeTarokikiPage: React.FC = () => {
         </header>
 
         <div className="relative mt-2.5 flex w-full justify-center sm:mt-3.5 xl:mt-4">
-          <div className="flex w-full max-w-[400px] flex-col items-center">
+          <div className="flex w-full max-w-[400px] select-none flex-col items-center [-webkit-touch-callout:none] [-webkit-user-select:none] [&_*]:select-none [&_*]:[-webkit-touch-callout:none] [&_*]:[-webkit-user-select:none] [&_input]:select-text [&_input]:[-webkit-touch-callout:default] [&_input]:[-webkit-user-select:text]">
             {/* 常驻全网榜首横条：完整展示冠军昵称与分数，不挤压下方计分卡 */}
             {!leaderboardHidden && (
             <button
@@ -942,7 +960,7 @@ export const MergeTarokikiPage: React.FC = () => {
                     src={resolveAsset(nextCfg.imagePath)}
                     alt={t.mergeTarokiki.tierAlt(hud.nextTier)}
                     draggable={false}
-                    className="h-full w-full rounded-full object-cover"
+                    className="pointer-events-none h-full w-full rounded-full object-cover"
                   />
                 </div>
               </div>
@@ -961,8 +979,9 @@ export const MergeTarokikiPage: React.FC = () => {
               onPointerUp={(e) => finishPointer(e, false)}
               onPointerCancel={(e) => finishPointer(e, true)}
               onContextMenu={(e) => e.preventDefault()}
+              onDragStart={(e) => e.preventDefault()}
               onKeyDown={handleKeyDown}
-              className="block aspect-[400/560] w-full cursor-crosshair touch-none select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--color-rose)]"
+              className="block aspect-[400/560] w-full cursor-crosshair touch-none select-none [-webkit-touch-callout:none] [-webkit-user-select:none] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--color-rose)]"
             />
 
             {/* 结算遮罩 */}
@@ -993,7 +1012,7 @@ export const MergeTarokikiPage: React.FC = () => {
                       src={resolveAsset(highestCfg.imagePath)}
                       alt={t.mergeTarokiki.tierAlt(hud.highestTier)}
                       draggable={false}
-                      className="h-full w-full object-cover"
+                      className="pointer-events-none h-full w-full object-cover"
                     />
                   </div>
                   <div className="text-left">
