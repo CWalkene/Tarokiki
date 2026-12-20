@@ -861,16 +861,19 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
             </div>
           </div>
 
-          <p className="font-body mt-4 text-center text-[11px] tracking-wide text-[var(--color-ink-mute)]/70">
-            <a
-              href="https://beian.miit.gov.cn/"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="select-none transition-colors hover:text-[var(--color-ink-soft)]"
-            >
-              粤ICP备2026210615号
-            </a>
-          </p>
+          <div className="font-body mt-4 select-none space-y-1.5 text-center text-[11px] leading-relaxed tracking-wide text-[var(--color-ink-mute)]/70">
+            <p>{t.footer.copyrightNotice}</p>
+            <p>
+              <a
+                href="https://beian.miit.gov.cn/"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="transition-colors hover:text-[var(--color-ink-soft)]"
+              >
+                粤ICP备2026210615号
+              </a>
+            </p>
+          </div>
         </div>
         </footer>
       )}

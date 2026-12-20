@@ -38,6 +38,7 @@ export interface TranslationDictionary {
     bilibiliProfile: string;
     qqmusicArtist: string;
     neteaseArtist: string;
+    copyrightNotice: string;
   };
   home: {
     liveCta: string;
@@ -448,6 +449,7 @@ export const TRANSLATIONS: Record<Locale, TranslationDictionary> = {
       bilibiliProfile: 'Bilibili 个人空间',
       qqmusicArtist: 'QQ 音乐艺人页',
       neteaseArtist: '网易云音乐艺人页',
+      copyrightNotice: '音乐与影像等物料版权归原版权方所有',
     },
     home: {
       liveCta: '演出',
@@ -880,6 +882,8 @@ export const TRANSLATIONS: Record<Locale, TranslationDictionary> = {
       bilibiliProfile: 'Bilibili Profile',
       qqmusicArtist: 'QQ Music Artist Page',
       neteaseArtist: 'NetEase Cloud Music',
+      copyrightNotice:
+        'All music, video, and visual copyrights belong to their respective owners',
     },
     home: {
       liveCta: 'Live',
