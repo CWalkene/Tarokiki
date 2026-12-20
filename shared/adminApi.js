@@ -120,22 +120,40 @@ function matchBannedWords(displayName, bannedWords) {
   return matched;
 }
 
-async function countTableRows(config, table, filter = '') {
-  const query = `/rest/v1/${table}?select=*${filter ? `&${filter}` : ''}&limit=0`;
+async function countTableRows(config, table, filter = '', selectCol = '*') {
+  const query = `/rest/v1/${table}?select=${selectCol}${filter ? `&${filter}` : ''}&limit=0`;
   const res = await supabaseFetch(config, query, {
     method: 'GET',
     headers: { Prefer: 'count=exact' },
   });
-  if (!res.ok) {
+  if (res.ok) {
+    const total = parseContentRangeTotal(res.headers.get('Content-Range'));
+    if (total !== null) {
+      return { ready: true, count: total };
+    }
+  } else {
     const errBody = await readJsonSafe(res);
     if (isMissingTableError(res.status, errBody)) {
       return { ready: false, count: 0 };
     }
-    throw new Error(`Supabase COUNT ${table} failed: ${res.status}`);
   }
+
+  // 回退：直接拉取主键列计数，避开部分边缘运行时对 limit=0 / Content-Range 的兼容问题
+  const fallbackQuery = `/rest/v1/${table}?select=${selectCol}${filter ? `&${filter}` : ''}&limit=5000`;
+  const fbRes = await supabaseFetch(config, fallbackQuery, { method: 'GET' });
+  if (!fbRes.ok) {
+    const fbErr = await readJsonSafe(fbRes);
+    if (isMissingTableError(fbRes.status, fbErr)) {
+      return { ready: false, count: 0 };
+    }
+    throw new Error(
+      `Supabase COUNT ${table} failed: ${res.status}/${fbRes.status} ${fbErr?.code ?? ''}`.trim(),
+    );
+  }
+  const rows = await readJsonSafe(fbRes);
   return {
     ready: true,
-    count: parseContentRangeTotal(res.headers.get('Content-Range')) ?? 0,
+    count: Array.isArray(rows) ? rows.length : 0,
   };
 }
 
@@ -151,16 +169,23 @@ async function fetchAdminStatus(config) {
   };
   if (!config) return status;
 
-  const [lbTotal, lbHidden, topRes, wordsCount, cfgResult] = await Promise.allSettled([
-    countTableRows(config, 'merge_leaderboard'),
-    countTableRows(config, 'merge_leaderboard', 'is_hidden=eq.true'),
+  // 分两小批执行，避免边缘运行时单次并发出网连接过多导致偶发失败
+  const [lbTotal, lbHidden, topRes] = await Promise.allSettled([
+    countTableRows(config, 'merge_leaderboard', '', 'name_norm'),
+    countTableRows(config, 'merge_leaderboard', 'is_hidden=eq.true', 'name_norm'),
     supabaseFetch(
       config,
       '/rest/v1/merge_leaderboard?select=score&is_hidden=eq.false&order=score.desc&limit=1',
     ),
-    countTableRows(config, 'merge_banned_words'),
+  ]);
+  const [wordsCount, cfgResult] = await Promise.allSettled([
+    countTableRows(config, 'merge_banned_words', '', 'word'),
     fetchSiteConfigFromDb(config),
   ]);
+
+  if (wordsCount.status === 'rejected') {
+    console.error('[admin/status] merge_banned_words failed:', wordsCount.reason);
+  }
 
   if (lbTotal.status === 'fulfilled' && lbTotal.value.ready) {
     const total = lbTotal.value.count;
