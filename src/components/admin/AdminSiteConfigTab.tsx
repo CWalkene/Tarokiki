@@ -1,11 +1,10 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Link } from 'react-router-dom';
 import {
   AlertCircle,
   ArrowUpRight,
   Check,
-  ChevronDown,
-  ChevronUp,
   GripVertical,
   Loader2,
   Megaphone,
@@ -22,6 +21,7 @@ import {
   formatAdminError,
 } from '../../utils/adminApi';
 import { AdminCheckbox } from './AdminCheckbox';
+import { useSortableGrid } from './useSortableGrid';
 import {
   DEFAULT_SITE_CONFIG,
   type ManagedToolId,
@@ -58,112 +58,48 @@ export const AdminSiteConfigTab: React.FC<AdminSiteConfigTabProps> = ({
   const [updatedAt, setUpdatedAt] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
-  const [draggingId, setDraggingId] = useState<ManagedToolId | null>(null);
-  const [dropTargetId, setDropTargetId] = useState<ManagedToolId | null>(null);
 
-  const handleRefs = useRef<Partial<Record<ManagedToolId, HTMLButtonElement | null>>>({});
   const pinnedToolId = draft.toolOrder.find((id) => draft.tools[id]?.pinned) ?? null;
 
-  const moveToolOrder = useCallback((fromId: ManagedToolId, toId: ManagedToolId) => {
-    if (fromId === toId) return;
-    setDraft((prev) => {
-      const lockedId = prev.toolOrder.find((id) => prev.tools[id]?.pinned) ?? null;
-      if (lockedId && (fromId === lockedId || toId === lockedId)) return prev;
-      const next = [...prev.toolOrder];
-      const fromIdx = next.indexOf(fromId);
-      const toIdx = next.indexOf(toId);
-      if (fromIdx === -1 || toIdx === -1 || fromIdx === toIdx) return prev;
-      const [moved] = next.splice(fromIdx, 1);
-      next.splice(toIdx, 0, moved);
-      return { ...prev, toolOrder: next };
-    });
-  }, []);
+  const {
+    draggingId,
+    overlayItem,
+    overlayRef,
+    registerCard,
+    registerHandle,
+    getCardPointerDown,
+    getHandleKeyDown,
+    snapshotRects,
+  } = useSortableGrid<ManagedToolId>({
+    items: draft.toolOrder,
+    lockedId: pinnedToolId,
+    onReorder: useCallback(
+      (nextOrder: ManagedToolId[]) => setDraft((prev) => ({ ...prev, toolOrder: nextOrder })),
+      [],
+    ),
+  });
 
-  const toggleToolPinned = useCallback((id: ManagedToolId, nextPinned: boolean) => {
-    setDraft((prev) => {
-      const nextTools = { ...prev.tools };
-      for (const toolId of prev.toolOrder) {
-        if (toolId === id) {
-          nextTools[toolId] = { ...prev.tools[toolId], pinned: nextPinned };
-        } else if (nextPinned && prev.tools[toolId].pinned) {
-          nextTools[toolId] = { ...prev.tools[toolId], pinned: false };
+  const toggleToolPinned = useCallback(
+    (id: ManagedToolId, nextPinned: boolean) => {
+      if (nextPinned) snapshotRects();
+      setDraft((prev) => {
+        const nextTools = { ...prev.tools };
+        for (const toolId of prev.toolOrder) {
+          if (toolId === id) {
+            nextTools[toolId] = { ...prev.tools[toolId], pinned: nextPinned };
+          } else if (nextPinned && prev.tools[toolId].pinned) {
+            nextTools[toolId] = { ...prev.tools[toolId], pinned: false };
+          }
         }
-      }
-      if (!nextPinned) {
-        return { ...prev, tools: nextTools };
-      }
-      const nextOrder = [id, ...prev.toolOrder.filter((toolId) => toolId !== id)];
-      return { ...prev, toolOrder: nextOrder, tools: nextTools };
-    });
-  }, []);
-
-  const clearDragState = useCallback(() => {
-    setDraggingId(null);
-    setDropTargetId(null);
-  }, []);
-
-  const handleDragStart = (e: React.DragEvent<HTMLDivElement>, id: ManagedToolId) => {
-    if (id === pinnedToolId) {
-      e.preventDefault();
-      return;
-    }
-    e.dataTransfer.effectAllowed = 'move';
-    e.dataTransfer.setData('text/plain', id);
-    setDraggingId(id);
-    setDropTargetId(null);
-  };
-
-  const handleDragOver = (e: React.DragEvent<HTMLDivElement>, id: ManagedToolId) => {
-    if (!draggingId || draggingId === id || id === pinnedToolId) return;
-    e.preventDefault();
-    e.dataTransfer.dropEffect = 'move';
-    if (dropTargetId !== id) {
-      setDropTargetId(id);
-    }
-  };
-
-  const handleDragLeave = (e: React.DragEvent<HTMLDivElement>, id: ManagedToolId) => {
-    // 子节点间移动也会触发 dragleave，仅真正离开卡片容器时清除高亮
-    if (e.currentTarget.contains(e.relatedTarget as Node | null)) return;
-    setDropTargetId((prev) => (prev === id ? null : prev));
-  };
-
-  const handleDrop = (e: React.DragEvent<HTMLDivElement>, targetId: ManagedToolId) => {
-    e.preventDefault();
-    const rawId = e.dataTransfer.getData('text/plain') as ManagedToolId;
-    const sourceId = draggingId ?? rawId;
-    clearDragState();
-    if (!sourceId || sourceId === targetId || targetId === pinnedToolId) return;
-    if (!draft.toolOrder.includes(sourceId)) return;
-    moveToolOrder(sourceId, targetId);
-  };
-
-  const moveByOffset = (id: ManagedToolId, index: number, delta: -1 | 1) => {
-    if (id === pinnedToolId) return;
-    const targetId = draft.toolOrder[index + delta];
-    if (!targetId || targetId === pinnedToolId) return;
-    moveToolOrder(id, targetId);
-  };
-
-  const handleDragKeyDown = (
-    e: React.KeyboardEvent<HTMLButtonElement>,
-    id: ManagedToolId,
-    index: number,
-  ) => {
-    if (e.key === 'ArrowUp' || e.key === 'ArrowLeft') {
-      e.preventDefault();
-      moveByOffset(id, index, -1);
-      requestAnimationFrame(() => {
-        handleRefs.current[id]?.focus();
+        if (!nextPinned) {
+          return { ...prev, tools: nextTools };
+        }
+        const nextOrder = [id, ...prev.toolOrder.filter((toolId) => toolId !== id)];
+        return { ...prev, toolOrder: nextOrder, tools: nextTools };
       });
-    } else if (e.key === 'ArrowDown' || e.key === 'ArrowRight') {
-      e.preventDefault();
-      moveByOffset(id, index, 1);
-      requestAnimationFrame(() => {
-        handleRefs.current[id]?.focus();
-      });
-    }
-  };
+    },
+    [snapshotRects],
+  );
 
   const loadConfig = useCallback(async () => {
     setLoading(true);
@@ -245,34 +181,12 @@ export const AdminSiteConfigTab: React.FC<AdminSiteConfigTabProps> = ({
     }
   };
 
-  const renderToolCard = (id: ManagedToolId, index: number) => {
+  const renderToolCardBody = (id: ManagedToolId, index: number, isOverlay: boolean) => {
     const item = draft.tools[id];
     const isPinned = Boolean(item.pinned);
-    const isDragging = draggingId === id;
-    const isDropTarget = dropTargetId === id && draggingId !== id;
-    const minMovableIndex = pinnedToolId && pinnedToolId !== id ? 1 : 0;
-    const canMoveUp = !isPinned && index > minMovableIndex;
-    const canMoveDown = !isPinned && index < draft.toolOrder.length - 1;
-
+    const isSlot = Boolean(!isOverlay && draggingId === id);
     return (
-      <div
-        key={id}
-        draggable={!isPinned}
-        onDragStart={(e) => handleDragStart(e, id)}
-        onDragOver={(e) => handleDragOver(e, id)}
-        onDragLeave={(e) => handleDragLeave(e, id)}
-        onDrop={(e) => handleDrop(e, id)}
-        onDragEnd={clearDragState}
-        className={`rounded-2xl border p-3.5 text-xs select-none transition-[background-color,border-color,box-shadow,opacity] duration-150 ${
-          isDragging
-            ? 'border-dashed border-[var(--color-rose)]/75 bg-[rgba(232,164,189,0.08)] opacity-45'
-            : isDropTarget
-              ? 'border-[var(--color-rose)] bg-[rgba(232,164,189,0.14)] ring-2 ring-[var(--color-rose)]/45 shadow-[0_8px_22px_-12px_rgba(184,110,145,0.35)]'
-              : isPinned
-                ? 'border-[var(--color-rose)]/85 bg-[rgba(255,245,249,0.9)] ring-1 ring-[var(--color-rose)]/30'
-                : 'cursor-grab border-[var(--color-line)] bg-white/70 hover:border-[var(--color-rose)]/55 hover:shadow-[0_8px_22px_-12px_rgba(184,110,145,0.28)] active:cursor-grabbing'
-        }`}
-      >
+      <>
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex min-w-0 items-center gap-2">
             {isPinned ? (
@@ -284,42 +198,24 @@ export const AdminSiteConfigTab: React.FC<AdminSiteConfigTabProps> = ({
                 <Pin className="h-3.5 w-3.5 rotate-45" aria-hidden="true" />
               </span>
             ) : (
-              <div className="flex shrink-0 items-center gap-1">
-                <button
-                  ref={(el) => {
-                    handleRefs.current[id] = el;
-                  }}
-                  type="button"
-                  aria-label={`拖拽调整「${TOOL_LABELS[id]}」顺序，当前第 ${index + 1} 位（支持方向键）`}
-                  title="拖动卡片或使用方向键调整顺序"
-                  onKeyDown={(e) => handleDragKeyDown(e, id, index)}
-                  className="inline-flex h-7 w-7 cursor-grab items-center justify-center rounded-xl border border-[var(--color-line)] bg-white/80 text-[var(--color-ink-mute)] transition-colors hover:border-[var(--color-rose)]/60 hover:text-[var(--color-rose-deep)] active:cursor-grabbing"
-                >
-                  <GripVertical className="h-3.5 w-3.5" aria-hidden="true" />
-                </button>
-                <div className="flex flex-col gap-0.5">
-                  <button
-                    type="button"
-                    disabled={!canMoveUp}
-                    onClick={() => moveByOffset(id, index, -1)}
-                    aria-label={`将「${TOOL_LABELS[id]}」前移一位`}
-                    title="前移"
-                    className="inline-flex h-3.5 w-5 cursor-pointer items-center justify-center rounded border border-[var(--color-line)] bg-white/80 text-[var(--color-ink-mute)] transition-colors hover:border-[var(--color-rose)]/60 hover:text-[var(--color-rose-deep)] disabled:cursor-not-allowed disabled:opacity-35"
-                  >
-                    <ChevronUp className="h-3 w-3" aria-hidden="true" />
-                  </button>
-                  <button
-                    type="button"
-                    disabled={!canMoveDown}
-                    onClick={() => moveByOffset(id, index, 1)}
-                    aria-label={`将「${TOOL_LABELS[id]}」后移一位`}
-                    title="后移"
-                    className="inline-flex h-3.5 w-5 cursor-pointer items-center justify-center rounded border border-[var(--color-line)] bg-white/80 text-[var(--color-ink-mute)] transition-colors hover:border-[var(--color-rose)]/60 hover:text-[var(--color-rose-deep)] disabled:cursor-not-allowed disabled:opacity-35"
-                  >
-                    <ChevronDown className="h-3 w-3" aria-hidden="true" />
-                  </button>
-                </div>
-              </div>
+              <button
+                ref={isOverlay ? undefined : (el) => registerHandle(id, el)}
+                type="button"
+                data-drag-handle="true"
+                tabIndex={isOverlay ? -1 : 0}
+                aria-label={`拖拽调整「${TOOL_LABELS[id]}」顺序，当前第 ${index + 1} 位（支持方向键）`}
+                title="按住拖动整张卡片，或使用方向键调整顺序"
+                onKeyDown={isOverlay ? undefined : getHandleKeyDown(id, index)}
+                className={`inline-flex h-7 w-7 shrink-0 touch-none select-none items-center justify-center rounded-xl border transition-colors ${
+                  isOverlay
+                    ? 'border-[var(--color-rose)] bg-[rgba(232,164,189,0.2)] text-[var(--color-rose-deep)]'
+                    : isSlot
+                      ? 'cursor-grabbing border-[var(--color-rose)] bg-[rgba(232,164,189,0.2)] text-[var(--color-rose-deep)]'
+                      : 'cursor-grab border-[var(--color-line)] bg-white/80 text-[var(--color-ink-mute)] hover:border-[var(--color-rose)]/60 hover:text-[var(--color-rose-deep)] active:cursor-grabbing'
+                }`}
+              >
+                <GripVertical className="h-3.5 w-3.5" aria-hidden="true" />
+              </button>
             )}
             <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[rgba(232,164,189,0.18)] font-mono text-[10px] font-semibold text-[var(--color-rose-deep)]">
               {index + 1}
@@ -327,16 +223,22 @@ export const AdminSiteConfigTab: React.FC<AdminSiteConfigTabProps> = ({
             <div className="min-w-0">
               <div className="flex items-center gap-1.5">
                 <p className="truncate font-semibold text-[var(--color-ink)]">{TOOL_LABELS[id]}</p>
-                <Link
-                  to={`/tools/${id}`}
-                  draggable={false}
-                  title={`打开测试「${TOOL_LABELS[id]}」`}
-                  aria-label={`打开测试「${TOOL_LABELS[id]}」`}
-                  className="inline-flex shrink-0 items-center gap-0.5 rounded-full border border-[var(--color-line)] bg-white/85 px-1.5 py-0.5 text-[10px] font-medium text-[var(--color-ink-soft)] transition-colors hover:border-[var(--color-rose)]/60 hover:text-[var(--color-rose-deep)]"
-                >
-                  <span>打开</span>
-                  <ArrowUpRight className="h-2.5 w-2.5" aria-hidden="true" />
-                </Link>
+                {isOverlay ? (
+                  <span className="inline-flex shrink-0 items-center gap-0.5 rounded-full border border-[var(--color-line)] bg-white/85 px-1.5 py-0.5 text-[10px] font-medium text-[var(--color-ink-soft)]">
+                    <span>打开</span>
+                    <ArrowUpRight className="h-2.5 w-2.5" aria-hidden="true" />
+                  </span>
+                ) : (
+                  <Link
+                    to={`/tools/${id}`}
+                    title={`打开测试「${TOOL_LABELS[id]}」`}
+                    aria-label={`打开测试「${TOOL_LABELS[id]}」`}
+                    className="inline-flex shrink-0 items-center gap-0.5 rounded-full border border-[var(--color-line)] bg-white/85 px-1.5 py-0.5 text-[10px] font-medium text-[var(--color-ink-soft)] transition-colors hover:border-[var(--color-rose)]/60 hover:text-[var(--color-rose-deep)]"
+                  >
+                    <span>打开</span>
+                    <ArrowUpRight className="h-2.5 w-2.5" aria-hidden="true" />
+                  </Link>
+                )}
               </div>
               <p className="truncate font-mono text-[10px] text-[var(--color-ink-mute)]">{id}</p>
             </div>
@@ -345,7 +247,11 @@ export const AdminSiteConfigTab: React.FC<AdminSiteConfigTabProps> = ({
             <AdminCheckbox
               size="sm"
               checked={isPinned}
-              onChange={(e) => toggleToolPinned(id, e.target.checked)}
+              readOnly={isOverlay}
+              tabIndex={isOverlay ? -1 : 0}
+              onChange={
+                isOverlay ? undefined : (e) => toggleToolPinned(id, e.target.checked)
+              }
               label="置顶"
               labelClassName={
                 isPinned
@@ -356,14 +262,19 @@ export const AdminSiteConfigTab: React.FC<AdminSiteConfigTabProps> = ({
             <AdminCheckbox
               size="sm"
               checked={item.visible}
-              onChange={(e) =>
-                setDraft((d) => ({
-                  ...d,
-                  tools: {
-                    ...d.tools,
-                    [id]: { ...d.tools[id], visible: e.target.checked },
-                  },
-                }))
+              readOnly={isOverlay}
+              tabIndex={isOverlay ? -1 : 0}
+              onChange={
+                isOverlay
+                  ? undefined
+                  : (e) =>
+                      setDraft((d) => ({
+                        ...d,
+                        tools: {
+                          ...d.tools,
+                          [id]: { ...d.tools[id], visible: e.target.checked },
+                        },
+                      }))
               }
               label="显示"
               labelClassName="text-[var(--color-ink-soft)]"
@@ -372,14 +283,19 @@ export const AdminSiteConfigTab: React.FC<AdminSiteConfigTabProps> = ({
               size="sm"
               tone="amber"
               checked={item.maintenance}
-              onChange={(e) =>
-                setDraft((d) => ({
-                  ...d,
-                  tools: {
-                    ...d.tools,
-                    [id]: { ...d.tools[id], maintenance: e.target.checked },
-                  },
-                }))
+              readOnly={isOverlay}
+              tabIndex={isOverlay ? -1 : 0}
+              onChange={
+                isOverlay
+                  ? undefined
+                  : (e) =>
+                      setDraft((d) => ({
+                        ...d,
+                        tools: {
+                          ...d.tools,
+                          [id]: { ...d.tools[id], maintenance: e.target.checked },
+                        },
+                      }))
               }
               label="维护中"
               labelClassName={
@@ -388,7 +304,7 @@ export const AdminSiteConfigTab: React.FC<AdminSiteConfigTabProps> = ({
             />
           </div>
         </div>
-      </div>
+      </>
     );
   };
 
@@ -653,13 +569,58 @@ export const AdminSiteConfigTab: React.FC<AdminSiteConfigTabProps> = ({
             <span>工具集卡片控制</span>
           </div>
           <span className="text-[11px] text-[var(--color-ink-soft)]">
-            勾选「置顶」将固定在第一位；其余卡片可拖拽调整顺序，或使用方向键 / 上下按钮重排
+            勾选「置顶」将固定在第一位；其余卡片可直接拖动调整顺序（触屏请拖动左侧手柄）
           </span>
         </div>
-        <div className="page-rise-list grid gap-3 md:grid-cols-2">
-          {draft.toolOrder.map((id, index) => renderToolCard(id, index))}
+        <div className="grid gap-3 md:grid-cols-2">
+          {draft.toolOrder.map((id, index) => {
+            const isPinned = Boolean(draft.tools[id]?.pinned);
+            const isSlot = draggingId === id;
+            return (
+              <div
+                key={id}
+                ref={(el) => registerCard(id, el)}
+                onPointerDown={getCardPointerDown(id)}
+                className={`space-y-2 rounded-2xl border p-3.5 text-xs select-none transition-[background-color,border-color,box-shadow,opacity] duration-150 ${
+                  isSlot
+                    ? 'border-dashed border-[var(--color-rose)]/75 bg-[rgba(232,164,189,0.08)]'
+                    : isPinned
+                      ? 'border-[var(--color-rose)]/85 bg-[rgba(255,245,249,0.9)] ring-1 ring-[var(--color-rose)]/30'
+                      : 'cursor-grab border-[var(--color-line)] bg-white/70 hover:border-[var(--color-rose)]/55 hover:shadow-[0_8px_22px_-12px_rgba(184,110,145,0.28)]'
+                }`}
+              >
+                <div className={isSlot ? 'pointer-events-none space-y-2 opacity-0' : 'space-y-2'}>
+                  {renderToolCardBody(id, index, false)}
+                </div>
+              </div>
+            );
+          })}
         </div>
       </section>
+
+      {overlayItem &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            ref={overlayRef}
+            aria-hidden="true"
+            className="pointer-events-none fixed left-0 top-0 z-50 space-y-2 rounded-2xl border border-[var(--color-rose)] bg-white/95 p-3.5 text-xs backdrop-blur-md"
+            style={{
+              width: overlayItem.width,
+              minHeight: overlayItem.height,
+              boxShadow:
+                '0 22px 44px -14px rgba(164,86,126,0.38), 0 8px 18px -8px rgba(45,32,42,0.14)',
+              willChange: 'transform',
+            }}
+          >
+            {renderToolCardBody(
+              overlayItem.id,
+              Math.max(0, draft.toolOrder.indexOf(overlayItem.id)),
+              true,
+            )}
+          </div>,
+          document.body,
+        )}
     </div>
   );
 };
