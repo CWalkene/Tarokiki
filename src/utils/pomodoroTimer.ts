@@ -1,4 +1,6 @@
+import { formatTime } from './assets';
 import { phoebeVoice } from './phoebeVoice';
+import { clamp } from './random';
 
 export type PomodoroPhase = 'idle' | 'running' | 'paused' | 'ringing';
 
@@ -17,17 +19,14 @@ export const MAX_POMODORO_MINUTES = 180;
 export const DEFAULT_POMODORO_MINUTES = 0;
 
 export function formatPomodoroClock(totalSeconds: number): string {
-  const safe = Math.max(0, Math.floor(totalSeconds));
-  const mins = Math.floor(safe / 60);
-  const secs = safe % 60;
-  return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+  return formatTime(totalSeconds, { padMinutes: true });
 }
 
 const RING_INTERVAL_MS = 1500;
 
 function clampMinutes(minutes: number): number {
   if (!Number.isFinite(minutes)) return DEFAULT_POMODORO_MINUTES;
-  return Math.min(MAX_POMODORO_MINUTES, Math.max(MIN_POMODORO_MINUTES, Math.round(minutes)));
+  return clamp(Math.round(minutes), MIN_POMODORO_MINUTES, MAX_POMODORO_MINUTES);
 }
 
 class PomodoroTimerEngine {
@@ -60,11 +59,6 @@ class PomodoroTimerEngine {
       return Math.max(0, this.pausedRemainingMs);
     }
     return this.state.remainingSeconds * 1000;
-  }
-
-  // 全程统一按 1 圈 = 60 分钟（每分钟 6°、每秒 0.1°），大菲比朝向与剩余时间完全一致
-  public getDialAngleDeg(): number {
-    return (this.getExactRemainingMs() / 1000) * 0.1;
   }
 
   public subscribe = (listener: StateListener): (() => void) => {

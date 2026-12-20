@@ -12,6 +12,7 @@ import {
   formatPomodoroClock,
   pomodoroTimer,
 } from '../utils/pomodoroTimer';
+import { clamp } from '../utils/random';
 
 const PRESET_MINUTES = [5, 15, 25, 45] as const;
 
@@ -65,18 +66,19 @@ function getPointerAngle(clientX: number, clientY: number, cx: number, cy: numbe
 }
 
 function clampAngle(angle: number): number {
-  return Math.min(MAX_DIAL_ANGLE, Math.max(MIN_DIAL_ANGLE, angle));
+  return clamp(angle, MIN_DIAL_ANGLE, MAX_DIAL_ANGLE);
 }
 
 function angleToMinutes(angle: number): number {
-  return Math.min(
+  return clamp(
+    Math.round(angle / DEGREES_PER_MINUTE),
+    MIN_POMODORO_MINUTES,
     MAX_POMODORO_MINUTES,
-    Math.max(MIN_POMODORO_MINUTES, Math.round(angle / DEGREES_PER_MINUTE)),
   );
 }
 
 function getRingStrokeOffset(sweepDeg: number): number {
-  const clamped = Math.min(360, Math.max(0, sweepDeg));
+  const clamped = clamp(sweepDeg, 0, 360);
   return RING_CIRCUMFERENCE * (1 - clamped / 360);
 }
 
@@ -178,7 +180,7 @@ export const FeibaPomodoroPage: React.FC = () => {
       const dominant = Math.abs(e.deltaY) >= Math.abs(e.deltaX) ? e.deltaY : e.deltaX;
       const step = dominant < 0 ? 1 : -1;
       const current = Math.round(pomodoroTimer.getState().durationSeconds / 60);
-      const next = Math.min(MAX_POMODORO_MINUTES, Math.max(MIN_POMODORO_MINUTES, current + step));
+      const next = clamp(current + step, MIN_POMODORO_MINUTES, MAX_POMODORO_MINUTES);
       if (next !== current) {
         pomodoroTimer.setDurationMinutes(next);
       }
@@ -194,9 +196,9 @@ export const FeibaPomodoroPage: React.FC = () => {
   const displayAngle = dragAngle !== null ? dragAngle : clockAngle;
 
   const extraHours = Math.floor((displayAngle - 0.01) / 360);
-  const turn1Sweep = Math.min(360, Math.max(0, displayAngle));
-  const turn2Sweep = Math.min(360, Math.max(0, displayAngle - 360));
-  const turn3Sweep = Math.min(360, Math.max(0, displayAngle - 720));
+  const turn1Sweep = clamp(displayAngle, 0, 360);
+  const turn2Sweep = clamp(displayAngle - 360, 0, 360);
+  const turn3Sweep = clamp(displayAngle - 720, 0, 360);
   const turn1Offset = getRingStrokeOffset(turn1Sweep);
   const turn2Offset = getRingStrokeOffset(turn2Sweep);
   const turn3Offset = getRingStrokeOffset(turn3Sweep);
@@ -353,9 +355,10 @@ export const FeibaPomodoroPage: React.FC = () => {
     else return;
 
     e.preventDefault();
-    const next = Math.min(
+    const next = clamp(
+      selectedMinutes + delta,
+      MIN_POMODORO_MINUTES,
       MAX_POMODORO_MINUTES,
-      Math.max(MIN_POMODORO_MINUTES, selectedMinutes + delta),
     );
     pomodoroTimer.setDurationMinutes(next);
   };

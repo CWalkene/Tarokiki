@@ -4,7 +4,10 @@ import { ArrowLeft, Download, Printer, Scissors, Trash2 } from 'lucide-react';
 import { StarSparkle } from '../components/EditorialOrnaments';
 import { useLocale } from '../context/LocaleContext';
 import { useRadioActions, useRadioPlayback } from '../context/RadioContext';
+import { clamp } from '../utils/random';
 import {
+  RECEIPT_COLORS,
+  buildBarcodeBars,
   exportReceiptAsPng,
   generateReceiptData,
   type ReceiptData,
@@ -48,21 +51,12 @@ const ReceiptSheet: React.FC<{
   popStamp = false,
   customTransform,
 }) => {
-  const stampColorClass =
-    receipt.stampTone === 'crimson'
-      ? 'text-[#c0392b]'
-      : receipt.stampTone === 'rose'
-        ? 'text-[#b85c75]'
-        : 'text-[#3d312e]';
+  const stampColor = RECEIPT_COLORS.stamp[receipt.stampTone];
 
-  const barcodeBars = useMemo(() => {
-    const bars: number[] = [];
-    for (let i = 0; i < 34; i += 1) {
-      const code = receipt.barcodeValue.charCodeAt(i % receipt.barcodeValue.length);
-      bars.push((code % 3) + 1);
-    }
-    return bars;
-  }, [receipt.barcodeValue]);
+  const barcodeBars = useMemo(
+    () => buildBarcodeBars(receipt.barcodeValue),
+    [receipt.barcodeValue],
+  );
 
   return (
     <div
@@ -143,9 +137,10 @@ const ReceiptSheet: React.FC<{
       </div>
       <div className="mt-2.5 flex justify-end pr-0.5">
         <span
-          className={`receipt-stamp max-w-full text-center text-[9.5px] sm:text-[10px] ${stampColorClass} ${
+          className={`receipt-stamp max-w-full text-center text-[9.5px] sm:text-[10px] ${
             popStamp ? 'is-pop' : ''
           }`}
+          style={{ color: stampColor }}
         >
           {receipt.stampText}
         </span>
@@ -158,9 +153,9 @@ const ReceiptSheet: React.FC<{
         {barcodeBars.map((w, idx) => (
           <span
             key={idx}
-            className="bg-[#2d2422]"
             style={{
               width: `${w}px`,
+              backgroundColor: RECEIPT_COLORS.ink,
               opacity: idx % 3 === 0 ? 0.92 : 0.65,
             }}
           />
@@ -200,6 +195,7 @@ export const ReceiptPrinterPage: React.FC = () => {
   const tearTimeoutRef = useRef<number | null>(null);
   const autoNextTimeoutRef = useRef<number | null>(null);
   const autoTearRafRef = useRef<number | null>(null);
+  const speckTimersRef = useRef<Set<number>>(new Set());
   const stepCountRef = useRef(0);
   const feedViewportRef = useRef<HTMLDivElement | null>(null);
   const feedPaperRef = useRef<HTMLDivElement | null>(null);
@@ -250,7 +246,14 @@ export const ReceiptPrinterPage: React.FC = () => {
     }
   }, []);
 
-  useEffect(() => () => clearTimers(), [clearTimers]);
+  useEffect(() => {
+    const speckTimers = speckTimersRef.current;
+    return () => {
+      clearTimers();
+      speckTimers.forEach((timerId) => window.clearTimeout(timerId));
+      speckTimers.clear();
+    };
+  }, [clearTimers]);
 
   // 小票绝对定位垂出机身外，同步测量其高度作为透明占位，防止移动端遮挡下方桌面堆
   useLayoutEffect(() => {
@@ -331,7 +334,7 @@ export const ReceiptPrinterPage: React.FC = () => {
       speckSeqRef.current += 1;
       return {
         id: speckSeqRef.current,
-        leftPct: Math.max(4, Math.min(96, leftPct + (Math.random() - 0.5) * 6)),
+        leftPct: clamp(leftPct + (Math.random() - 0.5) * 6, 4, 96),
         sx: (Math.random() - 0.5) * 28,
         sy: 18 + Math.random() * 28,
         sr: (Math.random() - 0.5) * 280,
@@ -339,9 +342,11 @@ export const ReceiptPrinterPage: React.FC = () => {
     });
     const ids = new Set(batch.map((b) => b.id));
     setSpecks((prev) => [...prev.slice(-14), ...batch]);
-    window.setTimeout(() => {
+    const timerId = window.setTimeout(() => {
+      speckTimersRef.current.delete(timerId);
       setSpecks((prev) => prev.filter((item) => !ids.has(item.id)));
     }, 480);
+    speckTimersRef.current.add(timerId);
   }, []);
 
   const runPrintSteps = useCallback((fast = false) => {
@@ -558,8 +563,8 @@ export const ReceiptPrinterPage: React.FC = () => {
     }
 
     setLivePullOffset((prev) => ({
-      x: Math.max(-22, Math.min(22, prev.x + stepDx * 0.14)),
-      y: Math.max(0, Math.min(22, prev.y + stepDy * 0.16)),
+      x: clamp(prev.x + stepDx * 0.14, -22, 22),
+      y: clamp(prev.y + stepDy * 0.16, 0, 22),
     }));
   };
 

@@ -1,11 +1,29 @@
 import type { Locale } from '../i18n/locale';
 import type { Track } from '../types/music';
+import { pick } from './random';
 import type { SiteTelemetrySnapshot } from './siteTelemetry';
 
-export type ReceiptMode = 'bill' | 'lyric' | 'pass' | 'summons';
-export type ReceiptVariant = ReceiptMode;
+export const RECEIPT_COLORS = {
+  ink: '#2d2422',
+  muted: '#7c6a64',
+  stamp: {
+    crimson: '#c0392b',
+    rose: '#b85c75',
+    ink: '#3d312e',
+  },
+} as const;
 
-export interface ReceiptLineItem {
+export function buildBarcodeBars(seed: string): number[] {
+  if (!seed) return [];
+  return Array.from({ length: 34 }, (_, index) => {
+    const code = seed.charCodeAt(index % seed.length);
+    return (code % 3) + 1;
+  });
+}
+
+export type ReceiptMode = 'bill' | 'lyric' | 'pass' | 'summons';
+
+interface ReceiptLineItem {
   label: string;
   qty?: string;
   amount?: string;
@@ -14,7 +32,7 @@ export interface ReceiptLineItem {
 
 export interface ReceiptData {
   id: string;
-  variant: ReceiptVariant;
+  variant: ReceiptMode;
   storeTitle: string;
   storeSubtitle: string;
   serialNo: string;
@@ -105,11 +123,11 @@ function makeSerialNo(date: Date): string {
   return `TRK-${pad2(date.getHours())}${pad2(date.getMinutes())}-${rand}`;
 }
 
-function pickRandom<T>(arr: readonly T[]): T {
-  return arr[Math.floor(Math.random() * arr.length)];
+function createLineId(): string {
+  return `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
 }
 
-export interface GenerateReceiptInput {
+interface GenerateReceiptInput {
   mode: ReceiptMode;
   locale: Locale;
   telemetry: SiteTelemetrySnapshot;
@@ -175,7 +193,7 @@ export function generateReceiptData(input: GenerateReceiptInput): ReceiptData {
     }
 
     return {
-      id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      id: createLineId(),
       variant: 'summons',
       storeTitle: isZh ? '菲比啾比维权小法庭' : 'PHOEBE RIGHTS TRIBUNAL',
       storeSubtitle: isZh ? 'TAROKIKI 菲比保护协会 · 传票' : 'TAROKIKI PHOEBE PROTECTION DEPT.',
@@ -202,9 +220,9 @@ export function generateReceiptData(input: GenerateReceiptInput): ReceiptData {
   }
 
   if (mode === 'lyric') {
-    const rx = pickRandom(LYRIC_PRESCRIPTIONS);
+    const rx = pick(LYRIC_PRESCRIPTIONS);
     return {
-      id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      id: createLineId(),
       variant: 'lyric',
       storeTitle: isZh ? 'TAROKIKI 声音药房' : 'TAROKIKI SOUND PHARMACY',
       storeSubtitle: isZh ? '旋律调剂室 · 歌词处方签' : 'MELODY DISPENSARY · LYRIC RX',
@@ -254,7 +272,7 @@ export function generateReceiptData(input: GenerateReceiptInput): ReceiptData {
         : 'SOUNDCHECK';
 
     return {
-      id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      id: createLineId(),
       variant: 'pass',
       storeTitle: 'TAROKIKI LIVEHOUSE',
       storeSubtitle: isZh ? '纪念入场券 · 现场凭证' : 'ADMIT ONE · LIVE VOUCHER',
@@ -264,7 +282,7 @@ export function generateReceiptData(input: GenerateReceiptInput): ReceiptData {
       items: [
         {
           label: isZh ? '随机分配席位' : 'ASSIGNED SPOT',
-          amount: pickRandom(seats),
+          amount: pick(seats),
         },
         {
           label: isZh ? '入场 BGM' : 'ENTRY BGM',
@@ -349,7 +367,7 @@ export function generateReceiptData(input: GenerateReceiptInput): ReceiptData {
 
   const stayMin = Math.max(1, Math.round((Date.now() - telemetry.sessionStartAt) / 60000));
   return {
-    id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+    id: createLineId(),
     variant: 'bill',
     storeTitle: 'TAROKIKI STORE',
     storeSubtitle: isZh ? '精神状态便利店 · 消费明细' : 'MENTAL STATE MART · RECEIPT',
@@ -419,8 +437,7 @@ export function exportReceiptAsPng(receipt: ReceiptData): void {
   const ctx = canvas.getContext('2d');
   if (!ctx) return;
 
-  const ink = '#2d2422';
-  const muted = '#7c6a64';
+  const { ink, muted } = RECEIPT_COLORS;
   const right = width - padX;
   const center = width / 2;
   const paint: (() => void)[] = [];
@@ -435,7 +452,7 @@ export function exportReceiptAsPng(receipt: ReceiptData): void {
     maxWidth: number,
     lineHeight: number,
     align: CanvasTextAlign = 'left',
-    color = ink,
+    color: string = ink,
   ) => {
     ctx.font = font;
     const lines = wrapCanvasText(ctx, text, maxWidth);
@@ -547,8 +564,7 @@ export function exportReceiptAsPng(receipt: ReceiptData): void {
   const stampHeight = stampLines.length * 15 + 8;
   const stampY = y + 8 + stampHeight / 2 + Math.sin(0.16) * stampWidth / 2;
   paint.push(() => {
-    const stampColor =
-      receipt.stampTone === 'crimson' ? '#c0392b' : receipt.stampTone === 'rose' ? '#b85c75' : '#3d312e';
+    const stampColor = RECEIPT_COLORS.stamp[receipt.stampTone];
     ctx.save();
     ctx.translate(right - stampWidth / 2 - 2, stampY);
     ctx.rotate(-0.16);
@@ -565,10 +581,7 @@ export function exportReceiptAsPng(receipt: ReceiptData): void {
   });
   y = Math.ceil(stampY + stampHeight / 2 + Math.sin(0.16) * stampWidth / 2) + 10;
 
-  const bars = Array.from({ length: 34 }, (_, index) => {
-    const code = receipt.barcodeValue.charCodeAt(index % receipt.barcodeValue.length);
-    return (code % 3) + 1;
-  });
+  const bars = buildBarcodeBars(receipt.barcodeValue);
   const barY = y;
   paint.push(() => {
     const barWidth = bars.reduce((sum, bar) => sum + bar + 2, -2);

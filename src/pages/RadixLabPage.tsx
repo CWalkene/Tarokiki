@@ -127,6 +127,89 @@ const SIGNED_CARD_METAS: readonly SignedCardMeta[] = [
   },
 ];
 
+interface ResultCardShellProps {
+  accentBadge: string;
+  activeBorder: string;
+  glowShadow: string;
+  tag: string;
+  name: string;
+  activeSourceLabel: string;
+  copyLabel: string;
+  copiedLabel: string;
+  isSource: boolean;
+  isCopied: boolean;
+  canCopy: boolean;
+  className?: string;
+  controls?: React.ReactNode;
+  valueContent: React.ReactNode;
+  footer: React.ReactNode;
+  onCopy: () => void;
+}
+
+const ResultCardShell: React.FC<ResultCardShellProps> = ({
+  accentBadge,
+  activeBorder,
+  glowShadow,
+  tag,
+  name,
+  activeSourceLabel,
+  copyLabel,
+  copiedLabel,
+  isSource,
+  isCopied,
+  canCopy,
+  className = '',
+  controls,
+  valueContent,
+  footer,
+  onCopy,
+}) => (
+  <article
+    className={`glass-card radix-card flex flex-col justify-between rounded-[1.5rem] p-5 ${className} ${
+      isSource ? `${activeBorder} ${glowShadow}` : 'hover:border-white/25'
+    }`}
+  >
+    <div className="flex min-h-[26px] flex-wrap items-center justify-between gap-2">
+      <div className="flex items-center gap-2">
+        <span
+          className={`radix-mono rounded-full border px-2.5 py-0.5 text-[11px] font-semibold tracking-wider ${accentBadge}`}
+        >
+          {tag}
+        </span>
+        <span className="text-sm font-medium text-[var(--color-ink)]">{name}</span>
+        {isSource && (
+          <span className="rounded-full bg-white/12 px-2 py-0.5 text-[10px] font-medium text-white/90">
+            {activeSourceLabel}
+          </span>
+        )}
+      </div>
+
+      {isCopied && (
+        <span className="inline-flex items-center gap-1 rounded-full border border-emerald-300/50 bg-emerald-400/20 px-2.5 py-0.5 text-[11px] font-medium text-emerald-100">
+          <Check className="h-3 w-3" aria-hidden="true" />
+          <span>{copiedLabel}</span>
+        </span>
+      )}
+    </div>
+
+    {controls}
+
+    <button
+      type="button"
+      disabled={!canCopy}
+      onClick={onCopy}
+      title={canCopy ? copyLabel : undefined}
+      className={`mt-4 block w-full rounded-xl border border-white/6 bg-black/25 px-3.5 py-3 text-left transition-colors ${
+        canCopy ? 'cursor-pointer hover:border-white/20 hover:bg-black/35' : 'cursor-default'
+      }`}
+    >
+      {valueContent}
+    </button>
+
+    {footer}
+  </article>
+);
+
 interface RadixResultCardProps {
   meta: RadixCardMeta;
   tag: string;
@@ -177,89 +260,63 @@ const RadixResultCard = memo<RadixResultCardProps>(
     const digitLen = formatted ? formatted.raw.replace(/[-.]/g, '').length : 0;
 
     return (
-      <article
-        className={`glass-card radix-card flex flex-col justify-between rounded-[1.5rem] p-5 ${
-          isCustom ? 'sm:col-span-2' : ''
-        } ${isSource ? `${meta.activeBorder} ${meta.glowShadow}` : 'hover:border-white/25'}`}
-      >
-        {/* 卡片顶部标签与操作 */}
-        <div className="flex min-h-[26px] flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <span
-              className={`radix-mono rounded-full border px-2.5 py-0.5 text-[11px] font-semibold tracking-wider ${meta.accentBadge}`}
-            >
-              {tag}
-            </span>
-            <span className="text-sm font-medium text-[var(--color-ink)]">{name}</span>
-            {isSource && (
-              <span className="rounded-full bg-white/12 px-2 py-0.5 text-[10px] font-medium text-white/90">
-                {activeSourceLabel}
-              </span>
-            )}
-          </div>
+      <ResultCardShell
+        accentBadge={meta.accentBadge}
+        activeBorder={meta.activeBorder}
+        glowShadow={meta.glowShadow}
+        tag={tag}
+        name={name}
+        activeSourceLabel={activeSourceLabel}
+        copyLabel={copyLabel}
+        copiedLabel={copiedLabel}
+        isSource={isSource}
+        isCopied={isCopied}
+        canCopy={Boolean(formatted)}
+        className={isCustom ? 'sm:col-span-2' : undefined}
+        onCopy={() => formatted && onCopy(meta.id, formatted.raw)}
+        controls={
+          isCustom && onCustomBaseChange ? (
+            <div className="mt-3.5 flex flex-col gap-2.5 rounded-2xl border border-white/8 bg-black/25 px-3.5 py-3 sm:flex-row sm:items-center sm:justify-between">
+              <div className="flex flex-1 items-center gap-3">
+                <SlidersHorizontal
+                  className="h-3.5 w-3.5 shrink-0 text-emerald-200"
+                  aria-hidden="true"
+                />
+                <input
+                  type="range"
+                  min={MIN_RADIX}
+                  max={MAX_RADIX}
+                  value={meta.base}
+                  onChange={(e) => onCustomBaseChange(Number(e.target.value))}
+                  aria-label={customBaseLabel}
+                  className="radix-slider w-full max-w-[260px]"
+                />
+                <span className="radix-mono w-14 shrink-0 text-xs font-semibold text-emerald-200">
+                  Base {meta.base}
+                </span>
+              </div>
 
-          {isCopied && (
-            <span className="inline-flex items-center gap-1 rounded-full border border-emerald-300/50 bg-emerald-400/20 px-2.5 py-0.5 text-[11px] font-medium text-emerald-100">
-              <Check className="h-3 w-3" aria-hidden="true" />
-              <span>{copiedLabel}</span>
-            </span>
-          )}
-        </div>
-
-        {/* 自定义进制专属滑块与常用基底快捷胶囊 */}
-        {isCustom && onCustomBaseChange && (
-          <div className="mt-3.5 flex flex-col gap-2.5 rounded-2xl border border-white/8 bg-black/25 px-3.5 py-3 sm:flex-row sm:items-center sm:justify-between">
-            <div className="flex flex-1 items-center gap-3">
-              <SlidersHorizontal
-                className="h-3.5 w-3.5 shrink-0 text-emerald-200"
-                aria-hidden="true"
-              />
-              <input
-                type="range"
-                min={MIN_RADIX}
-                max={MAX_RADIX}
-                value={meta.base}
-                onChange={(e) => onCustomBaseChange(Number(e.target.value))}
-                aria-label={customBaseLabel}
-                className="radix-slider w-full max-w-[260px]"
-              />
-              <span className="radix-mono w-14 shrink-0 text-xs font-semibold text-emerald-200">
-                Base {meta.base}
-              </span>
+              <div className="flex flex-wrap items-center gap-1">
+                {QUICK_CUSTOM_BASES.map((presetBase) => (
+                  <button
+                    key={presetBase}
+                    type="button"
+                    onClick={() => onCustomBaseChange(presetBase)}
+                    className={`radix-mono rounded-full px-2 py-0.5 text-[11px] transition-colors ${
+                      meta.base === presetBase
+                        ? 'bg-emerald-300/25 font-semibold text-emerald-100'
+                        : 'bg-white/[0.04] text-[var(--color-ink-soft)] hover:bg-white/10 hover:text-white'
+                    }`}
+                  >
+                    B{presetBase}
+                  </button>
+                ))}
+              </div>
             </div>
-
-            <div className="flex flex-wrap items-center gap-1">
-              {QUICK_CUSTOM_BASES.map((presetBase) => (
-                <button
-                  key={presetBase}
-                  type="button"
-                  onClick={() => onCustomBaseChange(presetBase)}
-                  className={`radix-mono rounded-full px-2 py-0.5 text-[11px] transition-colors ${
-                    meta.base === presetBase
-                      ? 'bg-emerald-300/25 font-semibold text-emerald-100'
-                      : 'bg-white/[0.04] text-[var(--color-ink-soft)] hover:bg-white/10 hover:text-white'
-                  }`}
-                >
-                  B{presetBase}
-                </button>
-              ))}
-            </div>
-          </div>
-        )}
-
-        {/* 主结果数值：点击直接复制无空格、无前缀的大写数值 */}
-        <button
-          type="button"
-          disabled={!formatted}
-          onClick={() => formatted && onCopy(meta.id, formatted.raw)}
-          title={formatted ? copyLabel : undefined}
-          className={`mt-4 block w-full rounded-xl border border-white/6 bg-black/25 px-3.5 py-3 text-left transition-colors ${
-            formatted
-              ? 'cursor-pointer hover:border-white/20 hover:bg-black/35'
-              : 'cursor-default'
-          }`}
-        >
-          {formatted ? (
+          ) : undefined
+        }
+        valueContent={
+          formatted ? (
             <p
               className={`radix-mono break-all text-lg leading-relaxed font-semibold tracking-wider sm:text-xl ${meta.accentText}`}
             >
@@ -269,28 +326,28 @@ const RadixResultCard = memo<RadixResultCardProps>(
             <p className="radix-mono text-lg leading-relaxed font-semibold tracking-wider text-[var(--color-ink-mute)] sm:text-xl">
               NaN
             </p>
-          )}
-        </button>
-
-        {/* 底部元信息 */}
-        <div className="mt-2.5 flex items-center justify-between text-[11px] text-[var(--color-ink-mute)]">
-          <span className="radix-mono">{formatted ? digitCountLabel(digitLen) : 'NaN'}</span>
-          <div className="flex items-center gap-2">
-            {meta.id === 'hex' && hexColorPreview && (
-              <span className="inline-flex items-center gap-1.5 text-white/80">
-                <span
-                  className="h-2.5 w-2.5 rounded-full border border-white/40"
-                  style={{ backgroundColor: hexColorPreview }}
-                />
-                <span className="radix-mono">{hexColorPreview}</span>
-              </span>
-            )}
-            {formatted?.truncatedFraction && (
-              <span className="text-amber-200/80">{truncatedHint}</span>
-            )}
+          )
+        }
+        footer={
+          <div className="mt-2.5 flex items-center justify-between text-[11px] text-[var(--color-ink-mute)]">
+            <span className="radix-mono">{formatted ? digitCountLabel(digitLen) : 'NaN'}</span>
+            <div className="flex items-center gap-2">
+              {meta.id === 'hex' && hexColorPreview && (
+                <span className="inline-flex items-center gap-1.5 text-white/80">
+                  <span
+                    className="h-2.5 w-2.5 rounded-full border border-white/40"
+                    style={{ backgroundColor: hexColorPreview }}
+                  />
+                  <span className="radix-mono">{hexColorPreview}</span>
+                </span>
+              )}
+              {formatted?.truncatedFraction && (
+                <span className="text-amber-200/80">{truncatedHint}</span>
+              )}
+            </div>
           </div>
-        </div>
-      </article>
+        }
+      />
     );
   },
 );
@@ -355,46 +412,21 @@ const SignedBinaryCard = memo<SignedBinaryCardProps>(
         : 'text-lg leading-relaxed tracking-wider sm:text-xl';
 
     return (
-      <article
-        className={`glass-card radix-card flex flex-col justify-between rounded-[1.5rem] p-5 ${
-          isSource ? `${meta.activeBorder} ${meta.glowShadow}` : 'hover:border-white/25'
-        }`}
-      >
-        {/* 卡片顶部标签与复制状态 */}
-        <div className="flex min-h-[26px] flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <span
-              className={`radix-mono rounded-full border px-2.5 py-0.5 text-[11px] font-semibold tracking-wider ${meta.accentBadge}`}
-            >
-              {tag}
-            </span>
-            <span className="text-sm font-medium text-[var(--color-ink)]">{name}</span>
-            {isSource && (
-              <span className="rounded-full bg-white/12 px-2 py-0.5 text-[10px] font-medium text-white/90">
-                {activeSourceLabel}
-              </span>
-            )}
-          </div>
-
-          {isCopied && (
-            <span className="inline-flex items-center gap-1 rounded-full border border-emerald-300/50 bg-emerald-400/20 px-2.5 py-0.5 text-[11px] font-medium text-emerald-100">
-              <Check className="h-3 w-3" aria-hidden="true" />
-              <span>{copiedLabel}</span>
-            </span>
-          )}
-        </div>
-
-        {/* 主结果位串：点击复制无空格二进制串 */}
-        <button
-          type="button"
-          disabled={!result.ok}
-          onClick={() => result.ok && onCopy(meta.kind, result.raw)}
-          title={result.ok ? copyLabel : undefined}
-          className={`mt-4 block w-full rounded-xl border border-white/6 bg-black/25 px-3.5 py-3 text-left transition-colors ${
-            result.ok ? 'cursor-pointer hover:border-white/20 hover:bg-black/35' : 'cursor-default'
-          }`}
-        >
-          {result.ok ? (
+      <ResultCardShell
+        accentBadge={meta.accentBadge}
+        activeBorder={meta.activeBorder}
+        glowShadow={meta.glowShadow}
+        tag={tag}
+        name={name}
+        activeSourceLabel={activeSourceLabel}
+        copyLabel={copyLabel}
+        copiedLabel={copiedLabel}
+        isSource={isSource}
+        isCopied={isCopied}
+        canCopy={result.ok}
+        onCopy={() => result.ok && onCopy(meta.kind, result.raw)}
+        valueContent={
+          result.ok ? (
             <p className={`radix-mono break-all font-semibold ${valueSizeClass} ${meta.accentText}`}>
               <span className={`rounded px-1 py-0.5 ${meta.signBitHighlight}`}>
                 {result.display[0]}
@@ -405,46 +437,46 @@ const SignedBinaryCard = memo<SignedBinaryCardProps>(
             <p className="radix-mono text-lg leading-relaxed font-semibold tracking-wider text-[var(--color-ink-mute)] sm:text-xl">
               {result.reason === 'overflow' ? overflowLabel : 'NaN'}
             </p>
-          )}
-        </button>
-
-        {/* 底部元信息 / 溢出切换提示 */}
-        <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 text-[11px] text-[var(--color-ink-mute)]">
-          {result.ok ? (
-            <>
-              <span className="radix-mono text-white/75">{result.hex}</span>
-              <span className="radix-mono rounded-full border border-white/10 bg-white/[0.04] px-2 py-0.5 text-[10px] text-[var(--color-ink-soft)]">
-                {signBitBadge(result.signBit)}
-              </span>
-            </>
-          ) : result.reason === 'overflow' ? (
-            <>
-              <span className="text-amber-200/85">{overflowRangeLabel(bitWidth)}</span>
-              {result.suggestedWidth ? (
-                <button
-                  type="button"
-                  onClick={() => onSwitchBitWidth(result.suggestedWidth!)}
-                  className="radix-mono rounded-full border border-amber-300/35 bg-amber-300/12 px-2 py-0.5 text-[10px] font-medium text-amber-100 transition-colors hover:border-amber-300/60 hover:bg-amber-300/20"
-                >
-                  {switchToBitsLabel(result.suggestedWidth)}
-                </button>
-              ) : (
-                <span className="text-rose-200/80">{maxRangeExceededLabel}</span>
-              )}
-            </>
-          ) : result.reason === 'fraction' ? (
-            <>
-              <span className="text-amber-200/80">{integerOnlyLabel}</span>
-              <span className="radix-mono">{rangeLabel}</span>
-            </>
-          ) : (
-            <>
-              <span className="radix-mono">NaN</span>
-              <span className="radix-mono">{rangeLabel}</span>
-            </>
-          )}
-        </div>
-      </article>
+          )
+        }
+        footer={
+          <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 text-[11px] text-[var(--color-ink-mute)]">
+            {result.ok ? (
+              <>
+                <span className="radix-mono text-white/75">{result.hex}</span>
+                <span className="radix-mono rounded-full border border-white/10 bg-white/[0.04] px-2 py-0.5 text-[10px] text-[var(--color-ink-soft)]">
+                  {signBitBadge(result.signBit)}
+                </span>
+              </>
+            ) : result.reason === 'overflow' ? (
+              <>
+                <span className="text-amber-200/85">{overflowRangeLabel(bitWidth)}</span>
+                {result.suggestedWidth ? (
+                  <button
+                    type="button"
+                    onClick={() => onSwitchBitWidth(result.suggestedWidth!)}
+                    className="radix-mono rounded-full border border-amber-300/35 bg-amber-300/12 px-2 py-0.5 text-[10px] font-medium text-amber-100 transition-colors hover:border-amber-300/60 hover:bg-amber-300/20"
+                  >
+                    {switchToBitsLabel(result.suggestedWidth)}
+                  </button>
+                ) : (
+                  <span className="text-rose-200/80">{maxRangeExceededLabel}</span>
+                )}
+              </>
+            ) : result.reason === 'fraction' ? (
+              <>
+                <span className="text-amber-200/80">{integerOnlyLabel}</span>
+                <span className="radix-mono">{rangeLabel}</span>
+              </>
+            ) : (
+              <>
+                <span className="radix-mono">NaN</span>
+                <span className="radix-mono">{rangeLabel}</span>
+              </>
+            )}
+          </div>
+        }
+      />
     );
   },
 );
@@ -515,20 +547,26 @@ export const RadixLabPage: React.FC = () => {
     setRawInput(next);
   };
 
-  const handleSwitchSourceBase = useCallback(
-    (nextBase: number) => {
-      const safe = clampRadix(nextBase);
+  const syncSourceBaseInput = useCallback(
+    (safeBase: number) => {
       if (parsedValue) {
-        const formatted = formatParsedNumber(parsedValue, safe, {
+        const formatted = formatParsedNumber(parsedValue, safeBase, {
           group: false,
           uppercase: true,
         });
         setRawInput(formatted.raw);
       }
-      setSourceMode({ kind: 'radix', base: safe });
-      inputRef.current?.focus();
+      setSourceMode({ kind: 'radix', base: safeBase });
     },
     [parsedValue],
+  );
+
+  const handleSwitchSourceBase = useCallback(
+    (nextBase: number) => {
+      syncSourceBaseInput(clampRadix(nextBase));
+      inputRef.current?.focus();
+    },
+    [syncSourceBaseInput],
   );
 
   const handleSwitchSignedSource = useCallback(
@@ -574,17 +612,10 @@ export const RadixLabPage: React.FC = () => {
         !STANDARD_BASES.includes(sourceMode.base as StandardBase);
       setCustomBase(safe);
       if (wasUsingCustom) {
-        if (parsedValue) {
-          const formatted = formatParsedNumber(parsedValue, safe, {
-            group: false,
-            uppercase: true,
-          });
-          setRawInput(formatted.raw);
-        }
-        setSourceMode({ kind: 'radix', base: safe });
+        syncSourceBaseInput(safe);
       }
     },
-    [sourceMode, customBase, parsedValue],
+    [sourceMode, customBase, syncSourceBaseInput],
   );
 
   const handleNegate = () => {

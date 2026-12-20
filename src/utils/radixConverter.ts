@@ -1,7 +1,9 @@
+import { clamp } from './random';
+
 export const MIN_RADIX = 2;
 export const MAX_RADIX = 36;
-export const MAX_FRACTION_DIGITS = 16;
-export const RADIX_DIGITS = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+const MAX_FRACTION_DIGITS = 16;
+const RADIX_DIGITS = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ';
 
 export type StandardBase = 2 | 8 | 10 | 16;
 
@@ -42,18 +44,12 @@ const MAX_RAW_INPUT_CHARS = 1024;
 const MAX_INT_INPUT_CHARS = 256;
 const MAX_FRAC_INPUT_CHARS = 48;
 
-/** ASCII 字符 -> 进制数字值查表（255 表示非法字符） */
-const CHAR_TO_DIGIT = new Uint8Array(128).fill(255);
-for (let i = 0; i < 10; i++) CHAR_TO_DIGIT[48 + i] = i; // '0'-'9'
-for (let i = 0; i < 26; i++) {
-  CHAR_TO_DIGIT[65 + i] = 10 + i; // 'A'-'Z'
-  CHAR_TO_DIGIT[97 + i] = 10 + i; // 'a'-'z'
-}
-
-/** 各进制在 Number.MAX_SAFE_INTEGER 内的安全分块长度，避免逐位 BigInt 乘法 */
-const SAFE_CHUNK_SIZE = new Uint8Array(MAX_RADIX + 1);
-for (let r = MIN_RADIX; r <= MAX_RADIX; r++) {
-  SAFE_CHUNK_SIZE[r] = Math.floor(Math.log(Number.MAX_SAFE_INTEGER) / Math.log(r));
+function charToDigit(char: string): number {
+  const code = char.charCodeAt(0);
+  if (code >= 48 && code <= 57) return code - 48; // '0'-'9'
+  if (code >= 65 && code <= 90) return code - 55; // 'A'-'Z'
+  if (code >= 97 && code <= 122) return code - 87; // 'a'-'z'
+  return -1;
 }
 
 function gcdBigInt(a: bigint, b: bigint): bigint {
@@ -69,7 +65,7 @@ function gcdBigInt(a: bigint, b: bigint): bigint {
 
 export function clampRadix(radix: number): number {
   if (!Number.isFinite(radix)) return 10;
-  return Math.min(MAX_RADIX, Math.max(MIN_RADIX, Math.round(radix)));
+  return clamp(Math.round(radix), MIN_RADIX, MAX_RADIX);
 }
 
 export function getAllowedCharsetDescription(radix: number): string {
@@ -111,7 +107,7 @@ export function detectPrefixedRadix(rawInput: string): { radix: StandardBase; st
   return null;
 }
 
-export function stripInputFormatting(raw: string, radix: number): string {
+function stripInputFormatting(raw: string, radix: number): string {
   let cleaned = raw.trim().replace(/[\s_,]+/g, '');
   const sign = cleaned.startsWith('-') ? '-' : cleaned.startsWith('+') ? '+' : '';
   let body = sign ? cleaned.slice(1) : cleaned;
@@ -126,8 +122,8 @@ export function stripInputFormatting(raw: string, radix: number): string {
 
 function validateDigits(segment: string, radix: number): boolean {
   for (let i = 0; i < segment.length; i++) {
-    const code = segment.charCodeAt(i);
-    if (code >= 128 || CHAR_TO_DIGIT[code] >= radix) {
+    const digit = charToDigit(segment[i]);
+    if (digit < 0 || digit >= radix) {
       return false;
     }
   }
@@ -141,20 +137,10 @@ function parseValidatedUnsigned(segment: string, radix: number): bigint {
   if (radix === 8) return BigInt(`0o${segment}`);
   if (radix === 10) return BigInt(segment);
 
-  const chunkSize = SAFE_CHUNK_SIZE[radix];
   const baseBig = BigInt(radix);
-  const fullChunkMul = baseBig ** BigInt(chunkSize);
   let acc = 0n;
-
-  for (let i = 0; i < segment.length; i += chunkSize) {
-    const end = Math.min(i + chunkSize, segment.length);
-    let chunkVal = 0;
-    for (let j = i; j < end; j++) {
-      chunkVal = chunkVal * radix + CHAR_TO_DIGIT[segment.charCodeAt(j)];
-    }
-    const len = end - i;
-    const mul = len === chunkSize ? fullChunkMul : baseBig ** BigInt(len);
-    acc = acc * mul + BigInt(chunkVal);
+  for (let i = 0; i < segment.length; i++) {
+    acc = acc * baseBig + BigInt(charToDigit(segment[i]));
   }
   return acc;
 }
@@ -212,7 +198,7 @@ export function parseRadixString(raw: string, radix: number): RadixParseOutcome 
   };
 }
 
-export function groupDigitsFromRight(digits: string, groupSize: number, separator: string): string {
+function groupDigitsFromRight(digits: string, groupSize: number, separator: string): string {
   if (groupSize <= 0 || digits.length <= groupSize) return digits;
   const chunks: string[] = [];
   for (let i = digits.length; i > 0; i -= groupSize) {
@@ -221,7 +207,7 @@ export function groupDigitsFromRight(digits: string, groupSize: number, separato
   return chunks.reverse().join(separator);
 }
 
-export function groupDigitsFromLeft(digits: string, groupSize: number, separator: string): string {
+function groupDigitsFromLeft(digits: string, groupSize: number, separator: string): string {
   if (groupSize <= 0 || digits.length <= groupSize) return digits;
   const chunks: string[] = [];
   for (let i = 0; i < digits.length; i += groupSize) {
@@ -244,7 +230,7 @@ export function formatParsedNumber(
 ): FormattedRadixOutput {
   const safeRadix = clampRadix(targetRadix);
   const { group = true, uppercase = true, fractionPrecision = 12 } = options;
-  const maxFracDigits = Math.min(MAX_FRACTION_DIGITS, Math.max(0, fractionPrecision));
+  const maxFracDigits = clamp(fractionPrecision, 0, MAX_FRACTION_DIGITS);
 
   let intStr = value.integer.toString(safeRadix);
   let fracStr = '';
@@ -319,7 +305,7 @@ export type SignedBinaryResult =
       suggestedWidth: SignedBitWidth | null;
     };
 
-export function getSignedRangeBounds(
+function getSignedRangeBounds(
   kind: SignedCodeKind,
   bits: SignedBitWidth,
 ): { min: bigint; max: bigint } {
@@ -337,7 +323,7 @@ export function formatSignedRangeLabel(kind: SignedCodeKind, bits: SignedBitWidt
   return `${min.toLocaleString('en-US')} ~ +${max.toLocaleString('en-US')}`;
 }
 
-export function findMinimumSignedBitWidth(
+function findMinimumSignedBitWidth(
   value: ParsedRadixNumber,
   kind: SignedCodeKind,
 ): SignedBitWidth | null {

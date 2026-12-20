@@ -18,6 +18,7 @@ import {
   type AmbientSceneId,
   ambientNoiseEngine,
 } from '../utils/ambientNoiseAudio';
+import { formatTime } from '../utils/assets';
 
 interface SceneStyleMeta {
   id: AmbientSceneId;
@@ -54,12 +55,6 @@ const SCENE_STYLES: SceneStyleMeta[] = [
 ];
 
 const TIMER_MINUTES = [0, 15, 30, 60] as const;
-
-function formatRemain(seconds: number): string {
-  const mins = Math.floor(seconds / 60);
-  const secs = seconds % 60;
-  return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
-}
 
 export const AmbientNoisePage: React.FC = () => {
   const { t } = useLocale();
@@ -171,7 +166,7 @@ export const AmbientNoisePage: React.FC = () => {
                       </span>
                     )}
                     <span className="col-start-1 row-start-1">
-                      {isCounting ? formatRemain(remainSeconds) : label}
+                      {isCounting ? formatTime(remainSeconds, { padMinutes: true }) : label}
                     </span>
                   </button>
                 );
