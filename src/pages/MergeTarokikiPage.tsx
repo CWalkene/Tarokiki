@@ -14,6 +14,7 @@ import {
   MAX_PLAYER_NAME_LENGTH,
   fetchLeaderboard,
   loadPlayerName,
+  normalizePlayerKey,
   savePlayerName,
   submitLeaderboardScore,
   validatePlayerName,
@@ -414,6 +415,7 @@ export const MergeTarokikiPage: React.FC = () => {
   const bestScoreRef = useRef(0);
   const isNewRecordRef = useRef(false);
   const playerNameRef = useRef('');
+  const playerNameSeqRef = useRef(0);
   const roundSeqRef = useRef(0);
   const lastRefreshAtRef = useRef(0);
   const leaderboardReqSeqRef = useRef(0);
@@ -498,18 +500,33 @@ export const MergeTarokikiPage: React.FC = () => {
       return;
     }
     const cleaned = check.name;
+    const cleanedKey = normalizePlayerKey(cleaned);
     const seq = roundSeqRef.current;
+    const nameSeq = playerNameSeqRef.current;
     setSubmitState({ phase: 'submitting' });
 
     const outcome = await submitLeaderboardScore(cleaned, score);
     if (!mountedRef.current || roundSeqRef.current !== seq) return;
 
+    const nameChanged =
+      playerNameSeqRef.current !== nameSeq ||
+      (!persistName && cleanedKey !== normalizePlayerKey(playerNameRef.current));
+
     if (outcome.status === 'ok') {
+      if (nameChanged) {
+        setSubmitState(
+          outcome.updated
+            ? { phase: 'updated', rank: outcome.rank, playerName: cleaned }
+            : { phase: 'kept', bestScore: outcome.entry.score, playerName: cleaned },
+        );
+        return;
+      }
       // 中止在途 GET 并递增统一序号，避免晚到的旧榜单覆盖刚提交的成绩与名次
       leaderboardAbortRef.current?.abort();
       leaderboardAbortRef.current = null;
       leaderboardReqSeqRef.current += 1;
       if (persistName) {
+        playerNameSeqRef.current += 1;
         const saved = savePlayerName(cleaned);
         playerNameRef.current = saved;
         setPlayerName(saved);
@@ -534,15 +551,21 @@ export const MergeTarokikiPage: React.FC = () => {
         });
       }
     } else if (outcome.status === 'invalid-name') {
+      if (nameChanged) {
+        setSubmitState({ phase: 'idle' });
+        return;
+      }
       // 服务端判定昵称不合法时清掉刚写入的无效昵称，重新弹出输入框并提示具体原因
       setNameInput(cleaned);
+      playerNameSeqRef.current += 1;
       savePlayerName('');
       playerNameRef.current = '';
       setPlayerName('');
       setNameError(outcome.reason);
       setSubmitState({ phase: 'idle' });
     } else if (outcome.status === 'unavailable' || outcome.status === 'readonly') {
-      if (persistName) {
+      if (persistName && !nameChanged) {
+        playerNameSeqRef.current += 1;
         const saved = savePlayerName(cleaned);
         playerNameRef.current = saved;
         setPlayerName(saved);
@@ -566,6 +589,7 @@ export const MergeTarokikiPage: React.FC = () => {
       if (!remoteCheck.ok) {
         return remoteCheck.reason;
       }
+      playerNameSeqRef.current += 1;
       const saved = savePlayerName(remoteCheck.name);
       playerNameRef.current = saved;
       setPlayerName(saved);

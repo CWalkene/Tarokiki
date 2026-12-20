@@ -42,6 +42,7 @@ export type LeaderboardFetchResult =
       entries: LeaderboardEntry[];
       player: PlayerStanding | null;
       source: 'remote' | 'mock';
+      hidden?: boolean;
     }
   | { status: 'unavailable' };
 
@@ -310,6 +311,15 @@ export async function fetchLeaderboard(
       }
       return { status: 'unavailable' };
     }
+    if (data.mode === 'hidden') {
+      return {
+        status: 'ok',
+        entries: [],
+        player: null,
+        source: 'remote',
+        hidden: true,
+      };
+    }
     return {
       status: 'ok',
       entries: parseEntries(data.entries),
@@ -406,7 +416,18 @@ export async function submitLeaderboardScore(
       body: JSON.stringify({ name, score }),
     });
     if (res.status === 403) {
-      return { status: 'readonly' };
+      const contentType = res.headers.get('content-type') || '';
+      if (contentType.toLowerCase().includes('application/json')) {
+        try {
+          const errBody: unknown = await res.json();
+          if (isRecord(errBody) && errBody.error === 'leaderboard-readonly') {
+            return { status: 'readonly' };
+          }
+        } catch {
+          // 忽略异常错误体
+        }
+      }
+      return { status: 'unavailable' };
     }
     if (res.status === 429) {
       return { status: 'unavailable' };

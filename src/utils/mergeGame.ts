@@ -217,6 +217,7 @@ const MAX_ANG_VEL = 7.5;
 const SLEEP_RADIUS = 1.6;
 const SLEEP_DELAY_SECONDS = 0.35;
 const WAKE_IMPACT_SPEED = 28;
+const SUPPORT_CONTACT_MARGIN = 3.0;
 const MAX_PARTICLES = 96;
 const MAX_RIPPLES = 10;
 const MAX_POPUPS = 8;
@@ -231,6 +232,7 @@ interface SleepEntry {
 
 const EMPTY_MERGES: MergeEvent[] = [];
 const spawnedBuffer: MergeBall[] = [];
+const wakeQueue: MergeBall[] = [];
 const prevXMap = new Map<number, number>();
 const prevYMap = new Map<number, number>();
 const prevAngleMap = new Map<number, number>();
@@ -245,16 +247,74 @@ function getSleepMap(state: MergeWorldState): Map<number, SleepEntry> {
   return map;
 }
 
+function resetSleepEntry(entry: SleepEntry, b: MergeBall): void {
+  entry.anchorX = b.x;
+  entry.anchorY = b.y;
+  entry.anchorAngle = b.angle;
+  entry.timer = 0;
+  entry.sleeping = false;
+}
+
+function isBallSupportedByStatic(
+  b: MergeBall,
+  balls: MergeBall[],
+  sleepMap: Map<number, SleepEntry>,
+): boolean {
+  const floor = WORLD_HEIGHT - WALL_PADDING - b.radius;
+  if (b.y >= floor - SUPPORT_CONTACT_MARGIN) {
+    return true;
+  }
+  for (let i = 0; i < balls.length; i += 1) {
+    const other = balls[i];
+    if (other.id === b.id || other.merged || other.y <= b.y) continue;
+    if (sleepMap.get(other.id)?.sleeping !== true) continue;
+    const dx = other.x - b.x;
+    const dy = other.y - b.y;
+    const reach = b.radius + other.radius + SUPPORT_CONTACT_MARGIN;
+    if (dx * dx + dy * dy <= reach * reach) {
+      return true;
+    }
+  }
+  return false;
+}
+
+// 向上传播唤醒紧贴在上方受支撑的休眠球，避免支撑球滑走后上方球悬空
+function wakeBallAndSupported(
+  sleepMap: Map<number, SleepEntry>,
+  balls: MergeBall[],
+  root: MergeBall,
+): void {
+  const rootEntry = sleepMap.get(root.id);
+  if (rootEntry) {
+    resetSleepEntry(rootEntry, root);
+  }
+  wakeQueue.length = 0;
+  wakeQueue.push(root);
+  for (let head = 0; head < wakeQueue.length; head += 1) {
+    const cur = wakeQueue[head];
+    for (let i = 0; i < balls.length; i += 1) {
+      const other = balls[i];
+      if (other.merged || other.id === cur.id || other.y >= cur.y) continue;
+      const otherEntry = sleepMap.get(other.id);
+      if (!otherEntry?.sleeping) continue;
+      const dx = other.x - cur.x;
+      const dy = other.y - cur.y;
+      const reach = cur.radius + other.radius + SUPPORT_CONTACT_MARGIN;
+      if (dx * dx + dy * dy <= reach * reach) {
+        resetSleepEntry(otherEntry, other);
+        wakeQueue.push(other);
+      }
+    }
+  }
+  wakeQueue.length = 0;
+}
+
 function wakeAllBalls(sleepMap: Map<number, SleepEntry>, balls: MergeBall[]): void {
   for (let i = 0; i < balls.length; i += 1) {
     const b = balls[i];
     const entry = sleepMap.get(b.id);
     if (entry) {
-      entry.anchorX = b.x;
-      entry.anchorY = b.y;
-      entry.anchorAngle = b.angle;
-      entry.timer = 0;
-      entry.sleeping = false;
+      resetSleepEntry(entry, b);
     }
   }
 }
@@ -747,19 +807,11 @@ export function stepWorld(state: MergeWorldState, dt: number): StepResult {
         let dynamicBSleep = isBSleeping;
         if ((dynamicASleep || dynamicBSleep) && -velAlongNormal > WAKE_IMPACT_SPEED) {
           if (dynamicASleep && sleepA) {
-            sleepA.sleeping = false;
-            sleepA.timer = 0;
-            sleepA.anchorX = a.x;
-            sleepA.anchorY = a.y;
-            sleepA.anchorAngle = a.angle;
+            wakeBallAndSupported(sleepMap, balls, a);
             dynamicASleep = false;
           }
           if (dynamicBSleep && sleepB) {
-            sleepB.sleeping = false;
-            sleepB.timer = 0;
-            sleepB.anchorX = b.x;
-            sleepB.anchorY = b.y;
-            sleepB.anchorAngle = b.angle;
+            wakeBallAndSupported(sleepMap, balls, b);
             dynamicBSleep = false;
           }
         }
@@ -884,12 +936,16 @@ export function stepWorld(state: MergeWorldState, dt: number): StepResult {
     }
 
     if (sleep.sleeping) {
-      b.x = sleep.anchorX;
-      b.y = sleep.anchorY;
-      b.angle = sleep.anchorAngle;
-      b.vx = 0;
-      b.vy = 0;
-      b.angVel = 0;
+      if (!isBallSupportedByStatic(b, state.balls, sleepMap)) {
+        wakeBallAndSupported(sleepMap, state.balls, b);
+      } else {
+        b.x = sleep.anchorX;
+        b.y = sleep.anchorY;
+        b.angle = sleep.anchorAngle;
+        b.vx = 0;
+        b.vy = 0;
+        b.angVel = 0;
+      }
     } else {
       const netDisp = Math.hypot(b.x - sleep.anchorX, b.y - sleep.anchorY);
       if (netDisp > SLEEP_RADIUS) {
@@ -899,7 +955,7 @@ export function stepWorld(state: MergeWorldState, dt: number): StepResult {
         sleep.timer = 0;
       } else {
         sleep.timer += dt;
-        if (sleep.timer >= SLEEP_DELAY_SECONDS) {
+        if (sleep.timer >= SLEEP_DELAY_SECONDS && isBallSupportedByStatic(b, state.balls, sleepMap)) {
           sleep.sleeping = true;
           sleep.anchorX = b.x;
           sleep.anchorY = b.y;
