@@ -41,8 +41,6 @@ export function createDefaultSiteConfig() {
   return {
     lockdown: {
       enabled: false,
-      reasonZh: '',
-      reasonEn: '',
     },
     announcement: {
       enabled: false,
@@ -145,8 +143,6 @@ export function sanitizeSiteConfig(raw) {
   return {
     lockdown: {
       enabled: Boolean(rawLockdown.enabled),
-      reasonZh: cleanText(rawLockdown.reasonZh, 180),
-      reasonEn: cleanText(rawLockdown.reasonEn, 240),
     },
     announcement: {
       enabled: Boolean(rawAnn.enabled),

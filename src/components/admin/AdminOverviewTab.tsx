@@ -14,13 +14,21 @@ import {
 } from 'lucide-react';
 import { getConcerts, getMilestones, getOfficialPlatforms } from '../../data/siteData';
 import type { Track } from '../../types/music';
-import type { AdminStatus } from '../../utils/adminApi';
+import {
+  type AdminStatus,
+  adminGetSiteConfig,
+  adminSaveSiteConfig,
+  formatAdminError,
+} from '../../utils/adminApi';
 import { resolveAsset } from '../../utils/assets';
+import { applyLocalSiteConfig, useSiteConfig } from '../../utils/siteConfig';
 import { useSiteTelemetry } from '../../utils/siteTelemetry';
 
 interface AdminOverviewTabProps {
+  token: string;
   status: AdminStatus | null;
   statusLoading: boolean;
+  onNotify: (type: 'success' | 'error', text: string) => void;
   onRefreshStatus: () => void;
   onNavigateTab: (tab: 'leaderboard' | 'banned-words' | 'site-config') => void;
 }
@@ -37,11 +45,15 @@ interface StaticAuditState {
 }
 
 export const AdminOverviewTab: React.FC<AdminOverviewTabProps> = ({
+  token,
   status,
   statusLoading,
+  onNotify,
   onRefreshStatus,
   onNavigateTab,
 }) => {
+  const siteConfig = useSiteConfig();
+  const [lockdownSaving, setLockdownSaving] = useState(false);
   const telemetry = useSiteTelemetry();
   const concerts = getConcerts('zh');
   const milestones = getMilestones('zh');
@@ -154,9 +166,89 @@ export const AdminOverviewTab: React.FC<AdminOverviewTabProps> = ({
   const sc = status?.tables.siteConfig;
 
   const missingMigration = Boolean(status?.supabaseConfigured && (!sc?.ready || !bw?.ready));
+  const lockdownEnabled = Boolean(siteConfig.lockdown.enabled);
+  const lockdownDisabled = lockdownSaving || (status !== null && !sc?.ready);
+
+  const handleToggleLockdown = async () => {
+    if (lockdownDisabled) return;
+    const nextEnabled = !lockdownEnabled;
+    setLockdownSaving(true);
+    try {
+      const latest = await adminGetSiteConfig(token);
+      const res = await adminSaveSiteConfig(token, {
+        ...latest.config,
+        lockdown: { enabled: nextEnabled },
+      });
+      applyLocalSiteConfig(res.config);
+      onNotify(
+        'success',
+        res.config.lockdown.enabled ? '已开启全站紧急封锁' : '已解除全站紧急封锁',
+      );
+      onRefreshStatus();
+    } catch (err) {
+      onNotify('error', formatAdminError(err));
+    } finally {
+      setLockdownSaving(false);
+    }
+  };
 
   return (
     <div className="page-rise-list space-y-5">
+      {/* 全站紧急封锁大开关 */}
+      <section
+        className={`glass-card flex items-center justify-between gap-4 rounded-3xl border px-5 py-4 transition-colors sm:px-6 sm:py-5 ${
+          lockdownEnabled
+            ? 'border-[#e08b9a]/85 bg-[rgba(255,242,244,0.92)] ring-1 ring-[#e08b9a]/30'
+            : 'border-[var(--color-line)]'
+        }`}
+      >
+        <div className="flex min-w-0 items-center gap-3.5">
+          <span
+            className={`inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl transition-colors ${
+              lockdownEnabled
+                ? 'bg-[#bf354c] text-white shadow-[0_6px_18px_-6px_rgba(191,53,76,0.65)]'
+                : 'bg-[rgba(232,164,189,0.16)] text-[var(--color-ink-soft)]'
+            }`}
+          >
+            <ShieldAlert className="h-5 w-5" aria-hidden="true" />
+          </span>
+          <div className="min-w-0">
+            <p className="font-display text-lg font-semibold text-[var(--color-ink)]">
+              全站紧急封锁
+            </p>
+            <p
+              className={`mt-0.5 text-xs ${
+                lockdownEnabled ? 'font-medium text-[#a32c42]' : 'text-[var(--color-ink-soft)]'
+              }`}
+            >
+              {lockdownEnabled ? '封锁中，仅管理员可访问' : '正常开放中'}
+            </p>
+          </div>
+        </div>
+
+        <button
+          type="button"
+          role="switch"
+          aria-checked={lockdownEnabled}
+          aria-label="全站紧急封锁"
+          disabled={lockdownDisabled}
+          onClick={() => void handleToggleLockdown()}
+          className={`relative inline-flex h-11 w-20 shrink-0 cursor-pointer items-center rounded-full p-1 transition-[background,box-shadow,opacity] duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#d65e73]/55 focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-60 ${
+            lockdownEnabled
+              ? 'bg-[linear-gradient(135deg,#e56b7f_0%,#bf354c_100%)] shadow-[0_6px_18px_-6px_rgba(191,53,76,0.6)]'
+              : 'bg-[#dfd4dc] shadow-[inset_0_1px_3px_rgba(61,42,77,0.14)]'
+          }`}
+        >
+          <span
+            className={`inline-flex h-9 w-9 items-center justify-center rounded-full bg-white shadow-[0_2px_8px_rgba(45,32,42,0.18)] transition-transform duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+              lockdownEnabled ? 'translate-x-9 text-[#bf354c]' : 'translate-x-0 text-[var(--color-ink-mute)]'
+            }`}
+          >
+            {lockdownSaving && <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />}
+          </span>
+        </button>
+      </section>
+
       {/* 顶部工具栏 */}
       <div
         className="flex flex-wrap items-center justify-between gap-3"

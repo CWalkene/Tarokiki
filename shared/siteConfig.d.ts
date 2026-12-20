@@ -12,8 +12,6 @@ export type LeaderboardServiceMode = 'open' | 'readonly' | 'hidden';
 
 export interface SiteLockdownConfig {
   enabled: boolean;
-  reasonZh: string;
-  reasonEn: string;
 }
 
 export interface SiteAnnouncementConfig {

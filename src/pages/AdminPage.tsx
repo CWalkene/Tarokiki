@@ -346,7 +346,7 @@ export const AdminPage: React.FC = () => {
               {siteConfig.lockdown.enabled && (
                 <button
                   type="button"
-                  onClick={() => switchTab('site-config')}
+                  onClick={() => switchTab('overview')}
                   className="inline-flex cursor-pointer items-center gap-1 rounded-full border border-[#e08b9a]/80 bg-[#fff2f4] px-2.5 py-0.5 text-[10px] font-semibold text-[#bf354c] transition-colors hover:bg-[#ffe5ea]"
                 >
                   <ShieldAlert className="h-3 w-3" aria-hidden="true" />
@@ -401,8 +401,10 @@ export const AdminPage: React.FC = () => {
       >
         {renderedTab === 'overview' && (
           <AdminOverviewTab
+            token={token}
             status={status}
             statusLoading={statusLoading}
+            onNotify={showToast}
             onRefreshStatus={() => void refreshStatus()}
             onNavigateTab={switchTab}
           />

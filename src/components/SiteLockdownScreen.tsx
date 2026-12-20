@@ -4,12 +4,7 @@ import { StarSparkle } from './EditorialOrnaments';
 import { useLocale } from '../context/LocaleContext';
 import { useRadioActions, useRadioPlayback } from '../context/RadioContext';
 
-interface SiteLockdownScreenProps {
-  reasonZh: string;
-  reasonEn: string;
-}
-
-export const SiteLockdownScreen: React.FC<SiteLockdownScreenProps> = ({ reasonZh, reasonEn }) => {
+export const SiteLockdownScreen: React.FC = () => {
   const { isEn } = useLocale();
   const { isPlaying } = useRadioPlayback();
   const { togglePlay } = useRadioActions();
@@ -19,12 +14,6 @@ export const SiteLockdownScreen: React.FC<SiteLockdownScreenProps> = ({ reasonZh
       togglePlay(0);
     }
   }, [isPlaying, togglePlay]);
-
-  const description = isEn
-    ? reasonEn ||
-      reasonZh ||
-      'To keep everything safe and stable, public access is temporarily paused. Please check back later.'
-    : reasonZh || reasonEn || '为保障站点稳定与安全，当前已临时关闭对外访问，请稍后再来。';
 
   return (
     <main
@@ -45,7 +34,11 @@ export const SiteLockdownScreen: React.FC<SiteLockdownScreenProps> = ({ reasonZh
           {isEn ? 'Site Temporarily Locked' : '站点暂时封锁维护中'}
         </h1>
 
-        <p className="mt-4 text-sm leading-7 text-[var(--color-ink-soft)]">{description}</p>
+        <p className="mt-4 text-sm leading-7 text-[var(--color-ink-soft)]">
+          {isEn
+            ? 'Public access is temporarily paused. Please check back later.'
+            : '当前已临时关闭对外访问，请稍后再来。'}
+        </p>
       </section>
     </main>
   );

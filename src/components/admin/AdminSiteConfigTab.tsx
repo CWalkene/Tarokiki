@@ -10,19 +10,18 @@ import {
   Megaphone,
   Pin,
   RotateCcw,
-  ShieldAlert,
   Snowflake,
   Trophy,
   Wrench,
 } from 'lucide-react';
 import { adminGetSiteConfig, adminSaveSiteConfig, formatAdminError } from '../../utils/adminApi';
 import { AdminCheckbox } from './AdminCheckbox';
-import { AnimatedModal } from './AdminMotion';
 import {
   DEFAULT_SITE_CONFIG,
   type ManagedToolId,
   type SiteConfig,
   applyLocalSiteConfig,
+  getSiteConfigSnapshot,
   sanitizeSiteConfig,
 } from '../../utils/siteConfig';
 
@@ -71,8 +70,6 @@ export const AdminSiteConfigTab: React.FC<AdminSiteConfigTabProps> = ({
   const [updatedAt, setUpdatedAt] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
-  const [savedLockdownEnabled, setSavedLockdownEnabled] = useState(false);
-  const [confirmLockdownOpen, setConfirmLockdownOpen] = useState(false);
   const [dragState, setDragState] = useState<DragState | null>(null);
 
   const dragRef = useRef<DragState | null>(null);
@@ -366,7 +363,6 @@ export const AdminSiteConfigTab: React.FC<AdminSiteConfigTabProps> = ({
     try {
       const res = await adminGetSiteConfig(token);
       setDraft(res.config);
-      setSavedLockdownEnabled(Boolean(res.config.lockdown.enabled));
       setTableReady(res.tableReady);
       setUpdatedAt(res.updatedAt);
     } catch (err) {
@@ -380,35 +376,25 @@ export const AdminSiteConfigTab: React.FC<AdminSiteConfigTabProps> = ({
     void loadConfig();
   }, [loadConfig]);
 
-  const commitSave = async () => {
-    setConfirmLockdownOpen(false);
+  const handleSave = async () => {
     setSaving(true);
     try {
-      const res = await adminSaveSiteConfig(token, draft);
+      // 保留首页实时切换的全站封锁状态，避免旧草稿覆盖
+      const payload: SiteConfig = {
+        ...draft,
+        lockdown: { enabled: getSiteConfigSnapshot().lockdown.enabled },
+      };
+      const res = await adminSaveSiteConfig(token, payload);
       setDraft(res.config);
-      setSavedLockdownEnabled(Boolean(res.config.lockdown.enabled));
       setUpdatedAt(res.updatedAt);
       applyLocalSiteConfig(res.config);
-      onNotify(
-        'success',
-        res.config.lockdown.enabled
-          ? '全站紧急封锁已启用，访客已切换至维护封锁页'
-          : '全站动态配置已保存并立即生效',
-      );
+      onNotify('success', '全站动态配置已保存并立即生效');
       onDataChanged();
     } catch (err) {
       onNotify('error', formatAdminError(err));
     } finally {
       setSaving(false);
     }
-  };
-
-  const handleSave = () => {
-    if (!savedLockdownEnabled && draft.lockdown.enabled) {
-      setConfirmLockdownOpen(true);
-      return;
-    }
-    void commitSave();
   };
 
   const renderToolCardBody = (id: ManagedToolId, index: number, isOverlay: boolean) => {
@@ -572,7 +558,12 @@ export const AdminSiteConfigTab: React.FC<AdminSiteConfigTabProps> = ({
         <div className="flex items-center gap-2">
           <button
             type="button"
-            onClick={() => setDraft(sanitizeSiteConfig(DEFAULT_SITE_CONFIG))}
+            onClick={() =>
+              setDraft({
+                ...sanitizeSiteConfig(DEFAULT_SITE_CONFIG),
+                lockdown: { enabled: getSiteConfigSnapshot().lockdown.enabled },
+              })
+            }
             className="glass-card inline-flex cursor-pointer items-center gap-1.5 rounded-full px-3.5 py-2 text-xs font-medium text-[var(--color-ink-soft)] hover:text-[var(--color-ink)]"
           >
             <RotateCcw className="h-3.5 w-3.5" />
@@ -599,105 +590,6 @@ export const AdminSiteConfigTab: React.FC<AdminSiteConfigTabProps> = ({
           </p>
         </div>
       )}
-
-      {/* 全站紧急封锁 */}
-      <section
-        className={`glass-card space-y-4 rounded-3xl border p-5 transition-colors ${
-          draft.lockdown.enabled
-            ? 'border-[#e08b9a]/85 bg-[rgba(255,244,246,0.92)] ring-1 ring-[#e08b9a]/30'
-            : 'border-[var(--color-line)]'
-        }`}
-      >
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex flex-wrap items-center gap-2 text-sm font-semibold text-[var(--color-ink)]">
-            <ShieldAlert
-              className={`h-4 w-4 ${
-                draft.lockdown.enabled || savedLockdownEnabled
-                  ? 'text-[#bf354c]'
-                  : 'text-[var(--color-ink-soft)]'
-              }`}
-              aria-hidden="true"
-            />
-            <span>全站紧急封锁</span>
-            <span
-              className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
-                savedLockdownEnabled && draft.lockdown.enabled
-                  ? 'border border-[#e08b9a]/80 bg-[#ffe6ea] text-[#a32c42]'
-                  : draft.lockdown.enabled
-                    ? 'border border-[#e08b9a]/70 bg-white/90 text-[#bf354c]'
-                    : savedLockdownEnabled
-                      ? 'border border-[#e6be73]/75 bg-[#fff8e8] text-[#9a6318]'
-                      : 'border border-[var(--color-line)] bg-white/80 text-[var(--color-ink-soft)]'
-              }`}
-            >
-              {savedLockdownEnabled && draft.lockdown.enabled
-                ? '封锁中（已生效）'
-                : draft.lockdown.enabled
-                  ? '待保存启用'
-                  : savedLockdownEnabled
-                    ? '待保存解除'
-                    : '未启用'}
-            </span>
-          </div>
-          <AdminCheckbox
-            tone="danger"
-            checked={draft.lockdown.enabled}
-            onChange={(e) =>
-              setDraft((d) => ({
-                ...d,
-                lockdown: { ...d.lockdown, enabled: e.target.checked },
-              }))
-            }
-            label="启用全站紧急封锁"
-            className="text-xs"
-            labelClassName={
-              draft.lockdown.enabled
-                ? 'font-semibold text-[#a32c42]'
-                : 'font-medium text-[var(--color-ink)]'
-            }
-          />
-        </div>
-
-        <p className="text-xs leading-relaxed text-[var(--color-ink-soft)]">
-          开启并点击「保存并生效」后，除 <code className="font-mono">/admin</code>{' '}
-          管理面板及当前已登录管理员会话外，全站所有页面（首页、音乐、演出与全部工具）将立即切换为紧急维护封锁页。
-        </p>
-
-        <div className="grid gap-3 text-xs md:grid-cols-2">
-          <div>
-            <label className="mb-1 block text-[var(--color-ink-soft)]">中文封锁说明（可选）</label>
-            <input
-              type="text"
-              maxLength={180}
-              value={draft.lockdown.reasonZh}
-              onChange={(e) =>
-                setDraft((d) => ({
-                  ...d,
-                  lockdown: { ...d.lockdown, reasonZh: e.target.value },
-                }))
-              }
-              placeholder="留空则显示默认紧急维护提示"
-              className="w-full rounded-2xl border border-[var(--color-line)] bg-white/95 px-3.5 py-2 outline-none focus:border-[#d65e73]"
-            />
-          </div>
-          <div>
-            <label className="mb-1 block text-[var(--color-ink-soft)]">英文封锁说明（可选）</label>
-            <input
-              type="text"
-              maxLength={240}
-              value={draft.lockdown.reasonEn}
-              onChange={(e) =>
-                setDraft((d) => ({
-                  ...d,
-                  lockdown: { ...d.lockdown, reasonEn: e.target.value },
-                }))
-              }
-              placeholder="Optional English message"
-              className="w-full rounded-2xl border border-[var(--color-line)] bg-white/95 px-3.5 py-2 outline-none focus:border-[#d65e73]"
-            />
-          </div>
-        </div>
-      </section>
 
       {/* 全站公告条 */}
       <section className="glass-card space-y-4 rounded-3xl p-5">
@@ -957,52 +849,6 @@ export const AdminSiteConfigTab: React.FC<AdminSiteConfigTabProps> = ({
           </div>,
           document.body,
         )}
-
-      <AnimatedModal
-        value={confirmLockdownOpen ? true : null}
-        onClose={() => setConfirmLockdownOpen(false)}
-      >
-        {() => (
-          <div className="w-full max-w-md rounded-3xl border border-[#e8c6cc] bg-[var(--color-cream)] p-6 shadow-2xl">
-            <div className="flex items-start gap-3">
-              <span className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-[#fff0f2] text-[#bf354c]">
-                <ShieldAlert className="h-5 w-5" aria-hidden="true" />
-              </span>
-              <div>
-                <h3 className="font-display text-lg font-semibold text-[var(--color-ink)]">
-                  确认开启全站紧急封锁？
-                </h3>
-                <p className="mt-1.5 text-xs leading-relaxed text-[var(--color-ink-soft)]">
-                  保存后所有普通访客将无法访问首页、音乐、演出及全部工具页面，仅保留{' '}
-                  <code className="font-mono">/admin</code> 管理面板与当前已登录管理员会话可进入。
-                </p>
-              </div>
-            </div>
-            <div className="mt-5 flex justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => setConfirmLockdownOpen(false)}
-                className="cursor-pointer rounded-full border border-[var(--color-line)] bg-white/90 px-4 py-2 text-xs font-medium text-[var(--color-ink-soft)] hover:text-[var(--color-ink)]"
-              >
-                取消
-              </button>
-              <button
-                type="button"
-                disabled={saving}
-                onClick={() => void commitSave()}
-                className="inline-flex cursor-pointer items-center gap-1.5 rounded-full bg-[linear-gradient(135deg,#e56b7f_0%,#bf354c_100%)] px-4 py-2 text-xs font-semibold text-white shadow-sm disabled:opacity-60"
-              >
-                {saving ? (
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                ) : (
-                  <ShieldAlert className="h-3.5 w-3.5" />
-                )}
-                <span>确认封锁并保存</span>
-              </button>
-            </div>
-          </div>
-        )}
-      </AnimatedModal>
     </div>
   );
 };

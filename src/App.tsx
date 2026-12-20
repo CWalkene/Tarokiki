@@ -129,10 +129,7 @@ const AppShell: React.FC = () => {
     return (
       <>
         <DreamyBackdrop />
-        <SiteLockdownScreen
-          reasonZh={siteConfig.lockdown.reasonZh}
-          reasonEn={siteConfig.lockdown.reasonEn}
-        />
+        <SiteLockdownScreen />
       </>
     );
   }
