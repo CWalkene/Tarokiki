@@ -118,7 +118,7 @@ async function resolvePlayerStanding(config, nameNorm, entries, prefetchedRowPro
   };
 }
 
-async function checkLeaderboardWriteAllowed(config) {
+async function fetchLeaderboardMode(config) {
   try {
     const result = await fetchSiteConfigFromDb(config);
     const mode = result.config?.leaderboard?.mode;
@@ -131,7 +131,7 @@ async function checkLeaderboardWriteAllowed(config) {
   return 'open';
 }
 
-export async function handleMergeLeaderboardRequest(request, env) {
+export async function handleMergeLeaderboardRequest(request, env, options) {
   const method = (request?.method || 'GET').toUpperCase();
 
   if (method === 'OPTIONS') {
@@ -148,7 +148,7 @@ export async function handleMergeLeaderboardRequest(request, env) {
   }
 
   try {
-    const clientIp = getClientIp(request);
+    const clientIp = getClientIp(request, options);
 
     if (method === 'GET') {
       const rate = getRateLimiter.consume(clientIp);
@@ -158,6 +158,11 @@ export async function handleMergeLeaderboardRequest(request, env) {
           429,
           { 'Retry-After': String(rate.retryAfter) },
         );
+      }
+
+      const mode = await fetchLeaderboardMode(config);
+      if (mode === 'hidden') {
+        return jsonResponse({ entries: [], player: null, mode: 'hidden' }, 200);
       }
 
       const url = new URL(request.url);
@@ -216,7 +221,7 @@ export async function handleMergeLeaderboardRequest(request, env) {
       return jsonResponse({ ok: true, name: nameCheck.name }, 200);
     }
 
-    const mode = await checkLeaderboardWriteAllowed(config);
+    const mode = await fetchLeaderboardMode(config);
     if (mode !== 'open') {
       return jsonResponse({ error: 'leaderboard-readonly', mode }, 403);
     }

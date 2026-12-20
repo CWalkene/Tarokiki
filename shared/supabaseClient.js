@@ -97,16 +97,19 @@ export function hasJsonContentType(request) {
   return mimeType === 'application/json';
 }
 
-export function getClientIp(request) {
+export function getClientIp(request, options = {}) {
   const headers = request?.headers;
   if (!headers) return 'unknown';
-  const candidates = [
-    headers.get('CF-Connecting-IP'),
-    headers.get('EO-Connecting-IP'),
-    headers.get('True-Client-IP'),
-    headers.get('X-Real-IP'),
-    headers.get('X-Forwarded-For')?.split(',')[0],
-  ];
+  const platform = options?.platform;
+  let candidates;
+  if (platform === 'edgeone') {
+    candidates = [headers.get('EO-Connecting-IP')];
+  } else if (platform === 'cloudflare') {
+    candidates = [headers.get('CF-Connecting-IP')];
+  } else {
+    // 未显式指定平台时不盲信 CF-Connecting-IP 或 X-Forwarded-For 首段，避免跨平台伪造绕过限流
+    candidates = [headers.get('EO-Connecting-IP'), headers.get('X-Real-IP')];
+  }
   for (const raw of candidates) {
     const ip = typeof raw === 'string' ? raw.trim() : '';
     if (ip) return ip.slice(0, 64);

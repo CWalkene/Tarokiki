@@ -13,13 +13,13 @@ export default {
       url.pathname === '/api/merge-leaderboard' ||
       url.pathname.endsWith('/api/merge-leaderboard')
     ) {
-      return handleMergeLeaderboardRequest(request, env);
+      return handleMergeLeaderboardRequest(request, env, { platform: 'cloudflare' });
     }
     if (url.pathname === '/api/site-config' || url.pathname.endsWith('/api/site-config')) {
       return handleSiteConfigRequest(request, env);
     }
     if (url.pathname === '/api/admin' || url.pathname.endsWith('/api/admin')) {
-      return handleAdminRequest(request, env);
+      return handleAdminRequest(request, env, { platform: 'cloudflare' });
     }
 
     return env.ASSETS.fetch(request);

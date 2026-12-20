@@ -117,22 +117,34 @@ async function countTableRows(config, table, filter = '', selectCol = '*') {
     }
   }
 
-  // 回退：直接拉取主键列计数，避开部分边缘运行时对 limit=0 / Content-Range 的兼容问题
-  const fallbackQuery = `/rest/v1/${table}?select=${selectCol}${filter ? `&${filter}` : ''}&limit=5000`;
-  const fbRes = await supabaseFetch(config, fallbackQuery, { method: 'GET' });
-  if (!fbRes.ok) {
-    const fbErr = await readJsonSafe(fbRes);
-    if (isMissingTableError(fbRes.status, fbErr)) {
-      return { ready: false, count: 0 };
+  // 回退：按页拉取主键列计数，避开部分边缘运行时对 limit=0 / Content-Range 的兼容问题及 PostgREST 1000 行上限
+  const pageSize = 500;
+  const maxRows = 20000;
+  const orderClause =
+    selectCol && selectCol !== '*' ? `&order=${encodeURIComponent(selectCol)}.asc` : '';
+  let totalCount = 0;
+  for (let offset = 0; offset < maxRows; offset += pageSize) {
+    const fallbackQuery = `/rest/v1/${table}?select=${selectCol}${filter ? `&${filter}` : ''}${orderClause}&limit=${pageSize}&offset=${offset}`;
+    const fbRes = await supabaseFetch(config, fallbackQuery, { method: 'GET' });
+    if (!fbRes.ok) {
+      const fbErr = await readJsonSafe(fbRes);
+      if (isMissingTableError(fbRes.status, fbErr)) {
+        return { ready: false, count: 0 };
+      }
+      throw new Error(
+        `Supabase COUNT ${table} failed: ${res.status}/${fbRes.status} ${fbErr?.code ?? ''}`.trim(),
+      );
     }
-    throw new Error(
-      `Supabase COUNT ${table} failed: ${res.status}/${fbRes.status} ${fbErr?.code ?? ''}`.trim(),
-    );
+    const rows = await readJsonSafe(fbRes);
+    const pageLen = Array.isArray(rows) ? rows.length : 0;
+    totalCount += pageLen;
+    if (pageLen < pageSize) {
+      break;
+    }
   }
-  const rows = await readJsonSafe(fbRes);
   return {
     ready: true,
-    count: Array.isArray(rows) ? rows.length : 0,
+    count: totalCount,
   };
 }
 
@@ -661,7 +673,11 @@ async function handleBannedWordTest(config, body) {
 }
 
 async function handleSiteConfigSave(config, body) {
-  const nextConfig = sanitizeSiteConfig(body?.config);
+  const rawConfig = body?.config;
+  if (!rawConfig || typeof rawConfig !== 'object' || Array.isArray(rawConfig)) {
+    return jsonResponse({ error: 'invalid-config' }, 400);
+  }
+  const nextConfig = sanitizeSiteConfig(rawConfig);
   const updatedAt = new Date().toISOString();
   const res = await supabaseFetch(config, '/rest/v1/site_config?on_conflict=key', {
     method: 'POST',
@@ -693,7 +709,7 @@ async function handleSiteConfigSave(config, body) {
   );
 }
 
-export async function handleAdminRequest(request, env) {
+export async function handleAdminRequest(request, env, options) {
   const method = (request?.method || 'GET').toUpperCase();
   if (method === 'OPTIONS') {
     return new Response(null, { status: 204, headers: ALLOWED_METHODS_HEADERS });
@@ -715,8 +731,9 @@ export async function handleAdminRequest(request, env) {
     return jsonResponse({ error: 'admin-unconfigured' }, 503);
   }
 
-  const clientIp = getClientIp(request);
-  const authRate = adminAuthFailLimiter.check(clientIp);
+  const clientIp = getClientIp(request, options);
+  // 鉴权前先预占额度，避免并发请求在 verifyAdminToken 的异步窗口内绕过失败限流
+  const authRate = adminAuthFailLimiter.consume(clientIp);
   if (!authRate.allowed) {
     return jsonResponse(
       { error: 'rate-limited', retryAfter: authRate.retryAfter },
@@ -728,7 +745,6 @@ export async function handleAdminRequest(request, env) {
   const providedToken = extractAdminToken(request);
   const valid = await verifyAdminToken(providedToken, adminToken);
   if (!valid) {
-    adminAuthFailLimiter.record(clientIp);
     return jsonResponse({ error: 'unauthorized' }, 401);
   }
   adminAuthFailLimiter.reset(clientIp);

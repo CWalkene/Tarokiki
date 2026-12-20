@@ -1,9 +1,10 @@
 export const MAX_PLAYER_NAME_LENGTH = 16;
 
 // 去掉不可见控制字符、零宽空格与双向文本控制符，保留 ZWJ（\u200d）避免拆分复合 Emoji
-const INVISIBLE_CHAR_RE = /[\u0000-\u001f\u007f-\u009f\u200b\u200c\u200e\u200f\u202a-\u202e\u2060-\u206f\ufeff]/g;
-// 孤立或非 Emoji 场景的 ZWJ 在做匹配规范化时仍会移除
-const FILTER_ZWJ_RE = /\u200d/g;
+const INVISIBLE_CHAR_RE =
+  /[\u0000-\u001f\u007f-\u009f\u00ad\u034f\u115f\u1160\u180e\u200b\u200c\u200e\u200f\u202a-\u202e\u2060-\u206f\u2800\u3164\ufeff\uffa0]/g;
+// 匹配规范化时移除 ZWJ 与变体选择符，防止拆分字符或混入不可见选择符绕过检测与去重
+const FILTER_ZERO_WIDTH_RE = /[\u200d\ufe0e\ufe0f]/g;
 
 // 规范化匹配时移除常见分隔符号，便于服务端词库拦截拆分变体
 const OBFUSCATION_STRIP_RE =
@@ -85,7 +86,7 @@ export function sanitizePlayerName(raw) {
 export function normalizePlayerKey(name) {
   return sanitizePlayerName(name)
     .normalize('NFKC')
-    .replace(FILTER_ZWJ_RE, '')
+    .replace(FILTER_ZERO_WIDTH_RE, '')
     .toLowerCase();
 }
 
@@ -113,6 +114,9 @@ export function validatePlayerName(raw, options) {
   }
 
   const normalizedKey = normalizePlayerKey(name);
+  if (!normalizedKey) {
+    return { ok: false, reason: 'empty' };
+  }
   if (SPAM_LINK_RE.test(normalizedKey) || hasContactNumber(normalizedKey)) {
     return { ok: false, reason: 'spam-link' };
   }

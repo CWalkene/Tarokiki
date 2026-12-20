@@ -74,7 +74,17 @@ function cleanText(raw, maxLen) {
 function cleanSafeLink(raw) {
   const value = cleanText(raw, 240);
   if (!value) return '';
-  if (value.startsWith('/') && !value.startsWith('//')) return value;
+  if (value.startsWith('/') && !value.startsWith('//') && !value.startsWith('/\\')) {
+    try {
+      const resolved = new URL(value, 'https://tarokiki.cn');
+      if (resolved.origin === 'https://tarokiki.cn') {
+        return value;
+      }
+    } catch {
+      return '';
+    }
+    return '';
+  }
   try {
     const parsed = new URL(value);
     if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {

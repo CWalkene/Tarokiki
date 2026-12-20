@@ -35,26 +35,42 @@ export function matchBannedWords(displayName, bannedWords) {
   return matched;
 }
 
+const BANNED_WORDS_PAGE_SIZE = 500;
+const MAX_BANNED_WORDS = 10000;
+
 export async function fetchAllBannedWords(config) {
-  const res = await supabaseFetch(
-    config,
-    '/rest/v1/merge_banned_words?select=word,category,exact_only,created_at&order=created_at.desc,word.asc&limit=5000',
-  );
-  if (!res.ok) {
-    let errBody = null;
-    try {
-      errBody = await res.json();
-    } catch {
-      errBody = null;
+  const items = [];
+  // 按低于 PostgREST 默认 1000 行上限的页大小分页拉取，避免静默截断
+  for (let offset = 0; offset < MAX_BANNED_WORDS; offset += BANNED_WORDS_PAGE_SIZE) {
+    const res = await supabaseFetch(
+      config,
+      `/rest/v1/merge_banned_words?select=word,category,exact_only,created_at&order=created_at.desc,word.asc&limit=${BANNED_WORDS_PAGE_SIZE}&offset=${offset}`,
+    );
+    if (!res.ok) {
+      let errBody = null;
+      try {
+        errBody = await res.json();
+      } catch {
+        errBody = null;
+      }
+      if (offset === 0 && isMissingTableError(res.status, errBody)) {
+        return { tableReady: false, items: [] };
+      }
+      throw new Error(`Supabase banned words query failed: ${res.status}`);
     }
-    if (isMissingTableError(res.status, errBody)) {
-      return { tableReady: false, items: [] };
+    const rows = await res.json();
+    if (!Array.isArray(rows) || rows.length === 0) {
+      break;
     }
-    throw new Error(`Supabase banned words query failed: ${res.status}`);
+    for (const row of rows) {
+      items.push(mapBannedWordRow(row));
+    }
+    if (rows.length < BANNED_WORDS_PAGE_SIZE) {
+      break;
+    }
   }
-  const rows = await res.json();
   return {
     tableReady: true,
-    items: Array.isArray(rows) ? rows.map(mapBannedWordRow) : [],
+    items,
   };
 }
