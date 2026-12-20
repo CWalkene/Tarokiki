@@ -474,7 +474,7 @@ export const ReceiptPrinterPage: React.FC = () => {
 
     // 若出纸口还挂着上一张，直接收进桌面再打新的一张
     if (status === 'hanging' && activeReceipt) {
-      playTearFinishSnap();
+      playTearFinishSnap(true);
       setDeskReceipts((prev) => [activeReceipt, ...prev].slice(0, MAX_DESK_RECEIPTS));
       setNewestDeskId(activeReceipt.id);
     }
@@ -909,7 +909,7 @@ export const ReceiptPrinterPage: React.FC = () => {
                         type="button"
                         onClick={() => {
                           warmUpPrinterAudio();
-                          playTearFinishSnap();
+                          playTearFinishSnap(true);
                           setDeskReceipts((prev) => prev.filter((entry) => entry.id !== item.id));
                         }}
                         aria-label={rp.discardOne}

@@ -41,8 +41,15 @@ function getMasterBus(ctx: AudioContext): AudioNode {
   return gain;
 }
 
-function getReadyCtx(): AudioContext | null {
+function ensureGestureCtx(): AudioContext | null {
   const ctx = sharedAudio.ensureContext({ fromUserGesture: true });
+  if (!ctx || ctx.state !== 'running') return null;
+  return ctx;
+}
+
+// 非手势回调仅复用已处于 running 的共享上下文，避免误标冻结引发重建死循环
+function getActiveCtx(): AudioContext | null {
+  const ctx = sharedAudio.getContext();
   if (!ctx || ctx.state !== 'running') return null;
   return ctx;
 }
@@ -53,7 +60,7 @@ export function warmUpPrinterAudio(): void {
 
 /** 实体机械按键按下时的微动开关“咔嗒”声 */
 export function playButtonClickSound(): void {
-  const ctx = getReadyCtx();
+  const ctx = ensureGestureCtx();
   if (!ctx) return;
 
   const out = getMasterBus(ctx);
@@ -75,7 +82,7 @@ export function playButtonClickSound(): void {
 
 /** 模拟老式热敏打印机步进电机“滋——咔”单步走纸声 */
 export function playPrinterStepTick(stepIndex = 0): void {
-  const ctx = getReadyCtx();
+  const ctx = getActiveCtx();
   if (!ctx) return;
 
   const out = getMasterBus(ctx);
@@ -127,8 +134,12 @@ export function playPrinterStepTick(stepIndex = 0): void {
  * 加厚至 34~50ms 瞬态能量窗口并聚焦 2~4kHz 人耳敏感频段，
  * 慢拉时每颗纤维断裂声清晰响亮，快拉时连成爆裂感十足的“刺啦啦”。
  */
-export function playTearGrain(progress: number, velocityNorm = 0.5): void {
-  const ctx = getReadyCtx();
+export function playTearGrain(
+  progress: number,
+  velocityNorm = 0.5,
+  fromUserGesture = false,
+): void {
+  const ctx = fromUserGesture ? ensureGestureCtx() : getActiveCtx();
   if (!ctx) return;
 
   const out = getMasterBus(ctx);
@@ -179,8 +190,8 @@ export function playTearGrain(progress: number, velocityNorm = 0.5): void {
 }
 
 /** 撕到 100% 彻底断开那一瞬的清脆收尾“嚓！” */
-export function playTearFinishSnap(): void {
-  const ctx = getReadyCtx();
+export function playTearFinishSnap(fromUserGesture = false): void {
+  const ctx = fromUserGesture ? ensureGestureCtx() : getActiveCtx();
   if (!ctx) return;
 
   const out = getMasterBus(ctx);
@@ -208,7 +219,7 @@ export function playTearFinishSnap(): void {
 
 /** 印章盖下 / 小票落桌的短促敦实闷响 */
 export function playStampThudSound(): void {
-  const ctx = getReadyCtx();
+  const ctx = getActiveCtx();
   if (!ctx) return;
 
   const out = getMasterBus(ctx);
