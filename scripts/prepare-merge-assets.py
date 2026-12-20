@@ -1,4 +1,4 @@
-"""将 raw/merge-tarokiki/1~7.png 直接居中裁成抗锯齿圆形并导出为轻量 WebP 素材。"""
+"""将 raw/merge-tarokiki/1~9.png 直接居中裁成抗锯齿圆形并导出为轻量 WebP 素材。"""
 
 from pathlib import Path
 from PIL import Image, ImageDraw

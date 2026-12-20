@@ -39,7 +39,6 @@ TRACK_CATALOG = [
             "youtube": "https://www.youtube.com/watch?v=0HrdRGuF2Y8",
             "spotify": "https://open.spotify.com/track/3uI2KolgU1Pt41ywffsggr",
         },
-        "motif": "moonlight",
     },
     {
         "src": "Brand New Sky (新世界的天空).mp3",
@@ -60,7 +59,6 @@ TRACK_CATALOG = [
             "youtube": "https://www.youtube.com/watch?v=78masZti800",
             "spotify": "https://open.spotify.com/track/6Mfix6RiYi6J5EbwWzcm3O",
         },
-        "motif": "stage",
     },
     {
         "src": "小小奇迹.mp3",
@@ -82,7 +80,6 @@ TRACK_CATALOG = [
             "youtube": "https://www.youtube.com/watch?v=bPS8Ii6Ef14",
             "spotify": "https://open.spotify.com/track/1EQJYQig9G42PucVTkIOvn",
         },
-        "motif": "ripple",
     },
     {
         "src": "停泊的舟.mp3",
@@ -104,7 +101,6 @@ TRACK_CATALOG = [
             "youtube": "https://www.youtube.com/watch?v=lPQ2AqeMsII",
             "spotify": "https://open.spotify.com/track/2SZEV1er0SroSDfBM7P4tt",
         },
-        "motif": "ripple",
     },
     {
         "src": "纸飞机.mp3",
@@ -127,7 +123,6 @@ TRACK_CATALOG = [
             "youtube": "https://www.youtube.com/watch?v=BA5-6cVIRQQ",
             "spotify": "https://open.spotify.com/track/6nZlSXP6aqHUU7SJpYQzIC",
         },
-        "motif": "moonlight",
     },
     {
         "src": "小小奇迹 (尚未发布(๑•̀ᴗ- )✧✩°｡⋆！).mp3",
@@ -149,7 +144,6 @@ TRACK_CATALOG = [
             "youtube": "https://www.youtube.com/watch?v=GdKJ5FZ0KXc",
             "spotify": "https://open.spotify.com/track/6rZI1eM4vgjr2gI75P8ThO",
         },
-        "motif": "moonlight",
     },
     {
         "src": "碎花.mp3",
@@ -172,7 +166,6 @@ TRACK_CATALOG = [
             "youtube": "https://www.youtube.com/watch?v=SeNRcGbpR4M",
             "spotify": "https://open.spotify.com/track/5l6DaGkAC2LIsaQPVgGefV",
         },
-        "motif": "ripple",
     },
     {
         "src": "靛青宇宙.mp3",
@@ -195,7 +188,6 @@ TRACK_CATALOG = [
             "youtube": "https://www.youtube.com/watch?v=Oy1S_lHGIZI",
             "spotify": "https://open.spotify.com/track/6iZusZZ1u6nmxZaBjVyo1C",
         },
-        "motif": "moonlight",
     },
     {
         "src": "飞行雪绒的练习时间.mp3",
@@ -218,7 +210,6 @@ TRACK_CATALOG = [
             "youtube": "https://www.youtube.com/watch?v=sv3YtuidrQA",
             "spotify": "https://open.spotify.com/track/6e0GruLKUhPEQz9c4e17GI",
         },
-        "motif": "stage",
     },
     {
         "src": "祝福.mp3",
@@ -239,7 +230,6 @@ TRACK_CATALOG = [
             "youtube": "https://www.youtube.com/watch?v=qVQE0s5rb9s",
             "spotify": "https://open.spotify.com/track/402LxKEzNNMPsFMJ8p2Heh",
         },
-        "motif": "moonlight",
     },
     {
         "src": "未完成的奇迹.mp3",
@@ -260,7 +250,6 @@ TRACK_CATALOG = [
             "youtube": "https://www.youtube.com/watch?v=WNv4emxG4eE",
             "spotify": "https://open.spotify.com/track/4q0RC9s4GIWy00qmZ3yeEj",
         },
-        "motif": "ripple",
     },
     {
         "src": "于电子星海轻歌.mp3",
@@ -281,7 +270,6 @@ TRACK_CATALOG = [
             "youtube": "https://www.youtube.com/watch?v=EjGmp6D-dMc",
             "spotify": "https://open.spotify.com/track/5OSMsWKWho5wuHlqN6AdL4",
         },
-        "motif": "moonlight",
     },
     {
         "src": "星炬不熄.mp3",
@@ -302,7 +290,6 @@ TRACK_CATALOG = [
             "youtube": "https://www.youtube.com/watch?v=5wT4LltBpM8",
             "spotify": "https://open.spotify.com/track/1DndjQTxYilsEQ5MdT8uxD",
         },
-        "motif": "stage",
     },
     {
         "src": "Deadline Disco (极限迪斯科).mp3",
@@ -323,7 +310,6 @@ TRACK_CATALOG = [
             "youtube": "https://www.youtube.com/watch?v=y9TOk-1TiLE",
             "spotify": "https://open.spotify.com/track/3NAlUPuUJxqJ0g7Brejodb",
         },
-        "motif": "ripple",
     },
     {
         "src": "万千星语.mp3",
@@ -345,7 +331,6 @@ TRACK_CATALOG = [
             "youtube": "https://www.youtube.com/watch?v=iz2uJd1UWmo",
             "spotify": "https://open.spotify.com/track/4649LRs5g7oAh3n3Jy67H9",
         },
-        "motif": "moonlight",
     },
     {
         "src": "当蓝色坠落成夜.mp3",
@@ -366,7 +351,6 @@ TRACK_CATALOG = [
             "youtube": "https://www.youtube.com/watch?v=bebzgo7cgMI",
             "spotify": "https://open.spotify.com/track/5rl2bfo6TxkvQj1kroAC5f",
         },
-        "motif": "moonlight",
     },
     {
         "src": "致以无名的抗争者.mp3",
@@ -388,7 +372,6 @@ TRACK_CATALOG = [
             "youtube": "https://www.youtube.com/watch?v=AuMcCiwNazo",
             "spotify": "https://open.spotify.com/track/6YXIAkhAOZLORYLTC0ZqRg",
         },
-        "motif": "stage",
     },
     {
         "src": "我做出我的解答.mp3",
@@ -410,7 +393,6 @@ TRACK_CATALOG = [
             "youtube": "https://www.youtube.com/watch?v=wzA6mzJqD5g",
             "spotify": "https://open.spotify.com/track/1GQhxS4l3t3c7YGPo7Jr2H",
         },
-        "motif": "stage",
     },
     {
         "src": "烁星的独白.mp3",
@@ -432,7 +414,6 @@ TRACK_CATALOG = [
             "youtube": "https://www.youtube.com/watch?v=4t7Od3kE0Ws",
             "spotify": "https://open.spotify.com/track/4bVH57gs9pBGrNfpokSHLW",
         },
-        "motif": "moonlight",
     },
     {
         "src": "永不结束的歌.mp3",
@@ -454,7 +435,6 @@ TRACK_CATALOG = [
             "youtube": "https://www.youtube.com/watch?v=zWm8BVuheJ8",
             "spotify": "https://open.spotify.com/track/3sqgTY2pxGWaaYLN1B4B4L",
         },
-        "motif": "ripple",
     },
     {
         "src": "风语的即兴舞宴.mp3",
@@ -475,7 +455,6 @@ TRACK_CATALOG = [
             "youtube": "https://www.youtube.com/watch?v=hzXFajIulGA",
             "spotify": "https://open.spotify.com/track/1tkG7d12oBIE5xwEozn3OH",
         },
-        "motif": "ripple",
     },
 ]
 

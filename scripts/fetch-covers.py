@@ -4,6 +4,7 @@
 """
 
 import json
+import re
 import subprocess
 import tempfile
 import urllib.parse
@@ -19,15 +20,26 @@ HEADERS = {
     "Accept": "application/json, text/plain, */*",
 }
 
-# 每首歌的精确检索策略（优先已知网易云 songId -> 网易云搜索 -> Apple Music/iTunes 搜索）
+MATCH_KEYWORDS = (
+    "鸣潮",
+    "tarokiki",
+    "飞行雪绒",
+    "wuthering",
+    "kuro",
+    "先约电台",
+    "jixwang",
+    "emi evans",
+)
+
+NETEASE_SONG_ID_RE = re.compile(r"[?&]id=(\d+)")
+
+# 每首歌的精确检索策略（优先从 playlist.json 解析已知网易云 songId -> 网易云搜索 -> Apple Music/iTunes 搜索）
 COVER_QUERIES: dict[str, dict] = {
     "voyaging-stars-farewell": {
-        "netease_id": 3346496288,
         "itunes": ["远航星的告别", "Voyaging Star's Farewell Wuthering Waves", "远航星的告别 鸣潮"],
         "netease_q": ["远航星的告别 Tarokiki", "远航星的告别 鸣潮"],
     },
     "the-moored-boat": {
-        "netease_id": 3360104038,
         "itunes": ["停泊的舟 鸣潮", "The Moored Boat Wuthering Waves", "停泊的舟"],
         "netease_q": ["停泊的舟 飞行雪绒", "停泊的舟 鸣潮"],
     },
@@ -76,12 +88,10 @@ COVER_QUERIES: dict[str, dict] = {
         "netease_q": ["万千星语 鸣潮", "万千星语 Tarokiki"],
     },
     "when-blue-falls-into-night": {
-        "netease_id": 2747639949,
         "itunes": ["当蓝色坠落成夜", "不可度量的独一 鸣潮", "When Blue Falls into Night"],
         "netease_q": ["当蓝色坠落成夜 鸣潮", "不可度量的独一"],
     },
     "ode-to-nameless-martyr": {
-        "netease_id": 2722447989,
         "itunes": ["致以无名的抗争者", "Ode to the Nameless Martyr", "无名长诗 鸣潮"],
         "netease_q": ["致以无名的抗争者", "无名长诗 鸣潮"],
     },
@@ -94,12 +104,10 @@ COVER_QUERIES: dict[str, dict] = {
         "netease_q": ["烁星的独白", "酣欢荣耀 鸣潮"],
     },
     "eversinging-song": {
-        "netease_id": 2699982115,
         "itunes": ["永不结束的歌 鸣潮", "Eversinging Song Wuthering Waves", "永不结束的歌"],
         "netease_q": ["永不结束的歌 鸣潮", "Eversinging Song"],
     },
     "whispered-whims-of-the-wind": {
-        "netease_id": 2707023728,
         "itunes": ["风语者的即兴舞宴", "旋律渐叙 鸣潮", "Whispered Whims of the Wind"],
         "netease_q": ["风语者的即兴舞宴", "旋律渐叙 鸣潮"],
     },
@@ -124,6 +132,14 @@ def http_get_json(url: str, extra_headers: dict | None = None) -> dict | None:
         return None
 
 
+def extract_netease_song_id(track: dict) -> int | None:
+    netease_url = track.get("links", {}).get("netease", "")
+    if "/song" not in netease_url:
+        return None
+    match = NETEASE_SONG_ID_RE.search(netease_url)
+    return int(match.group(1)) if match else None
+
+
 def get_netease_cover_by_id(song_id: int) -> tuple[str | None, str | None]:
     url = f"https://music.163.com/api/song/detail/?id={song_id}&ids=%5B{song_id}%5D"
     data = http_get_json(url, {"Referer": "https://music.163.com/"})
@@ -146,7 +162,7 @@ def search_netease_cover(queries: list[str]) -> tuple[str | None, int | None, st
             artists = " ".join(a.get("name", "") for a in s.get("artists", []))
             alb = s.get("album", {}).get("name", "")
             hay = f"{s.get('name', '')} {artists} {alb}".lower()
-            if any(k in hay for k in ("鸣潮", "tarokiki", "飞行雪绒", "wuthering", "kuro", "先约电台", "jixwang")):
+            if any(k in hay for k in MATCH_KEYWORDS):
                 sid = s.get("id")
                 if sid:
                     pic, alb_name = get_netease_cover_by_id(sid)
@@ -163,7 +179,7 @@ def search_itunes_cover(queries: list[str]) -> tuple[str | None, str | None]:
             results = (data or {}).get("results") or []
             for item in results:
                 hay = f"{item.get('trackName', '')} {item.get('artistName', '')} {item.get('collectionName', '')}".lower()
-                if any(k in hay for k in ("鸣潮", "tarokiki", "wuthering", "kuro", "先约电台", "飞行雪绒", "jixwang", "emi evans")):
+                if any(k in hay for k in MATCH_KEYWORDS):
                     art = item.get("artworkUrl100")
                     if art:
                         hi_res = art.replace("100x100bb", "600x600bb")
@@ -224,7 +240,7 @@ def main() -> None:
         spec = COVER_QUERIES.get(tid, {})
         img_url = None
         source = None
-        found_netease_id = spec.get("netease_id")
+        found_netease_id = extract_netease_song_id(track)
 
         # 1. 已知网易云精确 songId
         if found_netease_id:
