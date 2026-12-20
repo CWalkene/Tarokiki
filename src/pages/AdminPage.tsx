@@ -184,8 +184,7 @@ export const AdminPage: React.FC = () => {
       setAdminDemoActive(false);
       setDemoMode(false);
       const res = await adminVerify(cleaned);
-      saveStoredAdminToken(cleaned);
-      markAdminSessionVerified(cleaned);
+      saveStoredAdminToken(cleaned, { verified: true });
       setToken(cleaned);
       setStatus(res.status);
       setAuthenticated(true);

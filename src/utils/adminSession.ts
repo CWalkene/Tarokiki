@@ -2,60 +2,121 @@ import { useSyncExternalStore } from 'react';
 
 export const ADMIN_API_PATH = '/api/admin';
 const ADMIN_TOKEN_KEY = 'tarokiki-admin-token-v1';
+const ADMIN_DEV_DEMO_KEY = 'tarokiki-admin-demo-dev';
+
+export interface AdminSessionSnapshot {
+  verified: boolean;
+  checking: boolean;
+}
 
 let verifiedToken = '';
 let inflightVerify: { token: string; promise: Promise<boolean> } | null = null;
+let storageListenerBound = false;
 const listeners = new Set<() => void>();
+let cachedSnapshot: AdminSessionSnapshot = { verified: false, checking: false };
 
-function notifyListeners(): void {
-  listeners.forEach((listener) => listener());
+function isDevDemoStored(): boolean {
+  if (!import.meta.env.DEV || typeof window === 'undefined') return false;
+  try {
+    return window.sessionStorage.getItem(ADMIN_DEV_DEMO_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+function computeSnapshot(): AdminSessionSnapshot {
+  if (typeof window === 'undefined') return { verified: false, checking: false };
+  if (isDevDemoStored()) return { verified: true, checking: false };
+  const stored = loadStoredAdminToken();
+  if (!stored) return { verified: false, checking: false };
+  if (verifiedToken === stored) return { verified: true, checking: false };
+  return { verified: false, checking: Boolean(inflightVerify && inflightVerify.token === stored) };
+}
+
+function syncSnapshotAndNotify(): void {
+  const next = computeSnapshot();
+  if (next.verified !== cachedSnapshot.verified || next.checking !== cachedSnapshot.checking) {
+    cachedSnapshot = next;
+    listeners.forEach((listener) => listener());
+  }
+}
+
+export function notifyAdminSessionChanged(): void {
+  syncSnapshotAndNotify();
+}
+
+function bindStorageListener(): void {
+  if (storageListenerBound || typeof window === 'undefined') return;
+  storageListenerBound = true;
+  window.addEventListener('storage', (event) => {
+    if (event.key !== ADMIN_TOKEN_KEY && event.key !== null) return;
+    verifiedToken = '';
+    if (loadStoredAdminToken()) {
+      void verifyStoredAdminSessionOnce();
+    }
+    syncSnapshotAndNotify();
+  });
 }
 
 export function loadStoredAdminToken(): string {
   try {
-    return window.sessionStorage.getItem(ADMIN_TOKEN_KEY) || '';
+    const localToken = window.localStorage.getItem(ADMIN_TOKEN_KEY) || '';
+    if (localToken) return localToken;
+    // 兼容旧版仅存在 sessionStorage 的登录态并迁移至 localStorage，便于跨标签页共享
+    const legacyToken = window.sessionStorage.getItem(ADMIN_TOKEN_KEY) || '';
+    if (legacyToken) {
+      window.localStorage.setItem(ADMIN_TOKEN_KEY, legacyToken);
+      window.sessionStorage.removeItem(ADMIN_TOKEN_KEY);
+      return legacyToken;
+    }
+    return '';
   } catch {
     return '';
   }
 }
 
-export function saveStoredAdminToken(token: string): void {
+export function saveStoredAdminToken(token: string, options?: { verified?: boolean }): void {
   try {
     if (token) {
-      window.sessionStorage.setItem(ADMIN_TOKEN_KEY, token);
+      window.localStorage.setItem(ADMIN_TOKEN_KEY, token);
+      window.sessionStorage.removeItem(ADMIN_TOKEN_KEY);
     } else {
+      window.localStorage.removeItem(ADMIN_TOKEN_KEY);
       window.sessionStorage.removeItem(ADMIN_TOKEN_KEY);
     }
   } catch {
     // 忽略隐私模式限制
   }
 
-  if (verifiedToken !== token) {
-    verifiedToken = '';
-    notifyListeners();
-  }
+  verifiedToken = token && options?.verified ? token : '';
+  syncSnapshotAndNotify();
 }
 
 export function markAdminSessionVerified(token: string): void {
   const next = token || '';
   if (verifiedToken === next) return;
   verifiedToken = next;
-  notifyListeners();
+  syncSnapshotAndNotify();
 }
 
-export function isAdminSessionVerifiedSnapshot(): boolean {
-  if (typeof window === 'undefined') return false;
-  const stored = loadStoredAdminToken();
-  return Boolean(stored && verifiedToken && verifiedToken === stored);
+function readSnapshot(): AdminSessionSnapshot {
+  const next = computeSnapshot();
+  if (next.verified !== cachedSnapshot.verified || next.checking !== cachedSnapshot.checking) {
+    cachedSnapshot = next;
+  }
+  return cachedSnapshot;
 }
+
+const SERVER_SNAPSHOT: AdminSessionSnapshot = { verified: false, checking: false };
 
 export async function verifyStoredAdminSessionOnce(): Promise<boolean> {
   if (typeof window === 'undefined') return false;
+  if (isDevDemoStored()) return true;
   const token = loadStoredAdminToken();
   if (!token) {
     if (verifiedToken) {
       verifiedToken = '';
-      notifyListeners();
+      syncSnapshotAndNotify();
     }
     return false;
   }
@@ -99,17 +160,20 @@ export async function verifyStoredAdminSessionOnce(): Promise<boolean> {
     } finally {
       if (inflightVerify?.token === token) {
         inflightVerify = null;
+        syncSnapshotAndNotify();
       }
     }
   })();
 
   inflightVerify = { token, promise };
+  syncSnapshotAndNotify();
   return promise;
 }
 
 function subscribe(listener: () => void): () => void {
+  bindStorageListener();
   listeners.add(listener);
-  if (typeof window !== 'undefined') {
+  if (typeof window !== 'undefined' && !isDevDemoStored()) {
     const token = loadStoredAdminToken();
     if (token && verifiedToken !== token) {
       void verifyStoredAdminSessionOnce();
@@ -120,6 +184,10 @@ function subscribe(listener: () => void): () => void {
   };
 }
 
+export function useAdminSessionState(): AdminSessionSnapshot {
+  return useSyncExternalStore(subscribe, readSnapshot, () => SERVER_SNAPSHOT);
+}
+
 export function useAdminSessionVerified(): boolean {
-  return useSyncExternalStore(subscribe, isAdminSessionVerifiedSnapshot, () => false);
+  return useAdminSessionState().verified;
 }

@@ -15,6 +15,7 @@ import {
   ADMIN_API_PATH,
   loadStoredAdminToken,
   markAdminSessionVerified,
+  notifyAdminSessionChanged,
   saveStoredAdminToken,
 } from './adminSession';
 
@@ -161,6 +162,7 @@ export function setAdminDemoActive(active: boolean): void {
   } catch {
     // 忽略隐私模式限制
   }
+  notifyAdminSessionChanged();
 }
 
 // 仅开发环境使用的内存演示数据集，生产构建会被彻底 tree-shake

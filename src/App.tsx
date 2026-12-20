@@ -11,7 +11,7 @@ import { RadioDock } from './components/RadioDock';
 import { SiteLockdownScreen } from './components/SiteLockdownScreen';
 import { RadioProvider, useRadioActions } from './context/RadioContext';
 import { type GatePhase, HomePage } from './pages/HomePage';
-import { useAdminSessionVerified } from './utils/adminSession';
+import { useAdminSessionState } from './utils/adminSession';
 import { scheduleConcertBackdropPreload } from './utils/concertBackdrop';
 import { useSiteConfig } from './utils/siteConfig';
 import {
@@ -38,17 +38,19 @@ const AppShell: React.FC = () => {
   const { pathname } = useLocation();
   const { startPlayback } = useRadioActions();
   const siteConfig = useSiteConfig();
-  const isAdminVerified = useAdminSessionVerified();
+  const { verified: isAdminVerified, checking: isAdminChecking } = useAdminSessionState();
   const isAdminRoute = pathname === '/admin' || pathname.startsWith('/admin/');
   const isLockdownActive = Boolean(siteConfig.lockdown.enabled);
-  const isLockdownBlocked = !isAdminRoute && isLockdownActive && !isAdminVerified;
+  const isLockdownPending = !isAdminRoute && isLockdownActive && !isAdminVerified && isAdminChecking;
+  const isLockdownBlocked = !isAdminRoute && isLockdownActive && !isAdminVerified && !isAdminChecking;
 
   // 从根路径进入时展示开门页；直接访问子路由（如 /music）则直接展示内容
   const [gatePhase, setGatePhase] = useState<GatePhase>(() =>
     pathname === '/' ? 'idle' : 'entered',
   );
   const enteredFromGateRef = useRef(gatePhase !== 'entered');
-  const isGateLocked = !isAdminRoute && !isLockdownBlocked && gatePhase !== 'entered';
+  const isGateLocked =
+    !isAdminRoute && !isLockdownPending && !isLockdownBlocked && gatePhase !== 'entered';
 
   useLayoutEffect(() => {
     if (isGateLocked) {
@@ -99,17 +101,25 @@ const AppShell: React.FC = () => {
   };
 
   useEffect(() => {
-    if (isAdminRoute || isLockdownBlocked || gatePhase === 'entered') return;
+    if (isAdminRoute || isLockdownPending || isLockdownBlocked || gatePhase === 'entered') return;
     const timer = window.setTimeout(() => {
       void loadPhoebePet();
     }, 1200);
     return () => window.clearTimeout(timer);
-  }, [gatePhase, isAdminRoute, isLockdownBlocked]);
+  }, [gatePhase, isAdminRoute, isLockdownPending, isLockdownBlocked]);
 
   useEffect(() => {
-    if (isAdminRoute || isLockdownBlocked || gatePhase !== 'entered' || isLiveRoute(pathname)) return;
+    if (
+      isAdminRoute ||
+      isLockdownPending ||
+      isLockdownBlocked ||
+      gatePhase !== 'entered' ||
+      isLiveRoute(pathname)
+    ) {
+      return;
+    }
     return scheduleConcertBackdropPreload();
-  }, [gatePhase, isAdminRoute, isLockdownBlocked, pathname]);
+  }, [gatePhase, isAdminRoute, isLockdownPending, isLockdownBlocked, pathname]);
 
   const handleMorphComplete = () => {
     setGatePhase('entered');
@@ -122,6 +132,15 @@ const AppShell: React.FC = () => {
           <AdminPage />
         </Suspense>
       </ErrorBoundary>
+    );
+  }
+
+  if (isLockdownPending) {
+    return (
+      <>
+        <DreamyBackdrop />
+        <div className="min-h-dvh" aria-busy="true" />
+      </>
     );
   }
 
