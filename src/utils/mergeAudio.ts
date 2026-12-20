@@ -143,6 +143,18 @@ function getActiveBus(): AudioBus | null {
   return getBus(ctx);
 }
 
+function disconnectOnEnded(source: AudioScheduledSourceNode, nodes: AudioNode[]): void {
+  source.onended = () => {
+    for (const node of nodes) {
+      try {
+        node.disconnect();
+      } catch {
+        // 忽略已断开节点
+      }
+    }
+  };
+}
+
 /** 柔弹气泡 "boop" 瞬态 */
 function triggerBubblePop(
   bus: AudioBus,
@@ -164,6 +176,7 @@ function triggerBubblePop(
 
   osc.connect(gain);
   gain.connect(bus.dry);
+  disconnectOnEnded(osc, [osc, gain]);
   osc.start(startTime);
   osc.stop(startTime + duration + 0.015);
 }
@@ -191,6 +204,7 @@ function triggerKalimbaNote(
   body.connect(bodyGain);
   bodyGain.connect(bus.dry);
   if (sendWet) bodyGain.connect(bus.wet);
+  disconnectOnEnded(body, [body, bodyGain]);
   body.start(startTime);
   body.stop(startTime + decay + 0.03);
 
@@ -206,6 +220,7 @@ function triggerKalimbaNote(
 
   over.connect(overGain);
   overGain.connect(bus.dry);
+  disconnectOnEnded(over, [over, overGain]);
   over.start(startTime);
   over.stop(startTime + 0.16);
 }
@@ -235,6 +250,7 @@ function triggerSoftClick(
   src.connect(filter);
   filter.connect(gain);
   gain.connect(bus.dry);
+  disconnectOnEnded(src, [src, filter, gain]);
   src.start(startTime);
   src.stop(startTime + duration + 0.01);
 }

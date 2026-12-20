@@ -214,7 +214,8 @@ class AmbientNoiseEngine {
       return existingPromise;
     }
 
-    const loadTask = (async () => {
+    let loadTask!: Promise<AudioBuffer | null>;
+    loadTask = (async () => {
       this.setSceneLoading(scene, true);
       try {
         const raw = await this.fetchRawBuffer(scene);
@@ -228,8 +229,10 @@ class AmbientNoiseEngine {
       } catch {
         return null;
       } finally {
-        this.pendingLoads.delete(scene);
-        this.setSceneLoading(scene, false);
+        if (this.pendingLoads.get(scene) === loadTask) {
+          this.pendingLoads.delete(scene);
+          this.setSceneLoading(scene, false);
+        }
       }
     })();
 
@@ -369,6 +372,7 @@ class AmbientNoiseEngine {
   }
 
   private teardownAllTracks(): void {
+    this.pendingLoads.clear();
     if (this.activeTrack) {
       this.stopAndDisconnect(this.activeTrack);
       this.activeTrack = null;

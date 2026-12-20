@@ -152,10 +152,13 @@ class SharedAudioManager {
       const state = String(ctx.state);
       const shouldRecreateSuspended =
         fromUserGesture && state === 'suspended' && recreateIfSuspended;
-      if (state === 'interrupted' || this.contextFrozen || shouldRecreateSuspended) {
+      if (
+        fromUserGesture &&
+        (state === 'interrupted' || this.contextFrozen || shouldRecreateSuspended)
+      ) {
         ctx = this.createContext();
       }
-    } else {
+    } else if (fromUserGesture) {
       ctx = this.createContext();
     }
 

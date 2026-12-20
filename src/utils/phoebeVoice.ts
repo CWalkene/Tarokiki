@@ -194,7 +194,11 @@ class PhoebeVoicePlayer {
       } catch {
         // 已自然结束的节点无需处理
       }
-      this.activeSource.disconnect();
+      try {
+        this.activeSource.disconnect();
+      } catch {
+        // 忽略已断开的节点
+      }
       this.activeSource = null;
     }
     if (this.activeFallbackAudio) {
@@ -231,12 +235,25 @@ class PhoebeVoicePlayer {
     };
 
     audio.volume = 1;
-    audio.currentTime = 0;
+    if (audio.readyState > 0) {
+      try {
+        audio.currentTime = 0;
+      } catch {
+        // 忽略未就绪媒体元素重置播放进度异常
+      }
+    }
     audio.onended = done;
     audio.onerror = done;
     this.activeFallbackAudio = audio;
     this.speakingCb?.(true);
-    audio.play().catch(done);
+    try {
+      const playPromise = audio.play();
+      if (playPromise && typeof playPromise.catch === 'function') {
+        playPromise.catch(done);
+      }
+    } catch {
+      done();
+    }
   }
 
   private playPath(path: string, options?: PlayVoiceOptions): void {
@@ -246,9 +263,10 @@ class PhoebeVoicePlayer {
     this.stopActiveNodes();
 
     // 先确保共享上下文就绪，避免同步触发 onContextChange -> detachGraph 误清理本次播放状态
-    const ctx = sharedAudio.ensureContext({
-      fromUserGesture: options?.fromUserGesture ?? true,
-    });
+    const fromUserGesture = options?.fromUserGesture ?? true;
+    const ctx = fromUserGesture
+      ? sharedAudio.ensureContext({ fromUserGesture: true })
+      : sharedAudio.getContext();
     const gain = ctx ? this.bindContext(ctx) : null;
 
     this.isSpeaking = true;
@@ -273,6 +291,11 @@ class PhoebeVoicePlayer {
       source.buffer = buffer;
       source.connect(this.gainNode);
       source.onended = () => {
+        try {
+          source.disconnect();
+        } catch {
+          // 忽略已断开的节点
+        }
         if (this.playToken === token) {
           this.activeSource = null;
           this.finishPlayback(token);
@@ -284,6 +307,11 @@ class PhoebeVoicePlayer {
         source.start(0);
       } catch {
         source.onended = null;
+        try {
+          source.disconnect();
+        } catch {
+          // 忽略已断开的节点
+        }
         this.activeSource = null;
         this.finishPlayback(token);
       }

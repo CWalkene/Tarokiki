@@ -1004,8 +1004,48 @@ export class RadioPlayerController {
     this.clearAutoplayRecovery();
     this.pendingAutoplayRecovery = true;
 
+    const ignoredKeys = new Set([
+      'Shift',
+      'Control',
+      'Alt',
+      'Meta',
+      'CapsLock',
+      'NumLock',
+      'ScrollLock',
+      'Escape',
+      'Tab',
+      'ArrowUp',
+      'ArrowDown',
+      'ArrowLeft',
+      'ArrowRight',
+      'PageUp',
+      'PageDown',
+      'Home',
+      'End',
+      'AudioVolumeUp',
+      'AudioVolumeDown',
+      'AudioVolumeMute',
+      'VolumeUp',
+      'VolumeDown',
+      'VolumeMute',
+      'Dead',
+      'Unidentified',
+    ]);
+
     const recoverPlayback = (event: Event) => {
       if (!this.pendingAutoplayRecovery) return;
+      if (event instanceof KeyboardEvent) {
+        if (
+          event.metaKey ||
+          event.ctrlKey ||
+          event.altKey ||
+          event.repeat ||
+          ignoredKeys.has(event.key) ||
+          ignoredKeys.has(event.code)
+        ) {
+          return;
+        }
+      }
       const target = event.target;
       if (target instanceof Element && target.closest('[data-radio-dock="true"]')) {
         this.clearAutoplayRecovery();
@@ -1028,10 +1068,10 @@ export class RadioPlayerController {
       this.shouldBePlaying = true;
       const retryToken = ++this.switchToken;
       this.patchState({ isBuffering: true });
-      void this.attemptPlayWithFadeIn(retryToken);
+      void this.attemptPlayWithFadeIn(retryToken, { retryOnAutoplayBlock: true });
     };
 
-    const events = ['pointerdown', 'touchstart', 'click', 'keydown'] as const;
+    const events = ['click', 'touchend', 'keydown'] as const;
     events.forEach((ev) => window.addEventListener(ev, recoverPlayback, { capture: true }));
     this.cleanupAutoplayRecovery = () => {
       events.forEach((ev) => window.removeEventListener(ev, recoverPlayback, true));
