@@ -114,9 +114,9 @@ html.theme-tools #main-content,
       0 0 16px -4px rgba(239, 177, 201, 0.36);
   }
 
-  .theme-tools .lang-toggle-btn:not(.lang-toggle-btn--active):hover,
-  .theme-ambient .lang-toggle-btn:not(.lang-toggle-btn--active):hover {
-    background: rgba(239, 177, 201, 0.14);
+  .theme-tools .lang-toggle:hover .lang-toggle-btn:not(.lang-toggle-btn--active),
+  .theme-ambient .lang-toggle:hover .lang-toggle-btn:not(.lang-toggle-btn--active) {
+    color: #ffe8f3;
   }
 }
 

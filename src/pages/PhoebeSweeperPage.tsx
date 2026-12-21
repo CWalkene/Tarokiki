@@ -842,38 +842,37 @@ export const PhoebeSweeperPage: React.FC = () => {
               </p>
 
               <div className="flex items-center gap-2">
-                <div
-                  role="group"
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={inputMode === 'flag'}
                   aria-label={t.phoebeSweeper.modeAriaLabel}
-                  className="inline-flex items-center gap-0.5 rounded-full border border-[var(--color-line)] bg-white/70 p-0.5"
+                  onClick={() => setInputMode((prev) => (prev === 'dig' ? 'flag' : 'dig'))}
+                  className="inline-flex cursor-pointer items-center gap-0.5 rounded-full border border-[var(--color-line)] bg-white/70 p-0.5 transition-colors hover:border-[var(--color-rose)]/55"
                 >
-                  <button
-                    type="button"
-                    aria-pressed={inputMode === 'dig'}
-                    onClick={() => setInputMode('dig')}
-                    className={`inline-flex cursor-pointer items-center gap-1 rounded-full px-2.5 py-1 text-xs font-medium transition-all ${
+                  <span
+                    aria-hidden="true"
+                    className={`pointer-events-none inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-medium transition-all ${
                       inputMode === 'dig'
                         ? 'bg-[var(--color-ink)] text-white shadow-xs'
-                        : 'text-[var(--color-ink-soft)] hover:text-[var(--color-ink)]'
+                        : 'text-[var(--color-ink-soft)]'
                     }`}
                   >
                     <Pickaxe className="h-3.5 w-3.5" />
                     <span>{t.phoebeSweeper.modeDig}</span>
-                  </button>
-                  <button
-                    type="button"
-                    aria-pressed={inputMode === 'flag'}
-                    onClick={() => setInputMode('flag')}
-                    className={`inline-flex cursor-pointer items-center gap-1 rounded-full px-2.5 py-1 text-xs font-medium transition-all ${
+                  </span>
+                  <span
+                    aria-hidden="true"
+                    className={`pointer-events-none inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-medium transition-all ${
                       inputMode === 'flag'
                         ? 'bg-[var(--color-rose-deep)] text-white shadow-xs'
-                        : 'text-[var(--color-ink-soft)] hover:text-[var(--color-ink)]'
+                        : 'text-[var(--color-ink-soft)]'
                     }`}
                   >
                     <Flag className="h-3.5 w-3.5" />
                     <span>{t.phoebeSweeper.modeFlag}</span>
-                  </button>
-                </div>
+                  </span>
+                </button>
               </div>
             </div>
           </div>

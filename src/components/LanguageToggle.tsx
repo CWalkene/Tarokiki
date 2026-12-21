@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { useLocale, type Locale } from '../context/LocaleContext';
+import { useLocale } from '../context/LocaleContext';
 
 interface LanguageToggleProps {
   compact?: boolean;
@@ -14,21 +14,24 @@ export const LanguageToggle: React.FC<LanguageToggleProps> = ({
   const [animTick, setAnimTick] = useState(0);
   const isEn = locale === 'en';
 
-  const handleSelect = (next: Locale) => {
-    if (next === locale) return;
+  const handleToggle = (e: React.MouseEvent<HTMLButtonElement>) => {
+    e.stopPropagation();
     setAnimTick((prev) => prev + 1);
-    setLocale(next);
+    setLocale(isEn ? 'zh' : 'en');
   };
 
   return (
-    <div
-      role="group"
+    <button
+      type="button"
+      role="switch"
+      aria-checked={isEn}
       data-locale={locale}
-      aria-label={t.common.langSwitchAriaLabel}
-      className={`lang-toggle relative isolate inline-grid shrink-0 grid-cols-2 items-center rounded-full p-[3px] select-none ${
+      aria-label={isEn ? t.common.switchToZh : t.common.switchToEn}
+      title={isEn ? t.common.switchToZh : t.common.switchToEn}
+      onClick={handleToggle}
+      className={`lang-toggle relative isolate inline-grid shrink-0 cursor-pointer grid-cols-2 items-center rounded-full p-[3px] select-none ${
         compact ? 'h-7 w-[72px]' : 'h-8 w-[84px]'
       } ${className}`}
-      onClick={(e) => e.stopPropagation()}
     >
       <span
         aria-hidden="true"
@@ -41,28 +44,22 @@ export const LanguageToggle: React.FC<LanguageToggleProps> = ({
           }`}
         />
       </span>
-      <button
-        type="button"
-        aria-pressed={!isEn}
-        aria-label={t.common.switchToZh}
-        onClick={() => handleSelect('zh')}
-        className={`lang-toggle-btn relative z-10 flex h-full w-full cursor-pointer items-center justify-center rounded-full font-body font-medium ${
+      <span
+        aria-hidden="true"
+        className={`lang-toggle-btn pointer-events-none relative z-10 flex h-full w-full items-center justify-center rounded-full font-body font-medium ${
           compact ? 'text-[11px]' : 'text-[12px]'
         } ${!isEn ? 'lang-toggle-btn--active' : ''}`}
       >
         中
-      </button>
-      <button
-        type="button"
-        aria-pressed={isEn}
-        aria-label={t.common.switchToEn}
-        onClick={() => handleSelect('en')}
-        className={`lang-toggle-btn relative z-10 flex h-full w-full cursor-pointer items-center justify-center rounded-full font-body font-semibold tracking-[0.04em] ${
+      </span>
+      <span
+        aria-hidden="true"
+        className={`lang-toggle-btn pointer-events-none relative z-10 flex h-full w-full items-center justify-center rounded-full font-body font-semibold tracking-[0.04em] ${
           compact ? 'text-[10.5px]' : 'text-[11.5px]'
         } ${isEn ? 'lang-toggle-btn--active' : ''}`}
       >
         EN
-      </button>
-    </div>
+      </span>
+    </button>
   );
 };

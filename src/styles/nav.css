@@ -434,8 +434,8 @@ html.concert-portal-transition::view-transition-new(root) {
     transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-.lang-toggle-btn:active {
-  transform: scale(0.92);
+.lang-toggle:active {
+  transform: scale(0.95);
 }
 
 @media (hover: hover) and (pointer: fine) {
@@ -446,9 +446,8 @@ html.concert-portal-transition::view-transition-new(root) {
       0 4px 14px -6px rgba(201, 117, 149, 0.35);
   }
 
-  .lang-toggle-btn:not(.lang-toggle-btn--active):hover {
+  .lang-toggle:hover .lang-toggle-btn:not(.lang-toggle-btn--active) {
     color: var(--color-ink);
-    background: rgba(255, 255, 255, 0.52);
   }
 }
 
