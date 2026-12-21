@@ -14,11 +14,13 @@ import {
   type SweeperLeaderboardEntry,
   type SweeperPlayerStanding,
 } from '../utils/sweeperLeaderboard';
-import type { SweeperDifficultyId } from '../utils/phoebeSweeper';
+import { SWEEPER_DIFFICULTIES, type SweeperDifficultyId } from '../utils/phoebeSweeper';
 import { getPlayerNameErrorText, type LeaderboardViewStatus } from './MergeLeaderboardModal';
 
 interface SweeperLeaderboardPanelProps {
   difficulty: SweeperDifficultyId;
+  /** 仅在弹窗模式传入，用于竖屏/窄屏下在榜内自由切换查看各难度排行 */
+  onSelectDifficulty?: (next: SweeperDifficultyId) => void;
   status: LeaderboardViewStatus;
   entries: SweeperLeaderboardEntry[];
   playerName: string;
@@ -32,6 +34,7 @@ interface SweeperLeaderboardPanelProps {
 
 const SweeperLeaderboardPanelInner: React.FC<SweeperLeaderboardPanelProps> = ({
   difficulty,
+  onSelectDifficulty,
   status,
   entries,
   playerName,
@@ -150,6 +153,36 @@ const SweeperLeaderboardPanelInner: React.FC<SweeperLeaderboardPanelProps> = ({
           )}
         </div>
       </div>
+
+      {onSelectDifficulty && (
+        <div className="shrink-0 border-b border-[var(--color-rose)]/15 px-3.5 py-2">
+          <div
+            role="tablist"
+            aria-label={t.phoebeSweeper.difficultyAriaLabel}
+            className="grid grid-cols-3 gap-1 rounded-full border border-[var(--color-line)]/80 bg-white/65 p-0.5"
+          >
+            {SWEEPER_DIFFICULTIES.map((diff) => {
+              const active = diff.id === difficulty;
+              return (
+                <button
+                  key={diff.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  onClick={() => onSelectDifficulty(diff.id)}
+                  className={`cursor-pointer whitespace-nowrap rounded-full px-2 py-1 text-[11px] font-medium transition-all ${
+                    active
+                      ? 'bg-gradient-to-r from-[var(--color-rose)] to-[var(--color-violet)] text-white shadow-xs'
+                      : 'text-[var(--color-ink-soft)] hover:text-[var(--color-ink)]'
+                  }`}
+                >
+                  {diff.rows}×{diff.cols}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
 
       {readOnlyNotice && (
         <div className="shrink-0 border-b border-[#e6be73]/40 bg-[#fff8e8] px-4 py-1.5 text-center text-[11px] font-medium text-[#9a6318]">

@@ -136,7 +136,13 @@ export const PhoebeSweeperPage: React.FC = () => {
     leaderboardStatus,
     leaderboardEntries,
     playerStanding,
+    modalDifficulty,
+    modalStatus,
+    modalEntries,
+    modalStanding,
+    handleSelectModalDifficulty,
     handleManualRefresh,
+    handleModalRefresh,
     handleCloseLeaderboard,
     handleOpenLeaderboard,
     handleTopCardClick,
@@ -907,13 +913,14 @@ export const PhoebeSweeperPage: React.FC = () => {
         <SweeperLeaderboardModal
           open={leaderboardOpen}
           onClose={handleCloseLeaderboard}
-          difficulty={difficultyId}
-          status={leaderboardStatus}
-          entries={leaderboardEntries}
+          difficulty={modalDifficulty}
+          onSelectDifficulty={handleSelectModalDifficulty}
+          status={modalStatus}
+          entries={modalEntries}
           playerName={playerName}
-          playerStanding={playerStanding}
+          playerStanding={modalStanding}
           onSavePlayerName={handleSavePlayerName}
-          onRefresh={handleManualRefresh}
+          onRefresh={handleModalRefresh}
           readOnlyNotice={leaderboardReadOnlyNotice}
         />
       )}

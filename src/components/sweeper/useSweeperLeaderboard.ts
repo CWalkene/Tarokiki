@@ -63,6 +63,16 @@ export function useSweeperLeaderboard({
   const [leaderboardEntries, setLeaderboardEntries] = useState<SweeperLeaderboardEntry[]>([]);
   const [playerStanding, setPlayerStanding] = useState<SweeperPlayerStanding | null>(null);
 
+  // 弹窗独立视角难度（仅竖屏/窄屏弹窗可见），避免切看他榜污染顶部「榜首」横条
+  const [modalDifficulty, setModalDifficulty] = useState<SweeperDifficultyId>(difficultyId);
+  const [modalStatus, setModalStatus] = useState<LeaderboardViewStatus>('idle');
+  const [modalEntries, setModalEntries] = useState<SweeperLeaderboardEntry[]>([]);
+  const [modalStanding, setModalStanding] = useState<SweeperPlayerStanding | null>(null);
+  const modalReqSeqRef = useRef(0);
+  const modalAbortRef = useRef<AbortController | null>(null);
+  const modalDifficultyRef = useRef<SweeperDifficultyId>(difficultyId);
+  modalDifficultyRef.current = modalDifficulty;
+
   const executeFetch = useCallback(
     (targetDifficulty: SweeperDifficultyId, targetName: string, showLoading: boolean) => {
       abortRef.current?.abort();
@@ -96,6 +106,39 @@ export function useSweeperLeaderboard({
     [],
   );
 
+  const executeModalFetch = useCallback(
+    (targetDifficulty: SweeperDifficultyId, targetName: string, showLoading: boolean) => {
+      modalAbortRef.current?.abort();
+      const controller = new AbortController();
+      modalAbortRef.current = controller;
+      const reqSeq = ++modalReqSeqRef.current;
+
+      if (showLoading) {
+        setModalStatus('loading');
+      }
+      void fetchSweeperLeaderboard(targetDifficulty, targetName, controller.signal).then(
+        (result) => {
+          if (controller.signal.aborted || reqSeq !== modalReqSeqRef.current) return;
+          if (modalAbortRef.current === controller) modalAbortRef.current = null;
+          if (result.status === 'ok') {
+            setModalEntries(result.entries);
+            setModalStanding(result.player);
+            setModalStatus('ready');
+          } else {
+            setModalStatus('unavailable');
+          }
+        },
+      );
+
+      return () => {
+        controller.abort();
+        if (modalAbortRef.current === controller) modalAbortRef.current = null;
+        modalReqSeqRef.current += 1;
+      };
+    },
+    [],
+  );
+
   useEffect(() => {
     if (leaderboardHidden) return;
     // 切换难度时立刻清空上一难度的榜单与个人名次，避免新请求返回前或失败时串台
@@ -103,6 +146,13 @@ export function useSweeperLeaderboard({
     setPlayerStanding(null);
     return executeFetch(difficultyId, playerNameRef.current, true);
   }, [difficultyId, executeFetch, leaderboardHidden]);
+
+  useEffect(() => {
+    if (!leaderboardOpen || leaderboardHidden || modalDifficulty === difficultyId) return;
+    setModalEntries([]);
+    setModalStanding(null);
+    return executeModalFetch(modalDifficulty, playerNameRef.current, true);
+  }, [difficultyId, executeModalFetch, leaderboardHidden, leaderboardOpen, modalDifficulty]);
 
   const refreshLeaderboard = useCallback(
     (overrideDifficulty?: SweeperDifficultyId, overrideName?: string, force = false) => {
@@ -129,11 +179,27 @@ export function useSweeperLeaderboard({
     refreshLeaderboard();
   }, [refreshLeaderboard]);
 
+  const handleModalRefresh = useCallback(() => {
+    if (modalDifficultyRef.current === difficultyIdRef.current) {
+      refreshLeaderboard();
+      return;
+    }
+    executeModalFetch(modalDifficultyRef.current, playerNameRef.current, true);
+  }, [executeModalFetch, refreshLeaderboard]);
+
+  const handleSelectModalDifficulty = useCallback((next: SweeperDifficultyId) => {
+    setModalDifficulty(next);
+  }, []);
+
   const handleCloseLeaderboard = useCallback(() => {
     setLeaderboardOpen(false);
+    modalAbortRef.current?.abort();
+    modalAbortRef.current = null;
+    modalReqSeqRef.current += 1;
   }, []);
 
   const handleOpenLeaderboard = useCallback(() => {
+    setModalDifficulty(difficultyIdRef.current);
     setLeaderboardOpen(true);
     refreshLeaderboard();
   }, [refreshLeaderboard]);
@@ -257,12 +323,16 @@ export function useSweeperLeaderboard({
       abortRef.current = null;
       reqSeqRef.current += 1;
       setPlayerStanding(null);
+      setModalStanding(null);
       if (saved) {
         refreshLeaderboard(difficultyIdRef.current, saved, true);
+        if (modalDifficultyRef.current !== difficultyIdRef.current) {
+          executeModalFetch(modalDifficultyRef.current, saved, true);
+        }
       }
       return null;
     },
-    [refreshLeaderboard],
+    [executeModalFetch, refreshLeaderboard],
   );
 
   const handleWinSubmitName = useCallback(
@@ -301,8 +371,13 @@ export function useSweeperLeaderboard({
       abortRef.current?.abort();
       abortRef.current = null;
       reqSeqRef.current += 1;
+      modalAbortRef.current?.abort();
+      modalAbortRef.current = null;
+      modalReqSeqRef.current += 1;
     };
   }, []);
+
+  const isModalViewingCurrent = modalDifficulty === difficultyId;
 
   return {
     playerName,
@@ -315,7 +390,13 @@ export function useSweeperLeaderboard({
     leaderboardStatus,
     leaderboardEntries,
     playerStanding,
+    modalDifficulty,
+    modalStatus: isModalViewingCurrent ? leaderboardStatus : modalStatus,
+    modalEntries: isModalViewingCurrent ? leaderboardEntries : modalEntries,
+    modalStanding: isModalViewingCurrent ? playerStanding : modalStanding,
+    handleSelectModalDifficulty,
     handleManualRefresh,
+    handleModalRefresh,
     handleCloseLeaderboard,
     handleOpenLeaderboard,
     handleTopCardClick,
