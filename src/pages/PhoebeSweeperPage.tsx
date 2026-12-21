@@ -332,9 +332,6 @@ export const PhoebeSweeperPage: React.FC = () => {
 
   const handleCellPointerDown = useCallback(
     (e: React.PointerEvent<HTMLButtonElement>, cell: SweeperCell) => {
-      if (!mutedRef.current) {
-        warmUpSweeperAudio();
-      }
       if (boardRef.current.status === 'won' || boardRef.current.status === 'lost') return;
 
       if (e.pointerType === 'mouse' && e.button === 0 && !cell.revealed && !cell.flagged) {

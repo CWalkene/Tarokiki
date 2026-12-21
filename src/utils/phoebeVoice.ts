@@ -34,6 +34,7 @@ interface ClipQueue {
 }
 
 const VOICE_CACHE_NAME = 'phoebe-voice-v1';
+const VOICE_SESSION_OWNER = 'phoebe-voice';
 const PRELOAD_CONCURRENCY = 4;
 
 export interface PlayVoiceOptions {
@@ -243,7 +244,7 @@ class PhoebeVoicePlayer {
     // 先确保共享上下文就绪，避免同步触发 onContextChange -> detachGraph 误清理本次播放状态
     const fromUserGesture = options?.fromUserGesture ?? true;
     const ctx = fromUserGesture
-      ? sharedAudio.ensureContext({ fromUserGesture: true })
+      ? sharedAudio.ensureContext({ fromUserGesture: true, sessionOwner: VOICE_SESSION_OWNER })
       : sharedAudio.getContext();
     const gain = ctx ? this.bindContext(ctx) : null;
 
@@ -359,7 +360,10 @@ class PhoebeVoicePlayer {
 
   public warmUpFromUserGesture(): void {
     if (typeof window === 'undefined') return;
-    const ctx = sharedAudio.ensureContext({ fromUserGesture: true });
+    const ctx = sharedAudio.ensureContext({
+      fromUserGesture: true,
+      sessionOwner: VOICE_SESSION_OWNER,
+    });
     if (ctx) {
       this.bindContext(ctx);
     }
