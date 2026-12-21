@@ -32,6 +32,80 @@ import {
 } from './supabaseClient.js';
 
 const MAX_PAGE_SIZE = 100;
+const MAX_SWEEPER_SECONDS = 999;
+
+const LEADERBOARD_BOARDS = {
+  merge: {
+    id: 'merge',
+    kind: 'merge',
+    table: 'merge_leaderboard',
+    valueCol: 'score',
+    difficulty: null,
+    maxValue: MAX_SCORE,
+    defaultOrder: 'score.desc,updated_at.asc',
+    updatedOrder: 'updated_at.desc,score.desc',
+    renameRpc: 'admin_rename_merge_player',
+  },
+  'sweeper:easy': {
+    id: 'sweeper:easy',
+    kind: 'sweeper',
+    table: 'sweeper_leaderboard',
+    valueCol: 'elapsed_seconds',
+    difficulty: 'easy',
+    maxValue: MAX_SWEEPER_SECONDS,
+    defaultOrder: 'elapsed_seconds.asc,updated_at.asc',
+    updatedOrder: 'updated_at.desc,elapsed_seconds.asc',
+    renameRpc: 'admin_rename_sweeper_player',
+  },
+  'sweeper:medium': {
+    id: 'sweeper:medium',
+    kind: 'sweeper',
+    table: 'sweeper_leaderboard',
+    valueCol: 'elapsed_seconds',
+    difficulty: 'medium',
+    maxValue: MAX_SWEEPER_SECONDS,
+    defaultOrder: 'elapsed_seconds.asc,updated_at.asc',
+    updatedOrder: 'updated_at.desc,elapsed_seconds.asc',
+    renameRpc: 'admin_rename_sweeper_player',
+  },
+  'sweeper:hard': {
+    id: 'sweeper:hard',
+    kind: 'sweeper',
+    table: 'sweeper_leaderboard',
+    valueCol: 'elapsed_seconds',
+    difficulty: 'hard',
+    maxValue: MAX_SWEEPER_SECONDS,
+    defaultOrder: 'elapsed_seconds.asc,updated_at.asc',
+    updatedOrder: 'updated_at.desc,elapsed_seconds.asc',
+    renameRpc: 'admin_rename_sweeper_player',
+  },
+};
+
+function resolveBoardSpec(rawBoard) {
+  const key = typeof rawBoard === 'string' && rawBoard.trim() ? rawBoard.trim() : 'merge';
+  return LEADERBOARD_BOARDS[key] ?? null;
+}
+
+function boardScopeQuery(spec, nameNorm) {
+  const parts = [];
+  if (spec.difficulty) {
+    parts.push(`difficulty=eq.${encodeURIComponent(spec.difficulty)}`);
+  }
+  if (nameNorm !== undefined) {
+    parts.push(`name_norm=eq.${encodeURIComponent(nameNorm)}`);
+  }
+  return parts.join('&');
+}
+
+function mapAdminLeaderboardRow(row, spec = LEADERBOARD_BOARDS.merge) {
+  return {
+    nameNorm: String(row.name_norm ?? ''),
+    displayName: String(row.display_name ?? ''),
+    score: Number(row[spec.valueCol] ?? 0),
+    isHidden: Boolean(row.is_hidden),
+    updatedAt: String(row.updated_at ?? ''),
+  };
+}
 const ALLOWED_METHODS_HEADERS = {
   Allow: 'GET, POST, OPTIONS',
   'Cache-Control': 'no-store',
@@ -73,16 +147,6 @@ async function verifyAdminToken(provided, expected) {
     diff |= (provided.charCodeAt(i) || 0) ^ (expected.charCodeAt(i) || 0);
   }
   return diff === 0;
-}
-
-function mapAdminLeaderboardRow(row) {
-  return {
-    nameNorm: String(row.name_norm ?? ''),
-    displayName: String(row.display_name ?? ''),
-    score: Number(row.score ?? 0),
-    isHidden: Boolean(row.is_hidden),
-    updatedAt: String(row.updated_at ?? ''),
-  };
 }
 
 function cleanCategory(raw) {
@@ -153,6 +217,9 @@ function mapAdminStatusRpcPayload(payload) {
 
   const total = Math.max(0, Number(lb.total ?? 0) || 0);
   const hidden = Math.max(0, Number(lb.hidden ?? 0) || 0);
+  const slb = payload.sweeperLeaderboard;
+  const slbTotal = slb ? Math.max(0, Number(slb.total ?? 0) || 0) : 0;
+  const slbHidden = slb ? Math.max(0, Number(slb.hidden ?? 0) || 0) : 0;
   return {
     leaderboard: {
       ready: Boolean(lb.ready),
@@ -161,6 +228,19 @@ function mapAdminStatusRpcPayload(payload) {
       visible: Math.max(0, Number(lb.visible ?? total - hidden) || 0),
       topScore: Math.max(0, Number(lb.topScore ?? 0) || 0),
     },
+    sweeperLeaderboard: slb
+      ? {
+          ready: Boolean(slb.ready),
+          total: slbTotal,
+          hidden: slbHidden,
+          visible: Math.max(0, Number(slb.visible ?? slbTotal - slbHidden) || 0),
+        }
+      : {
+          ready: false,
+          total: 0,
+          hidden: 0,
+          visible: 0,
+        },
     bannedWords: {
       ready: Boolean(bw.ready),
       total: Math.max(0, Number(bw.total ?? 0) || 0),
@@ -177,6 +257,7 @@ async function fetchAdminStatus(config) {
     supabaseConfigured: Boolean(config),
     tables: {
       leaderboard: { ready: false, total: 0, visible: 0, hidden: 0, topScore: 0 },
+      sweeperLeaderboard: { ready: false, total: 0, visible: 0, hidden: 0 },
       bannedWords: { ready: false, total: 0 },
       siteConfig: { ready: false, updatedAt: null },
     },
@@ -213,9 +294,11 @@ async function fetchAdminStatus(config) {
       '/rest/v1/merge_leaderboard?select=score&is_hidden=eq.false&order=score.desc&limit=1',
     ),
   ]);
-  const [wordsCount, cfgResult] = await Promise.allSettled([
+  const [wordsCount, cfgResult, slbTotal, slbHidden] = await Promise.allSettled([
     countTableRows(config, 'merge_banned_words', '', 'word'),
     fetchSiteConfigFromDb(config),
+    countTableRows(config, 'sweeper_leaderboard', '', 'name_norm'),
+    countTableRows(config, 'sweeper_leaderboard', 'is_hidden=eq.true', 'name_norm'),
   ]);
 
   if (lbTotal.status === 'rejected') {
@@ -247,6 +330,18 @@ async function fetchAdminStatus(config) {
     };
   }
 
+  if (slbTotal.status === 'fulfilled' && slbTotal.value.ready) {
+    const total = slbTotal.value.count;
+    const hidden =
+      slbHidden.status === 'fulfilled' && slbHidden.value.ready ? slbHidden.value.count : 0;
+    status.tables.sweeperLeaderboard = {
+      ready: true,
+      total,
+      hidden,
+      visible: Math.max(0, total - hidden),
+    };
+  }
+
   if (wordsCount.status === 'fulfilled' && wordsCount.value.ready) {
     status.tables.bannedWords = {
       ready: true,
@@ -265,6 +360,10 @@ async function fetchAdminStatus(config) {
 }
 
 async function fetchLeaderboardList(config, params) {
+  const spec = resolveBoardSpec(params.get('board'));
+  if (!spec) {
+    return { invalidBoard: true };
+  }
   const q = (params.get('q') || '').trim();
   const filter = params.get('filter') || 'all';
   const sort = params.get('sort') || 'score';
@@ -275,6 +374,7 @@ async function fetchLeaderboardList(config, params) {
   const offset = Math.max(0, Number.parseInt(params.get('offset') || '0', 10) || 0);
 
   const clauses = [];
+  if (spec.difficulty) clauses.push(`difficulty=eq.${encodeURIComponent(spec.difficulty)}`);
   if (filter === 'visible') clauses.push('is_hidden=eq.false');
   if (filter === 'hidden') clauses.push('is_hidden=eq.true');
   if (q) {
@@ -287,14 +387,14 @@ async function fetchLeaderboardList(config, params) {
 
   const order =
     sort === 'updated'
-      ? 'updated_at.desc,score.desc'
+      ? spec.updatedOrder
       : sort === 'name'
         ? 'display_name.asc'
-        : 'score.desc,updated_at.asc';
+        : spec.defaultOrder;
 
   const query =
-    `/rest/v1/merge_leaderboard` +
-    `?select=name_norm,display_name,score,is_hidden,updated_at` +
+    `/rest/v1/${spec.table}` +
+    `?select=name_norm,display_name,${spec.valueCol},is_hidden,updated_at` +
     (clauses.length ? `&${clauses.join('&')}` : '') +
     `&order=${order}&limit=${limit}&offset=${offset}`;
 
@@ -309,7 +409,7 @@ async function fetchLeaderboardList(config, params) {
     throw new Error(`Supabase admin leaderboard query failed: ${res.status}`);
   }
   const rows = await readJsonSafe(res);
-  const items = Array.isArray(rows) ? rows.map(mapAdminLeaderboardRow) : [];
+  const items = Array.isArray(rows) ? rows.map((r) => mapAdminLeaderboardRow(r, spec)) : [];
   let total = parseContentRangeTotal(res.headers.get('Content-Range'));
   if (total === null) {
     if (items.length < limit) {
@@ -317,7 +417,7 @@ async function fetchLeaderboardList(config, params) {
     } else {
       const countResult = await countTableRows(
         config,
-        'merge_leaderboard',
+        spec.table,
         clauses.join('&'),
         'name_norm',
       );
@@ -331,26 +431,31 @@ async function fetchLeaderboardList(config, params) {
   };
 }
 
-async function fetchAllLeaderboardRows(config) {
+async function fetchAllLeaderboardRows(config, spec) {
   const items = [];
   const pageSize = 500;
+  const scope = boardScopeQuery(spec);
   for (let offset = 0; offset < 5000; offset += pageSize) {
     const res = await supabaseFetch(
       config,
-      `/rest/v1/merge_leaderboard?select=name_norm,display_name,score,is_hidden,updated_at&order=score.desc,updated_at.asc&limit=${pageSize}&offset=${offset}`,
+      `/rest/v1/${spec.table}?select=name_norm,display_name,${spec.valueCol},is_hidden,updated_at${scope ? `&${scope}` : ''}&order=${spec.defaultOrder}&limit=${pageSize}&offset=${offset}`,
     );
     if (!res.ok) {
       throw new Error(`Supabase leaderboard scan fetch failed: ${res.status}`);
     }
     const rows = await readJsonSafe(res);
     if (!Array.isArray(rows) || rows.length === 0) break;
-    for (const r of rows) items.push(mapAdminLeaderboardRow(r));
+    for (const r of rows) items.push(mapAdminLeaderboardRow(r, spec));
     if (rows.length < pageSize) break;
   }
   return items;
 }
 
 async function handleLeaderboardUpdate(config, body) {
+  const spec = resolveBoardSpec(body?.board);
+  if (!spec) {
+    return jsonResponse({ error: 'invalid-board' }, 400);
+  }
   const targetNorm = typeof body?.nameNorm === 'string' ? body.nameNorm.trim() : '';
   if (!targetNorm) {
     return jsonResponse({ error: 'missing-name-norm' }, 400);
@@ -371,11 +476,11 @@ async function handleLeaderboardUpdate(config, body) {
   }
 
   if (body?.score !== undefined && body?.score !== null) {
-    const rawScore = Number(body.score);
-    if (!Number.isInteger(rawScore) || rawScore < 0 || rawScore > MAX_SCORE) {
-      return jsonResponse({ error: 'invalid-score' }, 400);
+    const rawValue = Number(body.score);
+    if (!Number.isInteger(rawValue) || rawValue < 0 || rawValue > spec.maxValue) {
+      return jsonResponse({ error: spec.kind === 'sweeper' ? 'invalid-time' : 'invalid-score' }, 400);
     }
-    patch.score = rawScore;
+    patch[spec.valueCol] = rawValue;
   }
 
   if (typeof body?.isHidden === 'boolean') {
@@ -386,11 +491,10 @@ async function handleLeaderboardUpdate(config, body) {
     return jsonResponse({ error: 'no-changes' }, 400);
   }
 
-  // 主键未变化：直接 PATCH
   if (nextNorm === targetNorm) {
     const res = await supabaseFetch(
       config,
-      `/rest/v1/merge_leaderboard?name_norm=eq.${encodeURIComponent(targetNorm)}`,
+      `/rest/v1/${spec.table}?${boardScopeQuery(spec, targetNorm)}`,
       {
         method: 'PATCH',
         headers: {
@@ -408,27 +512,38 @@ async function handleLeaderboardUpdate(config, body) {
     if (!updated) {
       return jsonResponse({ error: 'not-found' }, 404);
     }
-    return jsonResponse({ item: mapAdminLeaderboardRow(updated), method: 'patch' }, 200);
+    return jsonResponse({ item: mapAdminLeaderboardRow(updated, spec), method: 'patch' }, 200);
   }
 
-  // 主键发生变化（改名）：统一通过事务 RPC 原子执行，避免非原子插入+删除造成双份数据
-  const rpcRes = await supabaseFetch(config, '/rest/v1/rpc/admin_rename_merge_player', {
+  const rpcPayload =
+    spec.kind === 'sweeper'
+      ? {
+          p_difficulty: spec.difficulty,
+          p_old_norm: targetNorm,
+          p_new_norm: nextNorm,
+          p_new_display_name: nextDisplayName,
+          p_elapsed_seconds: patch.elapsed_seconds ?? null,
+          p_is_hidden: patch.is_hidden ?? null,
+        }
+      : {
+          p_old_norm: targetNorm,
+          p_new_norm: nextNorm,
+          p_new_display_name: nextDisplayName,
+          p_score: patch.score ?? null,
+          p_is_hidden: patch.is_hidden ?? null,
+        };
+
+  const rpcRes = await supabaseFetch(config, `/rest/v1/rpc/${spec.renameRpc}`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      p_old_norm: targetNorm,
-      p_new_norm: nextNorm,
-      p_new_display_name: nextDisplayName,
-      p_score: patch.score ?? null,
-      p_is_hidden: patch.is_hidden ?? null,
-    }),
+    body: JSON.stringify(rpcPayload),
   });
 
   if (rpcRes.ok) {
     const rpcRows = await readJsonSafe(rpcRes);
     const row = Array.isArray(rpcRows) ? rpcRows[0] : rpcRows;
     if (!row) return jsonResponse({ error: 'not-found' }, 404);
-    return jsonResponse({ item: mapAdminLeaderboardRow(row), method: 'rpc' }, 200);
+    return jsonResponse({ item: mapAdminLeaderboardRow(row, spec), method: 'rpc' }, 200);
   }
 
   const rpcErr = await readJsonSafe(rpcRes);
@@ -440,25 +555,29 @@ async function handleLeaderboardUpdate(config, body) {
     return jsonResponse({ error: 'not-found' }, 404);
   }
   if (isMissingFunctionError(rpcRes.status, rpcErr)) {
-    return jsonResponse({ error: 'function-missing', function: 'admin_rename_merge_player' }, 503);
+    return jsonResponse({ error: 'function-missing', function: spec.renameRpc }, 503);
   }
   throw new Error(`Supabase rename RPC failed: ${rpcRes.status}`);
 }
 
 async function handleLeaderboardCreate(config, body) {
+  const spec = resolveBoardSpec(body?.board);
+  if (!spec) {
+    return jsonResponse({ error: 'invalid-board' }, 400);
+  }
   const check = validatePlayerName(body?.displayName);
   if (!check.ok) {
     return jsonResponse({ error: 'invalid-name', reason: check.reason }, 400);
   }
-  const score = Number(body?.score);
-  if (!Number.isInteger(score) || score < 0 || score > MAX_SCORE) {
-    return jsonResponse({ error: 'invalid-score' }, 400);
+  const rawValue = Number(body?.score);
+  if (!Number.isInteger(rawValue) || rawValue < 0 || rawValue > spec.maxValue) {
+    return jsonResponse({ error: spec.kind === 'sweeper' ? 'invalid-time' : 'invalid-score' }, 400);
   }
   const isHidden = Boolean(body?.isHidden);
 
   const conflictRes = await supabaseFetch(
     config,
-    `/rest/v1/merge_leaderboard?select=name_norm&name_norm=eq.${encodeURIComponent(check.normalizedKey)}&limit=1`,
+    `/rest/v1/${spec.table}?select=name_norm&${boardScopeQuery(spec, check.normalizedKey)}&limit=1`,
   );
   if (conflictRes.ok) {
     const conflictRows = await readJsonSafe(conflictRes);
@@ -467,19 +586,22 @@ async function handleLeaderboardCreate(config, body) {
     }
   }
 
-  const res = await supabaseFetch(config, '/rest/v1/merge_leaderboard', {
+  const insertBody = {
+    ...(spec.difficulty ? { difficulty: spec.difficulty } : {}),
+    name_norm: check.normalizedKey,
+    display_name: check.name,
+    [spec.valueCol]: rawValue,
+    is_hidden: isHidden,
+    updated_at: new Date().toISOString(),
+  };
+
+  const res = await supabaseFetch(config, `/rest/v1/${spec.table}`, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
       Prefer: 'return=representation',
     },
-    body: JSON.stringify({
-      name_norm: check.normalizedKey,
-      display_name: check.name,
-      score,
-      is_hidden: isHidden,
-      updated_at: new Date().toISOString(),
-    }),
+    body: JSON.stringify(insertBody),
   });
   if (!res.ok) {
     const err = await readJsonSafe(res);
@@ -489,15 +611,19 @@ async function handleLeaderboardCreate(config, body) {
     throw new Error(`Supabase leaderboard create failed: ${res.status}`);
   }
   const rows = await readJsonSafe(res);
-  return jsonResponse({ item: mapAdminLeaderboardRow(Array.isArray(rows) ? rows[0] : rows) }, 200);
+  return jsonResponse({ item: mapAdminLeaderboardRow(Array.isArray(rows) ? rows[0] : rows, spec) }, 200);
 }
 
 async function handleLeaderboardDelete(config, body) {
+  const spec = resolveBoardSpec(body?.board);
+  if (!spec) {
+    return jsonResponse({ error: 'invalid-board' }, 400);
+  }
   const nameNorm = typeof body?.nameNorm === 'string' ? body.nameNorm.trim() : '';
   if (!nameNorm) return jsonResponse({ error: 'missing-name-norm' }, 400);
   const res = await supabaseFetch(
     config,
-    `/rest/v1/merge_leaderboard?name_norm=eq.${encodeURIComponent(nameNorm)}`,
+    `/rest/v1/${spec.table}?${boardScopeQuery(spec, nameNorm)}`,
     { method: 'DELETE' },
   );
   if (!res.ok) {
@@ -507,6 +633,10 @@ async function handleLeaderboardDelete(config, body) {
 }
 
 async function handleLeaderboardBulkHide(config, body) {
+  const spec = resolveBoardSpec(body?.board);
+  if (!spec) {
+    return jsonResponse({ error: 'invalid-board' }, 400);
+  }
   const rawList = Array.isArray(body?.nameNorms) ? body.nameNorms : [];
   const targets = rawList
     .filter((item) => typeof item === 'string' && item.trim())
@@ -517,9 +647,10 @@ async function handleLeaderboardBulkHide(config, body) {
   }
   const isHidden = typeof body?.isHidden === 'boolean' ? body.isHidden : true;
   const quoted = targets.map((t) => `"${t.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`).join(',');
+  const scope = boardScopeQuery(spec);
   const res = await supabaseFetch(
     config,
-    `/rest/v1/merge_leaderboard?name_norm=in.(${encodeURIComponent(quoted)})`,
+    `/rest/v1/${spec.table}?${scope ? `${scope}&` : ''}name_norm=in.(${encodeURIComponent(quoted)})`,
     {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
@@ -532,9 +663,13 @@ async function handleLeaderboardBulkHide(config, body) {
   return jsonResponse({ ok: true, count: targets.length }, 200);
 }
 
-async function handleLeaderboardScan(config) {
+async function handleLeaderboardScan(config, body) {
+  const spec = resolveBoardSpec(body?.board);
+  if (!spec) {
+    return jsonResponse({ error: 'invalid-board' }, 400);
+  }
   const [rows, wordsResult] = await Promise.all([
-    fetchAllLeaderboardRows(config),
+    fetchAllLeaderboardRows(config, spec),
     fetchAllBannedWords(config),
   ]);
   const bannedWords = wordsResult.items;
@@ -765,6 +900,9 @@ export async function handleAdminRequest(request, env, options) {
 
       if (section === 'leaderboard') {
         const data = await fetchLeaderboardList(config, url.searchParams);
+        if (data && data.invalidBoard) {
+          return jsonResponse({ error: 'invalid-board' }, 400);
+        }
         return jsonResponse(data, 200);
       }
 
@@ -809,7 +947,7 @@ export async function handleAdminRequest(request, env, options) {
       case 'leaderboard.bulkHide':
         return await handleLeaderboardBulkHide(config, body);
       case 'leaderboard.scan':
-        return await handleLeaderboardScan(config);
+        return await handleLeaderboardScan(config, body);
       case 'bannedWords.upsert':
         return await handleBannedWordUpsert(config, body);
       case 'bannedWords.bulkAdd':

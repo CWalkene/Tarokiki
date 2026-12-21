@@ -78,6 +78,9 @@ const receiptPrinterPageEntry = createPreloadablePage(() =>
 const mergeTarokikiPageEntry = createPreloadablePage(() =>
   import('../pages/MergeTarokikiPage').then((m) => ({ default: m.MergeTarokikiPage })),
 );
+const phoebeSweeperPageEntry = createPreloadablePage(() =>
+  import('../pages/PhoebeSweeperPage').then((m) => ({ default: m.PhoebeSweeperPage })),
+);
 const aboutPageEntry = createPreloadablePage(() =>
   import('../pages/AboutPage').then((m) => ({ default: m.AboutPage })),
 );
@@ -95,6 +98,7 @@ export const FeibaPomodoroPage = feibaPomodoroPageEntry.Component;
 export const RadixLabPage = radixLabPageEntry.Component;
 export const ReceiptPrinterPage = receiptPrinterPageEntry.Component;
 export const MergeTarokikiPage = mergeTarokikiPageEntry.Component;
+export const PhoebeSweeperPage = phoebeSweeperPageEntry.Component;
 export const AboutPage = aboutPageEntry.Component;
 export const AdminPage = adminPageEntry.Component;
 
@@ -108,6 +112,7 @@ const ROUTE_ENTRIES: Record<string, PreloadablePage> = {
   '/tools/radix-lab': radixLabPageEntry,
   '/tools/receipt-printer': receiptPrinterPageEntry,
   '/tools/merge-tarokiki': mergeTarokikiPageEntry,
+  '/tools/phoebe-sweeper': phoebeSweeperPageEntry,
   '/about': aboutPageEntry,
   '/admin': adminPageEntry,
 };

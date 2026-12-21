@@ -20,10 +20,11 @@ import {
   validatePlayerName,
 } from '../../../shared/playerNameGuard';
 import {
+  ADMIN_LEADERBOARD_BOARDS,
   type AdminFlaggedRow,
+  type AdminLeaderboardBoardId,
   type AdminLeaderboardRow,
   AdminApiError,
-  MAX_SCORE,
   adminBulkHideLeaderboard,
   adminCreateLeaderboard,
   adminDeleteLeaderboard,
@@ -31,6 +32,7 @@ import {
   adminScanLeaderboard,
   adminUpdateLeaderboard,
   formatAdminError,
+  getAdminLeaderboardBoard,
 } from '../../utils/adminApi';
 import { AdminCheckbox } from './AdminCheckbox';
 import { AnimatedModal, AnimatedPresence } from './AdminMotion';
@@ -55,6 +57,10 @@ export const AdminLeaderboardTab: React.FC<AdminLeaderboardTabProps> = ({
   onDataChanged,
   onUnauthorized,
 }) => {
+  const [board, setBoard] = useState<AdminLeaderboardBoardId>('merge');
+  const boardDef = getAdminLeaderboardBoard(board);
+  const invalidMetricCode = boardDef.ascending ? 'invalid-time' : 'invalid-score';
+
   const [items, setItems] = useState<AdminLeaderboardRow[]>([]);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(false);
@@ -127,6 +133,7 @@ export const AdminLeaderboardTab: React.FC<AdminLeaderboardTabProps> = ({
       try {
         const nextPage = overridePage ?? page;
         const res = await adminListLeaderboard(token, {
+          board,
           q: appliedQuery,
           filter,
           sort,
@@ -147,7 +154,7 @@ export const AdminLeaderboardTab: React.FC<AdminLeaderboardTabProps> = ({
         }
       }
     },
-    [appliedQuery, filter, handleRequestError, page, sort, token],
+    [appliedQuery, board, filter, handleRequestError, page, sort, token],
   );
 
   useEffect(() => {
@@ -173,7 +180,7 @@ export const AdminLeaderboardTab: React.FC<AdminLeaderboardTabProps> = ({
   const handleScan = async () => {
     setScanning(true);
     try {
-      const res = await adminScanLeaderboard(token);
+      const res = await adminScanLeaderboard(token, board);
       setScanResult(res);
       if (res.flagged.length > 0) {
         setOnlyFlagged(true);
@@ -205,14 +212,15 @@ export const AdminLeaderboardTab: React.FC<AdminLeaderboardTabProps> = ({
       return;
     }
     const parsedScore = Number.parseInt(editScore, 10);
-    if (!Number.isFinite(parsedScore) || parsedScore < 0 || parsedScore > MAX_SCORE) {
-      onNotify('error', formatAdminError(new AdminApiError('invalid-score', 400)));
+    if (!Number.isFinite(parsedScore) || parsedScore < 0 || parsedScore > boardDef.maxValue) {
+      onNotify('error', formatAdminError(new AdminApiError(invalidMetricCode, 400)));
       return;
     }
 
     setEditSaving(true);
     try {
       const res = await adminUpdateLeaderboard(token, {
+        board,
         nameNorm: editingRow.nameNorm,
         displayName: nameCheck.name,
         score: parsedScore,
@@ -245,6 +253,7 @@ export const AdminLeaderboardTab: React.FC<AdminLeaderboardTabProps> = ({
     try {
       const nextHidden = !row.isHidden;
       await adminUpdateLeaderboard(token, {
+        board,
         nameNorm: row.nameNorm,
         isHidden: nextHidden,
       });
@@ -266,7 +275,7 @@ export const AdminLeaderboardTab: React.FC<AdminLeaderboardTabProps> = ({
 
   const handleDelete = async (row: AdminLeaderboardRow) => {
     try {
-      await adminDeleteLeaderboard(token, row.nameNorm);
+      await adminDeleteLeaderboard(token, row.nameNorm, board);
       setPendingDelete(null);
       onNotify('success', `已彻底删除「${row.displayName}」`);
       if (scanResult) {
@@ -285,7 +294,7 @@ export const AdminLeaderboardTab: React.FC<AdminLeaderboardTabProps> = ({
   const handleBulkHide = async (hidden: boolean) => {
     if (selected.size === 0) return;
     try {
-      await adminBulkHideLeaderboard(token, Array.from(selected), hidden);
+      await adminBulkHideLeaderboard(token, Array.from(selected), hidden, board);
       onNotify('success', `已批量${hidden ? '隐藏' : '恢复'} ${selected.size} 条记录`);
       setSelected(new Set());
       onDataChanged();
@@ -303,13 +312,14 @@ export const AdminLeaderboardTab: React.FC<AdminLeaderboardTabProps> = ({
       return;
     }
     const parsedScore = Number.parseInt(createScore, 10);
-    if (!Number.isFinite(parsedScore) || parsedScore < 0 || parsedScore > MAX_SCORE) {
-      onNotify('error', formatAdminError(new AdminApiError('invalid-score', 400)));
+    if (!Number.isFinite(parsedScore) || parsedScore < 0 || parsedScore > boardDef.maxValue) {
+      onNotify('error', formatAdminError(new AdminApiError(invalidMetricCode, 400)));
       return;
     }
     setCreateSaving(true);
     try {
       await adminCreateLeaderboard(token, {
+        board,
         displayName: check.name,
         score: parsedScore,
         isHidden: createHidden,
@@ -334,7 +344,7 @@ export const AdminLeaderboardTab: React.FC<AdminLeaderboardTabProps> = ({
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `merge-leaderboard-${new Date().toISOString().slice(0, 10)}.json`;
+    a.download = `${board.replace(':', '-')}-leaderboard-${new Date().toISOString().slice(0, 10)}.json`;
     a.click();
     URL.revokeObjectURL(url);
   };
@@ -381,10 +391,10 @@ export const AdminLeaderboardTab: React.FC<AdminLeaderboardTabProps> = ({
       >
         <div>
           <h2 className="font-display text-xl font-semibold text-[var(--color-ink)]">
-            合成芋圆子排行榜治理
+            排行榜治理
           </h2>
           <p className="mt-0.5 text-xs text-[var(--color-ink-soft)]">
-            人工审核、改名（同步更新主键）、改分、隐藏或删除违规用户名记录。
+            统一管理站内各游戏全网排行榜：审核、改名（同步更新主键）、改成绩、隐藏或删除违规记录。
           </p>
         </div>
 
@@ -416,6 +426,40 @@ export const AdminLeaderboardTab: React.FC<AdminLeaderboardTabProps> = ({
             <span>导出 JSON</span>
           </button>
         </div>
+      </div>
+
+      {/* 榜单切换胶囊 */}
+      <div className="glass-card flex flex-wrap items-center gap-1.5 rounded-3xl p-2">
+        {ADMIN_LEADERBOARD_BOARDS.map((item) => {
+          const active = item.id === board;
+          return (
+            <button
+              key={item.id}
+              type="button"
+              aria-pressed={active}
+              onClick={() => {
+                if (item.id === board) return;
+                setBoard(item.id);
+                setItems([]);
+                setTotal(0);
+                setLoading(true);
+                setPage(0);
+                setSelected(new Set());
+                setScanResult(null);
+                setOnlyFlagged(false);
+                setPendingDelete(null);
+                setEditingRow(null);
+              }}
+              className={`cursor-pointer whitespace-nowrap rounded-full px-3.5 py-1.5 text-xs font-medium transition-all ${
+                active
+                  ? 'bg-gradient-to-r from-[var(--color-rose)] to-[var(--color-violet)] text-white shadow-sm'
+                  : 'text-[var(--color-ink-soft)] hover:bg-white/75 hover:text-[var(--color-ink)]'
+              }`}
+            >
+              {item.label}
+            </button>
+          );
+        })}
       </div>
 
       {/* 扫描结果提示 */}
@@ -515,7 +559,7 @@ export const AdminLeaderboardTab: React.FC<AdminLeaderboardTabProps> = ({
             aria-label="排序方式"
             className="rounded-full border border-[var(--color-line)] bg-white/90 px-2.5 py-1 text-xs text-[var(--color-ink)] outline-none focus:border-[var(--color-rose)]"
           >
-            <option value="score">按分数降序</option>
+            <option value="score">{boardDef.sortLabel}</option>
             <option value="updated">按最近更新</option>
             <option value="name">按昵称排序</option>
           </select>
@@ -536,7 +580,7 @@ export const AdminLeaderboardTab: React.FC<AdminLeaderboardTabProps> = ({
       <div className="glass-card overflow-hidden rounded-3xl">
         {!tableReady ? (
           <div className="p-10 text-center text-xs text-[var(--color-ink-soft)]">
-            未检测到 <code className="font-mono">public.merge_leaderboard</code> 表，请检查数据库初始化状态。
+            未检测到 <code className="font-mono">{boardDef.tableName}</code> 表，请检查数据库初始化状态。
           </div>
         ) : loading && items.length === 0 ? (
           <div className="flex items-center justify-center gap-2 py-12 text-xs text-[var(--color-ink-soft)]">
@@ -563,7 +607,7 @@ export const AdminLeaderboardTab: React.FC<AdminLeaderboardTabProps> = ({
                     />
                   </th>
                   <th className="px-3 py-3">玩家昵称 / 主键</th>
-                  <th className="px-3 py-3 text-right">分数</th>
+                  <th className="px-3 py-3 text-right">{boardDef.metricLabel}</th>
                   <th className="px-3 py-3">状态</th>
                   <th className="px-3 py-3">更新时间</th>
                   <th className="px-4 py-3 text-right">操作</th>
@@ -617,7 +661,7 @@ export const AdminLeaderboardTab: React.FC<AdminLeaderboardTabProps> = ({
                         </div>
                       </td>
                       <td className="font-countdown-num px-3 py-3 text-right text-sm font-semibold tabular-nums text-[var(--color-rose-deep)]">
-                        {row.score}
+                        {row.score}{boardDef.unit}
                       </td>
                       <td className="px-3 py-3">
                         <span
@@ -787,7 +831,7 @@ export const AdminLeaderboardTab: React.FC<AdminLeaderboardTabProps> = ({
           >
             <div className="flex items-center justify-between">
               <h3 className="font-display text-lg font-semibold text-[var(--color-ink)]">
-                编辑排行榜记录
+                编辑记录 · {boardDef.label}
               </h3>
               <button
                 type="button"
@@ -821,12 +865,12 @@ export const AdminLeaderboardTab: React.FC<AdminLeaderboardTabProps> = ({
 
               <div>
                 <label className="mb-1 block font-medium text-[var(--color-ink-soft)]">
-                  分数（0 – {MAX_SCORE}）
+                  {boardDef.metricLabel}（0 – {boardDef.maxValue}{boardDef.unit}）
                 </label>
                 <input
                   type="number"
                   min={0}
-                  max={MAX_SCORE}
+                  max={boardDef.maxValue}
                   value={editScore}
                   onChange={(e) => setEditScore(e.target.value)}
                   className="w-full rounded-2xl border border-[var(--color-line)] bg-white/95 px-3.5 py-2 text-sm text-[var(--color-ink)] outline-none focus:border-[var(--color-rose)]"
@@ -872,7 +916,7 @@ export const AdminLeaderboardTab: React.FC<AdminLeaderboardTabProps> = ({
           >
             <div className="flex items-center justify-between">
               <h3 className="font-display text-lg font-semibold text-[var(--color-ink)]">
-                手动补录排行榜记录
+                手动补录 · {boardDef.label}
               </h3>
               <button
                 type="button"
@@ -898,11 +942,13 @@ export const AdminLeaderboardTab: React.FC<AdminLeaderboardTabProps> = ({
                 />
               </div>
               <div>
-                <label className="mb-1 block font-medium text-[var(--color-ink-soft)]">分数</label>
+                <label className="mb-1 block font-medium text-[var(--color-ink-soft)]">
+                  {boardDef.metricLabel}（0 – {boardDef.maxValue}{boardDef.unit}）
+                </label>
                 <input
                   type="number"
                   min={0}
-                  max={MAX_SCORE}
+                  max={boardDef.maxValue}
                   value={createScore}
                   onChange={(e) => setCreateScore(e.target.value)}
                   className="w-full rounded-2xl border border-[var(--color-line)] bg-white/95 px-3.5 py-2 text-sm text-[var(--color-ink)] outline-none focus:border-[var(--color-rose)]"

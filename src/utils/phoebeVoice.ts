@@ -331,6 +331,18 @@ class PhoebeVoicePlayer {
     this.playPath(this.pickNextClip(this.randomBag), options);
   }
 
+  public preloadIntro(): void {
+    if (typeof window === 'undefined') return;
+    const url = resolveAsset(INTRO_CLIP);
+    if (this.bufferCache.has(url)) return;
+    const ctx = sharedAudio.getContext();
+    if (ctx && this.boundCtx === ctx) {
+      void this.loadBuffer(ctx, url);
+    } else {
+      void sharedAudio.fetchRawBytes(url, { cacheName: VOICE_CACHE_NAME });
+    }
+  }
+
   public preloadFeiba(): void {
     if (typeof window === 'undefined') return;
     const ctx = sharedAudio.getContext();

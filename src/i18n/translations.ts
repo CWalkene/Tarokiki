@@ -134,6 +134,64 @@ export interface TranslationDictionary {
         title: string;
         subtitle: string;
       };
+      phoebeSweeper: {
+        title: string;
+        subtitle: string;
+      };
+    };
+  };
+  phoebeSweeper: {
+    eyebrow: string;
+    title: string;
+    subtitle: string;
+    difficultyAriaLabel: string;
+    difficulties: {
+      easy: string;
+      medium: string;
+      hard: string;
+    };
+    bestLabel: string;
+    secondsShort: (seconds: number) => string;
+    boardAriaLabel: string;
+    minesLeftAria: (count: number) => string;
+    timerAria: (seconds: number) => string;
+    resetAvatarAria: string;
+    restart: string;
+    mute: string;
+    unmute: string;
+    shoutBubble: string;
+    statusIdle: string;
+    statusPlaying: string;
+    statusWon: string;
+    statusWonRecord: string;
+    statusLost: string;
+    modeAriaLabel: string;
+    modeDig: string;
+    modeFlag: string;
+    cellHiddenAria: (row: number, col: number) => string;
+    cellFlaggedAria: (row: number, col: number) => string;
+    cellWrongFlagAria: (row: number, col: number) => string;
+    cellPhoebeAria: (row: number, col: number) => string;
+    cellRevealedAria: (row: number, col: number, adjacent: number) => string;
+    leaderboard: {
+      button: string;
+      title: string;
+      topLabel: (rows: number, cols: number) => string;
+      refresh: string;
+      close: string;
+      loading: string;
+      empty: string;
+      topEmpty: string;
+      topUnavailable: string;
+      unavailableTitle: string;
+      unavailableDesc: string;
+      ruleNote: string;
+      promptTitle: string;
+      promptSubmit: string;
+      submitting: string;
+      submittedUpdated: (rank: number | null) => string;
+      submittedKept: (bestSeconds: number) => string;
+      submitUnavailable: string;
     };
   };
   mergeTarokiki: {
@@ -547,6 +605,68 @@ export const TRANSLATIONS: Record<Locale, TranslationDictionary> = {
           title: '合成芋圆子',
           subtitle: 'Merge Tarokiki',
         },
+        phoebeSweeper: {
+          title: '菲比扫雷',
+          subtitle: 'Phoebe Sweeper',
+        },
+      },
+    },
+    phoebeSweeper: {
+      eyebrow: 'Phoebe Sweeper',
+      title: '菲比扫雷',
+      subtitle: '小心藏在格子里的菲比啾比，右键或长按可标旗。',
+      difficultyAriaLabel: '选择扫雷难度',
+      difficulties: {
+        easy: '9×9 · 10',
+        medium: '12×12 · 22',
+        hard: '16×16 · 40',
+      },
+      bestLabel: '最佳',
+      secondsShort: (seconds) => `${seconds}s`,
+      boardAriaLabel: '菲比扫雷棋盘',
+      minesLeftAria: (count) => `剩余 ${count} 只菲比未标记`,
+      timerAria: (seconds) => `已用时 ${seconds} 秒`,
+      resetAvatarAria: '点击重新开始一局',
+      restart: '重开',
+      mute: '静音',
+      unmute: '开启声音',
+      shoutBubble: '哇菲比啾比！',
+      statusIdle: '点开任意格子开始，首格保证安全',
+      statusPlaying: '点数字格可快速展开周围未标旗区域',
+      statusWon: '全部避开啦！安全通关',
+      statusWonRecord: '全部避开啦！刷新最佳纪录',
+      statusLost: '踩到菲比啦！点气泡或她可再听一遍',
+      modeAriaLabel: '点击操作模式',
+      modeDig: '翻开',
+      modeFlag: '标旗',
+      cellHiddenAria: (row, col) => `第 ${row} 行第 ${col} 列，未翻开`,
+      cellFlaggedAria: (row, col) => `第 ${row} 行第 ${col} 列，已标旗`,
+      cellWrongFlagAria: (row, col) => `第 ${row} 行第 ${col} 列，标错旗`,
+      cellPhoebeAria: (row, col) => `第 ${row} 行第 ${col} 列，菲比`,
+      cellRevealedAria: (row, col, adjacent) =>
+        adjacent > 0
+          ? `第 ${row} 行第 ${col} 列，周围有 ${adjacent} 只菲比`
+          : `第 ${row} 行第 ${col} 列，空白`,
+      leaderboard: {
+        button: '排行榜',
+        title: '全网排行榜',
+        topLabel: (rows, cols) => `榜首(${rows}x${cols})：`,
+        refresh: '刷新排行榜',
+        close: '关闭排行榜',
+        loading: '正在同步榜单…',
+        empty: '该难度还没有人上榜，来抢占第一名吧！',
+        topEmpty: '虚位以待，等你登顶',
+        topUnavailable: '榜单暂未连接',
+        unavailableTitle: '排行榜服务尚未就绪',
+        unavailableDesc: '本地最佳用时仍会正常保存，稍后刷新即可同步全网榜单。',
+        ruleNote: '各难度仅保留最快用时，慢成绩不覆盖快纪录',
+        promptTitle: '留下昵称，将本局用时记入全网排行榜',
+        promptSubmit: '提交上榜',
+        submitting: '正在同步成绩…',
+        submittedUpdated: (rank) =>
+          rank ? `已刷新榜单纪录 · 当前第 ${formatLeaderboardRank(rank)} 名` : '已刷新榜单纪录',
+        submittedKept: (bestSeconds) => `已保留更快纪录（${bestSeconds}s）`,
+        submitUnavailable: '云端暂未连接，本局用时已保存在本地',
       },
     },
     mergeTarokiki: {
@@ -984,6 +1104,69 @@ export const TRANSLATIONS: Record<Locale, TranslationDictionary> = {
           title: 'Merge Tarokiki',
           subtitle: 'Suika Mini Game',
         },
+        phoebeSweeper: {
+          title: 'Phoebe Sweeper',
+          subtitle: 'Watch Out for Phoebe',
+        },
+      },
+    },
+    phoebeSweeper: {
+      eyebrow: 'Phoebe Sweeper',
+      title: 'Phoebe Sweeper',
+      subtitle: 'Watch out for hidden Phoebes. Right-click or long-press to flag.',
+      difficultyAriaLabel: 'Select difficulty',
+      difficulties: {
+        easy: '9×9 · 10',
+        medium: '12×12 · 22',
+        hard: '16×16 · 40',
+      },
+      bestLabel: 'Best',
+      secondsShort: (seconds) => `${seconds}s`,
+      boardAriaLabel: 'Phoebe Sweeper board',
+      minesLeftAria: (count) => `${count} Phoebes remaining`,
+      timerAria: (seconds) => `Elapsed time ${seconds} seconds`,
+      resetAvatarAria: 'Start a new game',
+      restart: 'Restart',
+      mute: 'Mute',
+      unmute: 'Unmute',
+      shoutBubble: 'Wa Phoebe Chupi!',
+      statusIdle: 'Click any tile to start — first click is safe',
+      statusPlaying: 'Click a revealed number to chord around flags',
+      statusWon: 'All Phoebes spotted! You cleared the board',
+      statusWonRecord: 'All Phoebes spotted! New best time',
+      statusLost: 'Caught a Phoebe! Tap her or the bubble to replay',
+      modeAriaLabel: 'Tap action mode',
+      modeDig: 'Reveal',
+      modeFlag: 'Flag',
+      cellHiddenAria: (row, col) => `Row ${row}, column ${col}, hidden`,
+      cellFlaggedAria: (row, col) => `Row ${row}, column ${col}, flagged`,
+      cellWrongFlagAria: (row, col) => `Row ${row}, column ${col}, wrong flag`,
+      cellPhoebeAria: (row, col) => `Row ${row}, column ${col}, Phoebe`,
+      cellRevealedAria: (row, col, adjacent) =>
+        adjacent > 0
+          ? `Row ${row}, column ${col}, ${adjacent} adjacent Phoebes`
+          : `Row ${row}, column ${col}, empty`,
+      leaderboard: {
+        button: 'Board',
+        title: 'Global Leaderboard',
+        topLabel: (rows, cols) => `Top (${rows}x${cols}):`,
+        refresh: 'Refresh leaderboard',
+        close: 'Close leaderboard',
+        loading: 'Syncing times…',
+        empty: 'No times for this difficulty yet. Claim #1!',
+        topEmpty: 'Claim the #1 spot',
+        topUnavailable: 'Board offline',
+        unavailableTitle: 'Leaderboard unavailable',
+        unavailableDesc:
+          'Your local best time is still saved. Global rankings will sync once available.',
+        ruleNote: 'Best time per nickname is kept for each size.',
+        promptTitle: 'Enter a nickname to post your clear time',
+        promptSubmit: 'Submit',
+        submitting: 'Submitting…',
+        submittedUpdated: (rank) =>
+          rank ? `New board record · Rank #${formatLeaderboardRank(rank)}` : 'New board record!',
+        submittedKept: (bestSeconds) => `Faster record kept (${bestSeconds}s)`,
+        submitUnavailable: 'Cloud offline — time saved locally',
       },
     },
     mergeTarokiki: {

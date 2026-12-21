@@ -1,6 +1,7 @@
 export const MANAGED_TOOL_IDS = [
   'new-year-2027',
   'merge-tarokiki',
+  'phoebe-sweeper',
   'receipt-printer',
   'feiba-pomodoro',
   'ambient-noise',

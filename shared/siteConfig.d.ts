@@ -4,7 +4,8 @@ export type ManagedToolId =
   | 'feiba-pomodoro'
   | 'radix-lab'
   | 'receipt-printer'
-  | 'merge-tarokiki';
+  | 'merge-tarokiki'
+  | 'phoebe-sweeper';
 
 export type AnnouncementTone = 'rose' | 'gold' | 'sky';
 export type HolidayOverrideMode = 'auto' | 'on' | 'off';

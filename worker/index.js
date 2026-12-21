@@ -1,5 +1,6 @@
 import { handleAdminRequest } from '../shared/adminApi.js';
 import { handleMergeLeaderboardRequest } from '../shared/mergeLeaderboardApi.js';
+import { handleSweeperLeaderboardRequest } from '../shared/sweeperLeaderboardApi.js';
 import { handleTimeApiRequest } from '../shared/serverTime.js';
 import { handleSiteConfigRequest } from '../shared/siteConfigApi.js';
 
@@ -11,6 +12,9 @@ export default {
     }
     if (url.pathname === '/api/merge-leaderboard') {
       return handleMergeLeaderboardRequest(request, env, { platform: 'cloudflare' });
+    }
+    if (url.pathname === '/api/sweeper-leaderboard') {
+      return handleSweeperLeaderboardRequest(request, env, { platform: 'cloudflare' });
     }
     if (url.pathname === '/api/site-config') {
       return handleSiteConfigRequest(request, env);

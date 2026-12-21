@@ -18,6 +18,71 @@ import {
 } from './siteConfig';
 
 export const MAX_SCORE = 999999;
+export const MAX_SWEEPER_SECONDS = 999;
+
+export type AdminLeaderboardBoardId =
+  | 'merge'
+  | 'sweeper:easy'
+  | 'sweeper:medium'
+  | 'sweeper:hard';
+
+export interface AdminLeaderboardBoardDef {
+  id: AdminLeaderboardBoardId;
+  label: string;
+  tableName: string;
+  metricLabel: string;
+  sortLabel: string;
+  maxValue: number;
+  unit: string;
+  ascending: boolean;
+}
+
+export const ADMIN_LEADERBOARD_BOARDS: readonly AdminLeaderboardBoardDef[] = [
+  {
+    id: 'merge',
+    label: '合成芋圆子',
+    tableName: 'public.merge_leaderboard',
+    metricLabel: '分数',
+    sortLabel: '按分数降序',
+    maxValue: MAX_SCORE,
+    unit: '',
+    ascending: false,
+  },
+  {
+    id: 'sweeper:easy',
+    label: '菲比扫雷 · 9×9',
+    tableName: 'public.sweeper_leaderboard (easy)',
+    metricLabel: '用时',
+    sortLabel: '按用时升序',
+    maxValue: MAX_SWEEPER_SECONDS,
+    unit: 's',
+    ascending: true,
+  },
+  {
+    id: 'sweeper:medium',
+    label: '菲比扫雷 · 12×12',
+    tableName: 'public.sweeper_leaderboard (medium)',
+    metricLabel: '用时',
+    sortLabel: '按用时升序',
+    maxValue: MAX_SWEEPER_SECONDS,
+    unit: 's',
+    ascending: true,
+  },
+  {
+    id: 'sweeper:hard',
+    label: '菲比扫雷 · 16×16',
+    tableName: 'public.sweeper_leaderboard (hard)',
+    metricLabel: '用时',
+    sortLabel: '按用时升序',
+    maxValue: MAX_SWEEPER_SECONDS,
+    unit: 's',
+    ascending: true,
+  },
+] as const;
+
+export function getAdminLeaderboardBoard(id: AdminLeaderboardBoardId): AdminLeaderboardBoardDef {
+  return ADMIN_LEADERBOARD_BOARDS.find((item) => item.id === id) ?? ADMIN_LEADERBOARD_BOARDS[0];
+}
 
 export interface AdminTableSummary {
   leaderboard: {
@@ -26,6 +91,12 @@ export interface AdminTableSummary {
     visible: number;
     hidden: number;
     topScore: number;
+  };
+  sweeperLeaderboard?: {
+    ready: boolean;
+    total: number;
+    visible: number;
+    hidden: number;
   };
   bannedWords: {
     ready: boolean;
@@ -119,6 +190,10 @@ export function formatAdminError(err: unknown): string {
             : '请输入有效的昵称';
       case 'invalid-score':
         return `分数必须是 0 到 ${MAX_SCORE} 之间的整数`;
+      case 'invalid-time':
+        return `用时必须是 0 到 ${MAX_SWEEPER_SECONDS} 之间的整数`;
+      case 'invalid-board':
+        return '未知的排行榜标识';
       case 'invalid-word':
         return '请输入有效的违禁词条';
       case 'empty-words':
@@ -158,7 +233,7 @@ export function formatAdminError(err: unknown): string {
 
 // 仅开发环境使用的内存演示数据集，生产构建会被彻底 tree-shake
 interface DevDemoStore {
-  leaderboard: AdminLeaderboardRow[];
+  leaderboards: Record<AdminLeaderboardBoardId, AdminLeaderboardRow[]>;
   bannedWords: AdminBannedWord[];
   siteConfig: SiteConfig;
   siteConfigUpdatedAt: string;
@@ -169,14 +244,28 @@ let devDemoStore: DevDemoStore | null = null;
 function getDemoStore(): DevDemoStore {
   if (!devDemoStore) {
     devDemoStore = {
-      leaderboard: [
-        { nameNorm: '芋圆头号粉丝', displayName: '芋圆头号粉丝', score: 1428, isHidden: false, updatedAt: '2026-12-20T05:12:00Z' },
-        { nameNorm: '夜航听歌机', displayName: '夜航听歌机', score: 1186, isHidden: false, updatedAt: '2026-12-20T04:40:00Z' },
-        { nameNorm: '菲八啾比', displayName: '菲八啾比', score: 964, isHidden: false, updatedAt: '2026-12-20T03:58:00Z' },
-        { nameNorm: '示例敏感昵称', displayName: '示例敏感昵称', score: 820, isHidden: false, updatedAt: '2026-12-20T03:15:00Z' },
-        { nameNorm: '已隐藏示例用户', displayName: '已隐藏示例用户', score: 612, isHidden: true, updatedAt: '2026-12-19T22:50:00Z' },
-        { nameNorm: '(∠・ω< )⌒★', displayName: '(∠・ω< )⌒★', score: 540, isHidden: false, updatedAt: '2026-12-19T21:42:00Z' },
-      ],
+      leaderboards: {
+        merge: [
+          { nameNorm: '芋圆头号粉丝', displayName: '芋圆头号粉丝', score: 1428, isHidden: false, updatedAt: '2026-12-20T05:12:00Z' },
+          { nameNorm: '夜航听歌机', displayName: '夜航听歌机', score: 1186, isHidden: false, updatedAt: '2026-12-20T04:40:00Z' },
+          { nameNorm: '菲八啾比', displayName: '菲八啾比', score: 964, isHidden: false, updatedAt: '2026-12-20T03:58:00Z' },
+          { nameNorm: '示例敏感昵称', displayName: '示例敏感昵称', score: 820, isHidden: false, updatedAt: '2026-12-20T03:15:00Z' },
+          { nameNorm: '已隐藏示例用户', displayName: '已隐藏示例用户', score: 612, isHidden: true, updatedAt: '2026-12-19T22:50:00Z' },
+          { nameNorm: '(∠・ω< )⌒★', displayName: '(∠・ω< )⌒★', score: 540, isHidden: false, updatedAt: '2026-12-19T21:42:00Z' },
+        ],
+        'sweeper:easy': [
+          { nameNorm: '芋圆扫雷王', displayName: '芋圆扫雷王', score: 9, isHidden: false, updatedAt: '2026-12-20T05:10:00Z' },
+          { nameNorm: '菲八啾比', displayName: '菲八啾比', score: 14, isHidden: false, updatedAt: '2026-12-20T04:30:00Z' },
+          { nameNorm: '示例敏感昵称', displayName: '示例敏感昵称', score: 19, isHidden: false, updatedAt: '2026-12-20T03:12:00Z' },
+        ],
+        'sweeper:medium': [
+          { nameNorm: '蓝调晚风', displayName: '蓝调晚风', score: 42, isHidden: false, updatedAt: '2026-12-20T04:41:00Z' },
+          { nameNorm: '奶油小票', displayName: '奶油小票', score: 58, isHidden: false, updatedAt: '2026-12-20T02:35:00Z' },
+        ],
+        'sweeper:hard': [
+          { nameNorm: '黑海岸指挥官', displayName: '黑海岸指挥官', score: 88, isHidden: false, updatedAt: '2026-12-20T05:05:00Z' },
+        ],
+      },
       bannedWords: [
         { word: '示例敏感', category: 'general', exactOnly: false, createdAt: '2026-12-19T12:00:00Z' },
         { word: '加群领', category: 'spam', exactOnly: false, createdAt: '2026-12-19T10:30:00Z' },
@@ -191,18 +280,31 @@ function getDemoStore(): DevDemoStore {
 
 function buildDemoStatus(): AdminStatus {
   const store = getDemoStore();
-  const hidden = store.leaderboard.filter((r) => r.isHidden).length;
-  const visibleRows = store.leaderboard.filter((r) => !r.isHidden);
+  const mergeRows = store.leaderboards.merge;
+  const hidden = mergeRows.filter((r) => r.isHidden).length;
+  const visibleRows = mergeRows.filter((r) => !r.isHidden);
   const topScore = visibleRows.reduce((max, r) => Math.max(max, r.score), 0);
+  const sweeperRows = [
+    ...store.leaderboards['sweeper:easy'],
+    ...store.leaderboards['sweeper:medium'],
+    ...store.leaderboards['sweeper:hard'],
+  ];
+  const sweeperHidden = sweeperRows.filter((r) => r.isHidden).length;
   return {
     supabaseConfigured: true,
     tables: {
       leaderboard: {
         ready: true,
-        total: store.leaderboard.length,
-        visible: store.leaderboard.length - hidden,
+        total: mergeRows.length,
+        visible: mergeRows.length - hidden,
         hidden,
         topScore,
+      },
+      sweeperLeaderboard: {
+        ready: true,
+        total: sweeperRows.length,
+        visible: sweeperRows.length - sweeperHidden,
+        hidden: sweeperHidden,
       },
       bannedWords: {
         ready: true,
@@ -270,12 +372,21 @@ export async function adminGetStatus(token: string): Promise<AdminStatus> {
 
 export async function adminListLeaderboard(
   token: string,
-  params: { q?: string; filter?: 'all' | 'visible' | 'hidden'; sort?: 'score' | 'updated' | 'name'; limit?: number; offset?: number },
+  params: {
+    board?: AdminLeaderboardBoardId;
+    q?: string;
+    filter?: 'all' | 'visible' | 'hidden';
+    sort?: 'score' | 'updated' | 'name';
+    limit?: number;
+    offset?: number;
+  },
 ): Promise<{ tableReady: boolean; items: AdminLeaderboardRow[]; total: number }> {
+  const board = params.board || 'merge';
+  const def = getAdminLeaderboardBoard(board);
   if (import.meta.env.DEV && isAdminDemoActive()) {
     const store = getDemoStore();
     const q = (params.q || '').trim().toLowerCase();
-    let list = store.leaderboard.filter((item) => {
+    let list = store.leaderboards[board].filter((item) => {
       if (params.filter === 'visible' && item.isHidden) return false;
       if (params.filter === 'hidden' && !item.isHidden) return false;
       if (q && !item.displayName.toLowerCase().includes(q) && !item.nameNorm.includes(q)) return false;
@@ -285,14 +396,14 @@ export async function adminListLeaderboard(
     list = [...list].sort((a, b) => {
       if (sort === 'updated') return b.updatedAt.localeCompare(a.updatedAt);
       if (sort === 'name') return a.displayName.localeCompare(b.displayName);
-      if (b.score !== a.score) return b.score - a.score;
+      if (a.score !== b.score) return def.ascending ? a.score - b.score : b.score - a.score;
       return a.updatedAt.localeCompare(b.updatedAt);
     });
     const offset = params.offset || 0;
     const limit = params.limit || 50;
     return { tableReady: true, items: list.slice(offset, offset + limit), total: list.length };
   }
-  const sp = new URLSearchParams({ section: 'leaderboard' });
+  const sp = new URLSearchParams({ section: 'leaderboard', board });
   if (params.q) sp.set('q', params.q);
   if (params.filter) sp.set('filter', params.filter);
   if (params.sort) sp.set('sort', params.sort);
@@ -303,13 +414,21 @@ export async function adminListLeaderboard(
 
 export async function adminUpdateLeaderboard(
   token: string,
-  payload: { nameNorm: string; displayName?: string; score?: number; isHidden?: boolean },
+  payload: {
+    board?: AdminLeaderboardBoardId;
+    nameNorm: string;
+    displayName?: string;
+    score?: number;
+    isHidden?: boolean;
+  },
 ): Promise<{ item: AdminLeaderboardRow; method: string }> {
+  const board = payload.board || 'merge';
   if (import.meta.env.DEV && isAdminDemoActive()) {
     const store = getDemoStore();
-    const idx = store.leaderboard.findIndex((r) => r.nameNorm === payload.nameNorm);
+    const list = store.leaderboards[board];
+    const idx = list.findIndex((r) => r.nameNorm === payload.nameNorm);
     if (idx < 0) throw new AdminApiError('not-found', 404);
-    const current = store.leaderboard[idx];
+    const current = list[idx];
     let nextNorm = current.nameNorm;
     let nextName = current.displayName;
     if (typeof payload.displayName === 'string') {
@@ -317,7 +436,7 @@ export async function adminUpdateLeaderboard(
       if (!check.ok) throw new AdminApiError('invalid-name', 400, check.reason);
       if (
         check.normalizedKey !== current.nameNorm &&
-        store.leaderboard.some((r) => r.nameNorm === check.normalizedKey)
+        list.some((r) => r.nameNorm === check.normalizedKey)
       ) {
         throw new AdminApiError('name-conflict', 409);
       }
@@ -331,21 +450,27 @@ export async function adminUpdateLeaderboard(
       isHidden: typeof payload.isHidden === 'boolean' ? payload.isHidden : current.isHidden,
       updatedAt: current.updatedAt,
     };
-    store.leaderboard[idx] = updated;
+    list[idx] = updated;
     return { item: updated, method: 'demo' };
   }
-  return rawAdminRequest(token, 'POST', ADMIN_API_PATH, { action: 'leaderboard.update', ...payload });
+  return rawAdminRequest(token, 'POST', ADMIN_API_PATH, {
+    action: 'leaderboard.update',
+    ...payload,
+    board,
+  });
 }
 
 export async function adminCreateLeaderboard(
   token: string,
-  payload: { displayName: string; score: number; isHidden: boolean },
+  payload: { board?: AdminLeaderboardBoardId; displayName: string; score: number; isHidden: boolean },
 ): Promise<{ item: AdminLeaderboardRow }> {
+  const board = payload.board || 'merge';
   if (import.meta.env.DEV && isAdminDemoActive()) {
     const store = getDemoStore();
+    const list = store.leaderboards[board];
     const check = validatePlayerName(payload.displayName);
     if (!check.ok) throw new AdminApiError('invalid-name', 400, check.reason);
-    if (store.leaderboard.some((r) => r.nameNorm === check.normalizedKey)) {
+    if (list.some((r) => r.nameNorm === check.normalizedKey)) {
       throw new AdminApiError('name-conflict', 409);
     }
     const item: AdminLeaderboardRow = {
@@ -355,44 +480,64 @@ export async function adminCreateLeaderboard(
       isHidden: payload.isHidden,
       updatedAt: new Date().toISOString(),
     };
-    store.leaderboard.push(item);
+    list.push(item);
     return { item };
   }
-  return rawAdminRequest(token, 'POST', ADMIN_API_PATH, { action: 'leaderboard.create', ...payload });
+  return rawAdminRequest(token, 'POST', ADMIN_API_PATH, {
+    action: 'leaderboard.create',
+    ...payload,
+    board,
+  });
 }
 
-export async function adminDeleteLeaderboard(token: string, nameNorm: string): Promise<void> {
+export async function adminDeleteLeaderboard(
+  token: string,
+  nameNorm: string,
+  board: AdminLeaderboardBoardId = 'merge',
+): Promise<void> {
   if (import.meta.env.DEV && isAdminDemoActive()) {
     const store = getDemoStore();
-    store.leaderboard = store.leaderboard.filter((r) => r.nameNorm !== nameNorm);
+    store.leaderboards[board] = store.leaderboards[board].filter((r) => r.nameNorm !== nameNorm);
     return;
   }
-  await rawAdminRequest(token, 'POST', ADMIN_API_PATH, { action: 'leaderboard.delete', nameNorm });
+  await rawAdminRequest(token, 'POST', ADMIN_API_PATH, {
+    action: 'leaderboard.delete',
+    board,
+    nameNorm,
+  });
 }
 
 export async function adminBulkHideLeaderboard(
   token: string,
   nameNorms: string[],
   isHidden: boolean,
+  board: AdminLeaderboardBoardId = 'merge',
 ): Promise<{ ok: true; count: number }> {
   if (import.meta.env.DEV && isAdminDemoActive()) {
     const store = getDemoStore();
     const set = new Set(nameNorms);
-    store.leaderboard = store.leaderboard.map((r) => (set.has(r.nameNorm) ? { ...r, isHidden } : r));
+    store.leaderboards[board] = store.leaderboards[board].map((r) =>
+      set.has(r.nameNorm) ? { ...r, isHidden } : r,
+    );
     return { ok: true, count: nameNorms.length };
   }
   return rawAdminRequest(token, 'POST', ADMIN_API_PATH, {
     action: 'leaderboard.bulkHide',
+    board,
     nameNorms,
     isHidden,
   });
 }
 
-export async function adminScanLeaderboard(token: string): Promise<AdminScanResult> {
+export async function adminScanLeaderboard(
+  token: string,
+  board: AdminLeaderboardBoardId = 'merge',
+): Promise<AdminScanResult> {
   if (import.meta.env.DEV && isAdminDemoActive()) {
     const store = getDemoStore();
+    const list = store.leaderboards[board];
     const flagged: AdminFlaggedRow[] = [];
-    for (const row of store.leaderboard) {
+    for (const row of list) {
       const check = validatePlayerName(row.displayName);
       const matchedWords = matchBannedWords(row.displayName, store.bannedWords);
       if (!check.ok || matchedWords.length > 0) {
@@ -404,13 +549,13 @@ export async function adminScanLeaderboard(token: string): Promise<AdminScanResu
       }
     }
     return {
-      scannedCount: store.leaderboard.length,
+      scannedCount: list.length,
       wordCount: store.bannedWords.length,
       wordsTableReady: true,
       flagged,
     };
   }
-  return rawAdminRequest(token, 'POST', ADMIN_API_PATH, { action: 'leaderboard.scan' });
+  return rawAdminRequest(token, 'POST', ADMIN_API_PATH, { action: 'leaderboard.scan', board });
 }
 
 export async function adminListBannedWords(

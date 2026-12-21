@@ -22,6 +22,7 @@ import {
   MergeTarokikiPage,
   MusicPage,
   NewYearCountdownPage,
+  PhoebeSweeperPage,
   RadixLabPage,
   ReceiptPrinterPage,
   ToolsPage,
@@ -185,6 +186,7 @@ const AppShell: React.FC = () => {
                 <Route path="/tools/radix-lab" element={<RadixLabPage />} />
                 <Route path="/tools/receipt-printer" element={<ReceiptPrinterPage />} />
                 <Route path="/tools/merge-tarokiki" element={<MergeTarokikiPage />} />
+                <Route path="/tools/phoebe-sweeper" element={<PhoebeSweeperPage />} />
                 <Route path="/gallery" element={<Navigate to="/tools" replace />} />
                 <Route path="/about" element={<AboutPage />} />
                 <Route path="*" element={<Navigate to="/" replace />} />

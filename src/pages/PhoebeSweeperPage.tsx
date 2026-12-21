@@ -1,0 +1,913 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
+import {
+  ArrowLeft,
+  ChevronRight,
+  Crown,
+  Flag,
+  Loader2,
+  Pickaxe,
+  RotateCcw,
+  Trophy,
+  Volume2,
+  VolumeX,
+  X,
+} from 'lucide-react';
+import { StarSparkle } from '../components/EditorialOrnaments';
+import { getPlayerNameErrorText } from '../components/MergeLeaderboardModal';
+import {
+  SweeperLeaderboardModal,
+  SweeperLeaderboardPanel,
+} from '../components/SweeperLeaderboardModal';
+import { triggerHaptic } from '../components/merge/prefs';
+import { useSweeperLeaderboard } from '../components/sweeper/useSweeperLeaderboard';
+import { useLocale } from '../context/LocaleContext';
+import { useRadioActions } from '../context/RadioContext';
+import { resolveAsset } from '../utils/assets';
+import { useHoliday } from '../utils/holidays';
+import {
+  DEFAULT_DIFFICULTY,
+  SWEEPER_DIFFICULTIES,
+  chordSweeperCell,
+  createSweeperBoard,
+  getSweeperDifficulty,
+  loadSweeperBestTimes,
+  loadSweeperMuted,
+  revealSweeperCell,
+  saveSweeperBestTime,
+  saveSweeperMuted,
+  toggleSweeperFlag,
+  type SweeperActionResult,
+  type SweeperBoard,
+  type SweeperCell,
+  type SweeperDifficultyId,
+} from '../utils/phoebeSweeper';
+import {
+  playSweeperFlagSound,
+  playSweeperRevealSound,
+  playSweeperWinSound,
+} from '../utils/phoebeSweeperAudio';
+import { phoebeVoice } from '../utils/phoebeVoice';
+import { useSiteConfig } from '../utils/siteConfig';
+import { MAX_PLAYER_NAME_LENGTH } from '../utils/sweeperLeaderboard';
+
+const LONG_PRESS_MS = 320;
+const MOVE_CANCEL_PX = 8;
+
+const NUMBER_COLORS: Record<number, string> = {
+  1: '#2e72c4',
+  2: '#2e8560',
+  3: '#c94d70',
+  4: '#6c4ea6',
+  5: '#a95f1e',
+  6: '#1f7f8c',
+  7: '#6d4558',
+  8: '#524a4f',
+};
+
+type InputMode = 'dig' | 'flag';
+
+function formatCounter(value: number): string {
+  if (value < 0) {
+    return `-${String(Math.min(99, Math.abs(value))).padStart(2, '0')}`;
+  }
+  return String(Math.min(999, value)).padStart(3, '0');
+}
+
+export const PhoebeSweeperPage: React.FC = () => {
+  const { isEn, t } = useLocale();
+  const { setDucking } = useRadioActions();
+  const isChristmas = useHoliday('christmas');
+  const siteConfig = useSiteConfig();
+
+  const leaderboardMode = siteConfig.leaderboard.mode;
+  const leaderboardHidden = leaderboardMode === 'hidden';
+  const leaderboardReadOnly = leaderboardMode === 'readonly';
+  const leaderboardReadOnlyNotice = leaderboardReadOnly
+    ? isEn
+      ? siteConfig.leaderboard.noticeEn ||
+        siteConfig.leaderboard.noticeZh ||
+        'Submissions paused temporarily.'
+      : siteConfig.leaderboard.noticeZh ||
+        siteConfig.leaderboard.noticeEn ||
+        '排行榜暂休中，当前仅展示历史榜单。'
+    : '';
+
+  const phoebeSrc = useMemo(
+    () => resolveAsset(isChristmas ? 'images/phoebe-chibi-xmas.webp' : 'images/phoebe-chibi.webp'),
+    [isChristmas],
+  );
+
+  const [difficultyId, setDifficultyId] = useState<SweeperDifficultyId>(DEFAULT_DIFFICULTY.id);
+  const [board, setBoard] = useState<SweeperBoard>(() => createSweeperBoard(DEFAULT_DIFFICULTY));
+  const [inputMode, setInputMode] = useState<InputMode>('dig');
+  const [elapsedSeconds, setElapsedSeconds] = useState(0);
+  const [isNewRecord, setIsNewRecord] = useState(false);
+  const [muted, setMuted] = useState<boolean>(() => loadSweeperMuted());
+  const [isPressingCell, setIsPressingCell] = useState(false);
+  const [isShaking, setIsShaking] = useState(false);
+  const [shoutSeq, setShoutSeq] = useState(0);
+
+  const boardRef = useRef<SweeperBoard>(board);
+  boardRef.current = board;
+  const elapsedRef = useRef(0);
+  elapsedRef.current = elapsedSeconds;
+  const mutedRef = useRef(muted);
+  mutedRef.current = muted;
+  const didSpeakRef = useRef(false);
+
+  const cellButtonsRef = useRef<Array<HTMLButtonElement | null>>([]);
+  const longPressTimerRef = useRef<number | null>(null);
+  const longPressStartRef = useRef<{ x: number; y: number; index: number } | null>(null);
+  const longPressFiredIndexRef = useRef<number | null>(null);
+
+  const getCurrentSeconds = useCallback(() => elapsedRef.current, []);
+
+  const {
+    playerName,
+    nameInput,
+    setNameInput,
+    nameError,
+    setNameError,
+    submitState,
+    leaderboardOpen,
+    leaderboardStatus,
+    leaderboardEntries,
+    playerStanding,
+    handleManualRefresh,
+    handleCloseLeaderboard,
+    handleOpenLeaderboard,
+    handleTopCardClick,
+    handleSavePlayerName,
+    handleWinSubmitName,
+    resetRoundState,
+    submitTimeIfNamed,
+  } = useSweeperLeaderboard({
+    difficultyId,
+    leaderboardHidden,
+    leaderboardReadOnly,
+    getCurrentSeconds,
+  });
+
+  const submitTimeIfNamedRef = useRef(submitTimeIfNamed);
+  submitTimeIfNamedRef.current = submitTimeIfNamed;
+
+  const clearLongPress = useCallback(() => {
+    if (longPressTimerRef.current !== null) {
+      window.clearTimeout(longPressTimerRef.current);
+      longPressTimerRef.current = null;
+    }
+    longPressStartRef.current = null;
+  }, []);
+
+  const handleVoiceSpeakingChange = useCallback(
+    (speaking: boolean) => {
+      if (!speaking) {
+        didSpeakRef.current = false;
+      }
+      setDucking(speaking, 'phoebe');
+    },
+    [setDucking],
+  );
+
+  const shoutWaFeibi = useCallback(() => {
+    setShoutSeq((seq) => seq + 1);
+    if (mutedRef.current) return;
+    didSpeakRef.current = true;
+    phoebeVoice.playIntro({
+      force: true,
+      onSpeakingChange: handleVoiceSpeakingChange,
+    });
+  }, [handleVoiceSpeakingChange]);
+
+  useEffect(() => {
+    phoebeVoice.preloadIntro();
+    return () => {
+      clearLongPress();
+      if (didSpeakRef.current) {
+        phoebeVoice.stop();
+        didSpeakRef.current = false;
+      }
+    };
+  }, [clearLongPress]);
+
+  useEffect(() => {
+    if (board.status !== 'playing') return;
+    const timer = window.setInterval(() => {
+      setElapsedSeconds((prev) => (prev >= 999 ? 999 : prev + 1));
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [board.status]);
+
+  useEffect(() => {
+    if (!isPressingCell) return;
+    const release = () => setIsPressingCell(false);
+    window.addEventListener('pointerup', release);
+    window.addEventListener('pointercancel', release);
+    return () => {
+      window.removeEventListener('pointerup', release);
+      window.removeEventListener('pointercancel', release);
+    };
+  }, [isPressingCell]);
+
+  const applyActionResult = useCallback(
+    (result: SweeperActionResult) => {
+      if (!result.changed) return;
+      setBoard(result.board);
+
+      if (result.hitMine) {
+        setIsShaking(true);
+        triggerHaptic(48);
+        shoutWaFeibi();
+        return;
+      }
+
+      if (result.won) {
+        const finalTime = elapsedRef.current;
+        const diffId = result.board.difficulty.id;
+        const prevBest = loadSweeperBestTimes()[diffId];
+        saveSweeperBestTime(diffId, finalTime);
+        if (prevBest === undefined || finalTime < prevBest) {
+          setIsNewRecord(true);
+        }
+        submitTimeIfNamedRef.current(diffId, finalTime);
+        triggerHaptic(32);
+        playSweeperWinSound(mutedRef.current);
+        return;
+      }
+
+      if (result.toggledFlag) {
+        const placed = result.board.flaggedCount > boardRef.current.flaggedCount;
+        triggerHaptic(12);
+        playSweeperFlagSound(placed, mutedRef.current);
+        return;
+      }
+
+      if (result.revealedCount > 0) {
+        playSweeperRevealSound(result.revealedCount, mutedRef.current);
+      }
+    },
+    [shoutWaFeibi],
+  );
+
+  const startNewGame = useCallback(
+    (nextDifficultyId: SweeperDifficultyId = difficultyId) => {
+      clearLongPress();
+      resetRoundState();
+      longPressFiredIndexRef.current = null;
+      const diff = getSweeperDifficulty(nextDifficultyId);
+      setDifficultyId(diff.id);
+      setBoard(createSweeperBoard(diff));
+      setElapsedSeconds(0);
+      setIsNewRecord(false);
+      setIsShaking(false);
+      setShoutSeq(0);
+      setIsPressingCell(false);
+    },
+    [clearLongPress, difficultyId, resetRoundState],
+  );
+
+  const toggleMute = useCallback(() => {
+    const next = !mutedRef.current;
+    mutedRef.current = next;
+    saveSweeperMuted(next);
+    setMuted(next);
+    if (next && didSpeakRef.current) {
+      phoebeVoice.stop();
+      didSpeakRef.current = false;
+    } else if (!next) {
+      phoebeVoice.preloadIntro();
+    }
+  }, []);
+
+  const handleCellFlag = useCallback(
+    (index: number) => {
+      applyActionResult(toggleSweeperFlag(boardRef.current, index));
+    },
+    [applyActionResult],
+  );
+
+  const handleCellClick = useCallback(
+    (cell: SweeperCell) => {
+      if (longPressFiredIndexRef.current === cell.index) {
+        longPressFiredIndexRef.current = null;
+        return;
+      }
+
+      const current = boardRef.current;
+      if (current.status === 'lost') {
+        if (cell.isMine && cell.revealed) {
+          shoutWaFeibi();
+        }
+        return;
+      }
+      if (current.status === 'won') return;
+
+      if (cell.revealed) {
+        if (cell.adjacent > 0) {
+          applyActionResult(chordSweeperCell(current, cell.index));
+        }
+        return;
+      }
+
+      if (inputMode === 'flag') {
+        applyActionResult(toggleSweeperFlag(current, cell.index));
+        return;
+      }
+
+      applyActionResult(revealSweeperCell(current, cell.index));
+    },
+    [applyActionResult, inputMode, shoutWaFeibi],
+  );
+
+  const handleCellPointerDown = useCallback(
+    (e: React.PointerEvent<HTMLButtonElement>, cell: SweeperCell) => {
+      if (boardRef.current.status === 'won' || boardRef.current.status === 'lost') return;
+
+      if (e.pointerType === 'mouse' && e.button === 0 && !cell.revealed && !cell.flagged) {
+        setIsPressingCell(true);
+      }
+
+      if (e.pointerType !== 'mouse' && !cell.revealed) {
+        clearLongPress();
+        longPressFiredIndexRef.current = null;
+        longPressStartRef.current = { x: e.clientX, y: e.clientY, index: cell.index };
+        longPressTimerRef.current = window.setTimeout(() => {
+          longPressTimerRef.current = null;
+          longPressStartRef.current = null;
+          longPressFiredIndexRef.current = cell.index;
+          applyActionResult(toggleSweeperFlag(boardRef.current, cell.index));
+        }, LONG_PRESS_MS);
+      }
+    },
+    [applyActionResult, clearLongPress],
+  );
+
+  const handleCellPointerMove = useCallback(
+    (e: React.PointerEvent<HTMLButtonElement>) => {
+      const start = longPressStartRef.current;
+      if (!start) return;
+      if (Math.hypot(e.clientX - start.x, e.clientY - start.y) > MOVE_CANCEL_PX) {
+        clearLongPress();
+      }
+    },
+    [clearLongPress],
+  );
+
+  const handleGridKeyDown = useCallback(
+    (e: React.KeyboardEvent<HTMLDivElement>) => {
+      const current = boardRef.current;
+      if (e.key === 'r' || e.key === 'R') {
+        e.preventDefault();
+        startNewGame(current.difficulty.id);
+        return;
+      }
+
+      const target = e.target as HTMLElement | null;
+      const idxRaw = target?.dataset?.cellIndex;
+      if (idxRaw === undefined) return;
+      const index = Number.parseInt(idxRaw, 10);
+      if (!Number.isFinite(index)) return;
+
+      if (e.key === 'f' || e.key === 'F') {
+        e.preventDefault();
+        handleCellFlag(index);
+        return;
+      }
+
+      const { rows, cols } = current.difficulty;
+      const row = Math.floor(index / cols);
+      const col = index % cols;
+      let nextIndex = -1;
+
+      if (e.key === 'ArrowUp' && row > 0) nextIndex = (row - 1) * cols + col;
+      else if (e.key === 'ArrowDown' && row < rows - 1) nextIndex = (row + 1) * cols + col;
+      else if (e.key === 'ArrowLeft' && col > 0) nextIndex = row * cols + (col - 1);
+      else if (e.key === 'ArrowRight' && col < cols - 1) nextIndex = row * cols + (col + 1);
+
+      if (nextIndex >= 0) {
+        e.preventDefault();
+        cellButtonsRef.current[nextIndex]?.focus();
+      }
+    },
+    [handleCellFlag, startNewGame],
+  );
+
+  const remainingMines = board.difficulty.mines - board.flaggedCount;
+  const { cols } = board.difficulty;
+  const lb = t.phoebeSweeper.leaderboard;
+  const topEntry = leaderboardEntries[0] ?? null;
+  const winNameErrorText = getPlayerNameErrorText(nameError, t.mergeTarokiki.leaderboard);
+
+  const isWideBoard = difficultyId === 'hard';
+  const panelWidthClass =
+    difficultyId === 'easy'
+      ? 'max-w-[468px]'
+      : difficultyId === 'medium'
+        ? 'max-w-[480px]'
+        : 'max-w-[650px]';
+
+  const gridSizeClass =
+    difficultyId === 'easy'
+      ? 'w-full gap-1.5 sm:gap-2'
+      : difficultyId === 'medium'
+        ? 'min-w-[336px] w-full gap-1'
+        : 'min-w-[480px] w-full gap-1';
+
+  const statusText =
+    board.status === 'lost'
+      ? t.phoebeSweeper.statusLost
+      : board.status === 'won'
+        ? isNewRecord
+          ? t.phoebeSweeper.statusWonRecord
+          : t.phoebeSweeper.statusWon
+        : board.status === 'playing'
+          ? t.phoebeSweeper.statusPlaying
+          : t.phoebeSweeper.statusIdle;
+
+  return (
+    <div className="relative z-10 flex flex-1 flex-col pt-3 pb-[calc(5.25rem+env(safe-area-inset-bottom,0px))] md:pt-7 md:pb-12">
+      {/* 顶部返回与快捷控制 */}
+      <div className="page-rise flex select-none items-center justify-between gap-2">
+        <Link
+          to="/tools"
+          className="glass-card inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-3.5 py-2 text-xs font-medium text-[var(--color-ink-soft)] transition-all hover:-translate-x-0.5 hover:text-[var(--color-ink)] sm:px-4 sm:text-[13px]"
+        >
+          <ArrowLeft className="h-3.5 w-3.5 shrink-0 text-[var(--color-rose-deep)]" />
+          <span>{t.common.backToTools}</span>
+        </Link>
+
+        <div className="flex items-center gap-2">
+          {!leaderboardHidden && (
+            <button
+              type="button"
+              onClick={handleOpenLeaderboard}
+              aria-label={lb.title}
+              title={lb.title}
+              className="glass-card inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-full px-3 text-xs font-medium text-[var(--color-ink-soft)] transition-all hover:text-[var(--color-rose-deep)] sm:px-3.5 xl:hidden"
+            >
+              <Trophy className="h-3.5 w-3.5 text-[#d49a42]" />
+              <span className="hidden sm:inline">{lb.button}</span>
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={toggleMute}
+            aria-label={muted ? t.phoebeSweeper.unmute : t.phoebeSweeper.mute}
+            title={muted ? t.phoebeSweeper.unmute : t.phoebeSweeper.mute}
+            className="glass-card inline-flex h-9 w-9 cursor-pointer items-center justify-center rounded-full text-[var(--color-ink-soft)] transition-all hover:text-[var(--color-rose-deep)]"
+          >
+            {muted ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}
+          </button>
+          <button
+            type="button"
+            onClick={() => startNewGame()}
+            aria-label={t.phoebeSweeper.restart}
+            title={t.phoebeSweeper.restart}
+            className="glass-card inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-full px-3 text-xs font-medium text-[var(--color-ink-soft)] transition-all hover:text-[var(--color-rose-deep)] sm:px-3.5"
+          >
+            <RotateCcw className="h-3.5 w-3.5" />
+            <span className="hidden sm:inline">{t.phoebeSweeper.restart}</span>
+          </button>
+        </div>
+      </div>
+
+      {/* 页眉 */}
+      <header className="page-rise mx-auto mt-3 max-w-2xl text-center md:mt-4">
+        <p className="eyebrow inline-flex items-center gap-2">
+          <StarSparkle size={12} className="text-[var(--color-rose)]" />
+          <span>{t.phoebeSweeper.eyebrow}</span>
+        </p>
+        <h1 className="font-display page-title mt-1.5 text-3xl font-medium text-[var(--color-ink)] sm:text-4xl">
+          {t.phoebeSweeper.title}
+        </h1>
+        <p className="mt-1.5 text-xs leading-relaxed text-[var(--color-ink-soft)] sm:text-sm">
+          {t.phoebeSweeper.subtitle}
+        </p>
+      </header>
+
+      {/* 难度切换 */}
+      <div className="page-rise mx-auto mt-4 flex items-center justify-center">
+        <div
+          role="group"
+          aria-label={t.phoebeSweeper.difficultyAriaLabel}
+          className="glass-card inline-flex items-center gap-1 rounded-full p-1"
+        >
+          {SWEEPER_DIFFICULTIES.map((diff) => {
+            const active = diff.id === difficultyId;
+            return (
+              <button
+                key={diff.id}
+                type="button"
+                aria-pressed={active}
+                onClick={() => startNewGame(diff.id)}
+                className={`cursor-pointer whitespace-nowrap rounded-full px-3.5 py-1.5 text-xs font-medium transition-all ${
+                  active
+                    ? 'bg-gradient-to-r from-[var(--color-rose)] to-[var(--color-violet)] text-white shadow-sm'
+                    : 'text-[var(--color-ink-soft)] hover:text-[var(--color-ink)]'
+                }`}
+              >
+                {t.phoebeSweeper.difficulties[diff.id]}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* 主体：与合成芋圆子一致——游戏严格居中，宽屏排行榜贴最右侧且与左侧顶底齐平（16×16 超宽时自动并排防重叠） */}
+      <div
+        className={`relative mt-5 flex w-full flex-col items-center ${
+          isWideBoard
+            ? 'gap-5 xl:flex-row xl:items-stretch xl:justify-center xl:gap-5'
+            : 'xl:block'
+        }`}
+      >
+        <section
+          aria-label={t.phoebeSweeper.boardAriaLabel}
+          className={`page-rise flex w-full ${panelWidthClass} min-w-0 flex-col items-center ${
+            isWideBoard ? '' : 'mx-auto'
+          }`}
+        >
+          {/* 常驻榜首横条（与棋盘卡片等宽对齐；窄屏点击弹窗，宽屏点击就地刷新） */}
+          {!leaderboardHidden && (
+            <button
+              type="button"
+              onClick={handleTopCardClick}
+              aria-label={lb.title}
+              className="group mb-2.5 flex w-full shrink-0 cursor-pointer items-center justify-between gap-2.5 rounded-full border border-[#e6be73]/45 bg-[linear-gradient(90deg,rgba(255,248,232,0.92)_0%,rgba(255,252,246,0.88)_100%)] px-3.5 py-1.5 text-left shadow-[0_6px_18px_-12px_rgba(181,116,26,0.35)] backdrop-blur-sm transition-colors hover:border-[#d49a42]/70"
+            >
+              <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[#fff1cc]/95 px-2 py-0.5 text-[11px] font-semibold tracking-wide text-[#b5741a]">
+                <Crown className="h-3 w-3 shrink-0" aria-hidden="true" />
+                <span>{lb.topLabel(board.difficulty.rows, board.difficulty.cols)}</span>
+              </span>
+
+              <bdi className="min-w-0 flex-1 truncate text-xs font-medium text-[var(--color-ink)]">
+                {topEntry ? (
+                  topEntry.displayName
+                ) : (
+                  <span className="text-[var(--color-ink-soft)]">
+                    {leaderboardStatus === 'loading' || leaderboardStatus === 'idle'
+                      ? lb.loading
+                      : leaderboardStatus === 'unavailable'
+                        ? lb.topUnavailable
+                        : lb.topEmpty}
+                  </span>
+                )}
+              </bdi>
+
+              <span className="inline-flex shrink-0 items-center gap-1">
+                {topEntry && (
+                  <span className="font-countdown-num text-sm font-semibold leading-none tabular-nums text-[#b5741a]">
+                    {t.phoebeSweeper.secondsShort(topEntry.elapsedSeconds)}
+                  </span>
+                )}
+                <ChevronRight
+                  className="h-3.5 w-3.5 text-[#b5741a]/60 transition-transform group-hover:translate-x-0.5 xl:hidden"
+                  aria-hidden="true"
+                />
+              </span>
+            </button>
+          )}
+
+          <div
+            className={`glass-card relative flex w-full flex-1 flex-col rounded-[1.75rem] p-3.5 sm:p-5 ${
+              isShaking ? 'sweeper-board-shake' : ''
+            }`}
+            onAnimationEnd={(e) => {
+              if (e.target === e.currentTarget) {
+                setIsShaking(false);
+              }
+            }}
+          >
+            {/* 顶栏状态仪表盘：剩余菲比 / 菲比复位头像 / 用时 */}
+            <div className="relative flex items-center justify-between gap-2 pb-3.5 sm:pb-4">
+              <div
+                className="flex min-w-[78px] items-center gap-1.5 rounded-full border border-[var(--color-line)] bg-white/80 px-3 py-1.5 sm:min-w-[92px] sm:gap-2 sm:px-3.5"
+                aria-label={t.phoebeSweeper.minesLeftAria(remainingMines)}
+              >
+                <img
+                  src={phoebeSrc}
+                  alt=""
+                  draggable={false}
+                  className="h-5 w-5 shrink-0 object-contain sm:h-6 sm:w-6"
+                />
+                <span className="font-countdown-num text-base font-semibold tabular-nums text-[var(--color-ink)] sm:text-lg">
+                  {formatCounter(remainingMines)}
+                </span>
+              </div>
+
+              <div className="relative flex flex-col items-center">
+                {board.status === 'lost' && shoutSeq > 0 && (
+                  <button
+                    key={`shout-${shoutSeq}`}
+                    type="button"
+                    onClick={shoutWaFeibi}
+                    className="sweeper-bubble-pop absolute -top-9 left-1/2 z-20 cursor-pointer whitespace-nowrap rounded-full border border-[var(--color-rose)]/70 bg-[#fff8fa] px-3 py-1 text-xs font-semibold text-[var(--color-rose-deep)] shadow-[0_8px_20px_-8px_rgba(201,77,112,0.45)]"
+                  >
+                    {t.phoebeSweeper.shoutBubble}
+                    <span
+                      aria-hidden="true"
+                      className="absolute -bottom-1.5 left-1/2 h-2.5 w-2.5 -translate-x-1/2 rotate-45 border-r border-b border-[var(--color-rose)]/70 bg-[#fff8fa]"
+                    />
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  onClick={() => startNewGame()}
+                  aria-label={t.phoebeSweeper.resetAvatarAria}
+                  title={t.phoebeSweeper.restart}
+                  className={`group relative flex h-12 w-12 cursor-pointer items-center justify-center rounded-full border transition-all duration-200 sm:h-13 sm:w-13 ${
+                    board.status === 'lost'
+                      ? 'border-[var(--color-rose)] bg-[#ffe4ec] shadow-[0_10px_24px_-12px_rgba(201,77,112,0.65)]'
+                      : board.status === 'won'
+                        ? 'border-[#e6be73] bg-[#fff7e2] shadow-[0_10px_24px_-12px_rgba(218,165,64,0.55)]'
+                        : 'border-[var(--color-line)] bg-white/90 hover:border-[var(--color-rose)]/70 hover:bg-white'
+                  }`}
+                >
+                  {board.status === 'won' && (
+                    <StarSparkle
+                      size={12}
+                      className="pointer-events-none absolute -top-1 -right-1 text-[#d49628]"
+                    />
+                  )}
+                  <img
+                    src={phoebeSrc}
+                    alt=""
+                    draggable={false}
+                    className={`h-9 w-9 object-contain transition-transform duration-150 sm:h-10 sm:w-10 ${
+                      board.status === 'lost'
+                        ? 'scale-105 rotate-[-8deg]'
+                        : isPressingCell
+                          ? 'scale-90'
+                          : 'group-hover:scale-105'
+                    }`}
+                  />
+                </button>
+              </div>
+
+              <div
+                className="flex min-w-[78px] items-center justify-end gap-1 rounded-full border border-[var(--color-line)] bg-white/80 px-3 py-1.5 sm:min-w-[92px] sm:px-3.5"
+                aria-label={t.phoebeSweeper.timerAria(elapsedSeconds)}
+              >
+                <span className="font-countdown-num text-base font-semibold tabular-nums text-[var(--color-ink)] sm:text-lg">
+                  {formatCounter(elapsedSeconds)}
+                </span>
+                <span className="text-[11px] font-medium text-[var(--color-ink-soft)]">s</span>
+              </div>
+            </div>
+
+            {/* 棋盘凹槽容器 */}
+            <div className="sweeper-board-well overflow-x-auto rounded-2xl p-2 sm:p-2.5">
+              <div
+                role="grid"
+                aria-label={t.phoebeSweeper.boardAriaLabel}
+                onKeyDown={handleGridKeyDown}
+                className={`grid select-none [-webkit-touch-callout:none] [-webkit-user-select:none] ${gridSizeClass}`}
+                style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))` }}
+              >
+                {board.cells.map((cell) => {
+                  const isEnded = board.status === 'won' || board.status === 'lost';
+                  const numColor = cell.adjacent > 0 ? NUMBER_COLORS[cell.adjacent] : undefined;
+
+                  let cellClass = 'sweeper-tile-hidden cursor-pointer';
+                  if (cell.triggered) {
+                    cellClass = 'sweeper-tile-triggered cursor-pointer';
+                  } else if (cell.revealed && cell.isMine) {
+                    cellClass = 'sweeper-tile-mine cursor-pointer';
+                  } else if (cell.revealed || cell.wrongFlag) {
+                    cellClass = 'sweeper-tile-revealed';
+                  }
+
+                  let ariaLabel = t.phoebeSweeper.cellHiddenAria(cell.row + 1, cell.col + 1);
+                  if (cell.wrongFlag) {
+                    ariaLabel = t.phoebeSweeper.cellWrongFlagAria(cell.row + 1, cell.col + 1);
+                  } else if (cell.flagged) {
+                    ariaLabel = t.phoebeSweeper.cellFlaggedAria(cell.row + 1, cell.col + 1);
+                  } else if (cell.revealed && cell.isMine) {
+                    ariaLabel = t.phoebeSweeper.cellPhoebeAria(cell.row + 1, cell.col + 1);
+                  } else if (cell.revealed) {
+                    ariaLabel = t.phoebeSweeper.cellRevealedAria(
+                      cell.row + 1,
+                      cell.col + 1,
+                      cell.adjacent,
+                    );
+                  }
+
+                  return (
+                    <button
+                      key={cell.index}
+                      ref={(el) => {
+                        cellButtonsRef.current[cell.index] = el;
+                      }}
+                      type="button"
+                      role="gridcell"
+                      data-cell-index={cell.index}
+                      aria-label={ariaLabel}
+                      onClick={() => handleCellClick(cell)}
+                      onContextMenu={(e) => {
+                        e.preventDefault();
+                        handleCellFlag(cell.index);
+                      }}
+                      onPointerDown={(e) => handleCellPointerDown(e, cell)}
+                      onPointerMove={handleCellPointerMove}
+                      onPointerUp={clearLongPress}
+                      onPointerCancel={clearLongPress}
+                      onPointerLeave={clearLongPress}
+                      className={`relative flex aspect-square items-center justify-center rounded-[0.55rem] p-0 leading-none transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--color-rose-deep)] sm:rounded-[0.65rem] ${cellClass} ${
+                        cell.revealed && !cell.isMine ? 'sweeper-cell-reveal' : ''
+                      } ${isEnded && !cell.revealed && !cell.wrongFlag ? 'opacity-90' : ''}`}
+                      style={
+                        cell.revealed && !cell.isMine && cell.revealOrder > 0
+                          ? { animationDelay: `${cell.revealOrder * 20}ms` }
+                          : undefined
+                      }
+                    >
+                      {cell.revealed && cell.isMine ? (
+                        <img
+                          src={phoebeSrc}
+                          alt=""
+                          draggable={false}
+                          className="sweeper-phoebe-pop h-[84%] w-[84%] object-contain"
+                          style={
+                            cell.revealOrder > 0
+                              ? { animationDelay: `${cell.revealOrder * 28}ms` }
+                              : undefined
+                          }
+                        />
+                      ) : cell.wrongFlag ? (
+                        <span className="relative flex h-full w-full items-center justify-center">
+                          <Flag className="h-[48%] w-[48%] text-[var(--color-rose)]/55" />
+                          <X className="absolute h-[62%] w-[62%] stroke-[2.5] text-[#c94d70]" />
+                        </span>
+                      ) : cell.flagged ? (
+                        <Flag className="h-[52%] w-[52%] fill-[var(--color-rose)]/35 text-[var(--color-rose-deep)]" />
+                      ) : cell.revealed && cell.adjacent > 0 ? (
+                        <span
+                          className={`font-countdown-num font-bold tabular-nums ${
+                            difficultyId === 'hard'
+                              ? 'text-[13px] sm:text-[15px]'
+                              : difficultyId === 'medium'
+                                ? 'text-[14px] sm:text-[17px]'
+                                : 'text-[15px] sm:text-[19px]'
+                          }`}
+                          style={{ color: numColor }}
+                        >
+                          {cell.adjacent}
+                        </span>
+                      ) : null}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* 通关上榜栏（不遮挡棋盘，方便欣赏全部插满旗的菲比） */}
+            {board.status === 'won' && !leaderboardHidden && (
+              <div className="mt-4 rounded-2xl border border-[#e6be73]/55 bg-[#fff8ea]/85 px-4 py-3 text-center">
+                {!leaderboardReadOnly && !playerName && submitState.phase === 'idle' && (
+                  <form
+                    onSubmit={handleWinSubmitName}
+                    className="mx-auto flex max-w-[340px] flex-col items-center gap-2"
+                  >
+                    <p className="text-xs font-medium text-[#8a5d1c]">{lb.promptTitle}</p>
+                    <div className="flex w-full items-center gap-1.5">
+                      <input
+                        type="text"
+                        value={nameInput}
+                        maxLength={MAX_PLAYER_NAME_LENGTH}
+                        onChange={(e) => {
+                          setNameInput(e.target.value);
+                          if (nameError) setNameError(null);
+                        }}
+                        placeholder={t.mergeTarokiki.leaderboard.namePlaceholder}
+                        aria-label={t.mergeTarokiki.leaderboard.namePlaceholder}
+                        className={`min-w-0 flex-1 rounded-full border bg-white/95 px-3 py-1.5 text-xs text-[var(--color-ink)] outline-none transition-colors focus:border-[var(--color-rose)] ${
+                          nameError ? 'border-[#d94a6c]' : 'border-[#e6be73]/70'
+                        }`}
+                      />
+                      <button
+                        type="submit"
+                        className="shrink-0 cursor-pointer rounded-full bg-[linear-gradient(135deg,#e8a4bd_0%,#c97595_100%)] px-3.5 py-1.5 text-xs font-medium text-white shadow-sm"
+                      >
+                        {lb.promptSubmit}
+                      </button>
+                    </div>
+                    {winNameErrorText && (
+                      <p className="text-[11px] text-[#c93f62]">{winNameErrorText}</p>
+                    )}
+                  </form>
+                )}
+
+                {submitState.phase === 'submitting' && (
+                  <p className="inline-flex items-center gap-1.5 text-xs text-[var(--color-ink-soft)]">
+                    <Loader2 className="h-3.5 w-3.5 animate-spin text-[var(--color-rose-deep)]" />
+                    <span>{lb.submitting}</span>
+                  </p>
+                )}
+                {submitState.phase === 'updated' && (
+                  <p className="inline-flex items-center gap-1.5 rounded-full bg-[rgba(232,164,189,0.22)] px-3 py-1 text-xs font-medium text-[var(--color-rose-deep)]">
+                    <Crown className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>{lb.submittedUpdated(submitState.rank)}</span>
+                  </p>
+                )}
+                {submitState.phase === 'kept' && (
+                  <p className="text-xs text-[var(--color-ink-soft)]">
+                    {lb.submittedKept(submitState.bestSeconds)}
+                  </p>
+                )}
+                {submitState.phase === 'unavailable' && (
+                  <p className="text-xs text-[var(--color-ink-soft)]">{lb.submitUnavailable}</p>
+                )}
+                {leaderboardReadOnlyNotice && (
+                  <p className="text-xs font-medium text-[#9a6318]">{leaderboardReadOnlyNotice}</p>
+                )}
+              </div>
+            )}
+
+            {/* 底部状态提示与操作模式切换 */}
+            <div className="mt-3.5 flex flex-wrap items-center justify-between gap-2.5 border-t border-[var(--color-line)]/70 pt-3">
+              <p className="min-w-0 flex-1 text-left text-xs text-[var(--color-ink-soft)]">
+                {statusText}
+              </p>
+
+              <div className="flex items-center gap-2">
+                <div
+                  role="group"
+                  aria-label={t.phoebeSweeper.modeAriaLabel}
+                  className="inline-flex items-center gap-0.5 rounded-full border border-[var(--color-line)] bg-white/70 p-0.5"
+                >
+                  <button
+                    type="button"
+                    aria-pressed={inputMode === 'dig'}
+                    onClick={() => setInputMode('dig')}
+                    className={`inline-flex cursor-pointer items-center gap-1 rounded-full px-2.5 py-1 text-xs font-medium transition-all ${
+                      inputMode === 'dig'
+                        ? 'bg-[var(--color-ink)] text-white shadow-xs'
+                        : 'text-[var(--color-ink-soft)] hover:text-[var(--color-ink)]'
+                    }`}
+                  >
+                    <Pickaxe className="h-3.5 w-3.5" />
+                    <span>{t.phoebeSweeper.modeDig}</span>
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={inputMode === 'flag'}
+                    onClick={() => setInputMode('flag')}
+                    className={`inline-flex cursor-pointer items-center gap-1 rounded-full px-2.5 py-1 text-xs font-medium transition-all ${
+                      inputMode === 'flag'
+                        ? 'bg-[var(--color-rose-deep)] text-white shadow-xs'
+                        : 'text-[var(--color-ink-soft)] hover:text-[var(--color-ink)]'
+                    }`}
+                  >
+                    <Flag className="h-3.5 w-3.5" />
+                    <span>{t.phoebeSweeper.modeFlag}</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        {/* 宽屏桌面端贴右侧常驻排行榜（绝对定位与左侧整列顶底齐平，避免 100 条列表撑高棋盘卡片） */}
+        {!leaderboardHidden && (
+          <aside
+            aria-label={lb.title}
+            className={`page-rise hidden w-[304px] shrink-0 [--page-rise-delay:160ms] ${
+              isWideBoard
+                ? 'xl:relative xl:block'
+                : 'xl:absolute xl:top-0 xl:right-0 xl:bottom-0 xl:block'
+            }`}
+          >
+            <SweeperLeaderboardPanel
+              difficulty={difficultyId}
+              status={leaderboardStatus}
+              entries={leaderboardEntries}
+              playerName={playerName}
+              playerStanding={playerStanding}
+              onSavePlayerName={handleSavePlayerName}
+              onRefresh={handleManualRefresh}
+              readOnlyNotice={leaderboardReadOnlyNotice}
+              className="xl:absolute xl:inset-0"
+            />
+          </aside>
+        )}
+      </div>
+
+      {!leaderboardHidden && (
+        <SweeperLeaderboardModal
+          open={leaderboardOpen}
+          onClose={handleCloseLeaderboard}
+          difficulty={difficultyId}
+          status={leaderboardStatus}
+          entries={leaderboardEntries}
+          playerName={playerName}
+          playerStanding={playerStanding}
+          onSavePlayerName={handleSavePlayerName}
+          onRefresh={handleManualRefresh}
+          readOnlyNotice={leaderboardReadOnlyNotice}
+        />
+      )}
+    </div>
+  );
+};

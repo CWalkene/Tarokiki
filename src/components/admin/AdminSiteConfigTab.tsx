@@ -45,6 +45,7 @@ const TOOL_LABELS: Record<ManagedToolId, string> = {
   'radix-lab': '进制转换',
   'receipt-printer': '热敏小票机',
   'merge-tarokiki': '合成芋圆子',
+  'phoebe-sweeper': '菲比扫雷',
 };
 
 export const AdminSiteConfigTab: React.FC<AdminSiteConfigTabProps> = ({
@@ -512,8 +513,11 @@ export const AdminSiteConfigTab: React.FC<AdminSiteConfigTabProps> = ({
         <section className="glass-card space-y-3 rounded-3xl p-5">
           <div className="flex items-center gap-2 text-sm font-semibold text-[var(--color-ink)]">
             <Trophy className="h-4 w-4 text-[#d49a42]" />
-            <span>合成芋圆子排行榜状态</span>
+            <span>全网排行榜状态</span>
           </div>
+          <p className="-mt-1.5 text-[11px] text-[var(--color-ink-soft)]">
+            同时控制合成芋圆子与菲比扫雷排行榜。
+          </p>
           <div className="grid grid-cols-3 gap-2 text-xs">
             {(
               [

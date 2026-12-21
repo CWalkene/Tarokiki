@@ -165,8 +165,13 @@ export const AdminOverviewTab: React.FC<AdminOverviewTabProps> = ({
   }, [runStaticAudit]);
 
   const lb = status?.tables.leaderboard;
+  const slb = status?.tables.sweeperLeaderboard;
   const bw = status?.tables.bannedWords;
   const sc = status?.tables.siteConfig;
+
+  const totalLeaderboardRows =
+    (lb?.ready ? lb.total : 0) + (slb?.ready ? slb.total : 0);
+  const hasAnyLeaderboardReady = Boolean(lb?.ready || slb?.ready);
 
   const missingMigration = Boolean(status?.supabaseConfigured && (!sc?.ready || !bw?.ready));
   const lockdownEnabled = Boolean(siteConfig.lockdown.enabled);
@@ -310,11 +315,13 @@ export const AdminOverviewTab: React.FC<AdminOverviewTabProps> = ({
             <Trophy className="h-4 w-4 text-[#d49a42]" />
           </div>
           <p className="font-countdown-num mt-2 text-2xl font-semibold tabular-nums text-[var(--color-ink)]">
-            {lb?.ready ? lb.total : '—'}
+            {hasAnyLeaderboardReady ? totalLeaderboardRows : '—'}
           </p>
           <p className="mt-1 text-[11px] text-[var(--color-ink-soft)]">
-            {lb?.ready
-              ? `展示 ${lb.visible} · 隐藏 ${lb.hidden} · 最高 ${lb.topScore}`
+            {hasAnyLeaderboardReady
+              ? slb?.ready
+                ? `芋圆子 ${lb?.ready ? lb.total : '—'} · 扫雷 ${slb.total}`
+                : `展示 ${lb?.visible ?? 0} · 隐藏 ${lb?.hidden ?? 0} · 最高 ${lb?.topScore ?? 0}`
               : '未连接或未建表'}
           </p>
         </button>
@@ -385,6 +392,11 @@ export const AdminOverviewTab: React.FC<AdminOverviewTabProps> = ({
                 label: 'public.merge_leaderboard',
                 ok: Boolean(lb?.ready),
                 hint: lb?.ready ? `正常（${lb.total} 行）` : '未就绪',
+              },
+              {
+                label: 'public.sweeper_leaderboard',
+                ok: Boolean(slb?.ready),
+                hint: slb?.ready ? `正常（${slb.total} 行）` : '未就绪',
               },
               {
                 label: 'public.merge_banned_words',
