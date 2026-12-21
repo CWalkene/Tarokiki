@@ -766,14 +766,8 @@ export const NewYearCountdownTool: React.FC = () => {
       window.clearTimeout(chromeRevealTimerRef.current);
       chromeRevealTimerRef.current = null;
     }
-    if (alreadyFinished) {
-      setChromeRevealed(true);
-      return;
-    }
-    chromeRevealTimerRef.current = window.setTimeout(() => {
-      chromeRevealTimerRef.current = null;
-      setChromeRevealed(true);
-    }, 3000);
+    void alreadyFinished;
+    setChromeRevealed(true);
   }, []);
 
   const handleToggleSound = useCallback(() => {

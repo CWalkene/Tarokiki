@@ -11,6 +11,9 @@ import {
   usesLatinFont,
 } from './typography';
 import {
+  FINALE_FLIGHT_SEC,
+  FINALE_QUIET_LEAD_SEC,
+  FINALE_TRIGGER_SEC,
   MESSAGE_FLIGHT_SEC,
   MIN_JOIN_MESSAGE_REMAINING_SEC,
   type FireworkAuthor,
@@ -31,6 +34,7 @@ export interface MessagePlayerViewport {
 export interface MessagePlayerDeps {
   activeRef: React.MutableRefObject<boolean>;
   onMessagesFinishedRef: React.MutableRefObject<((alreadyFinished?: boolean) => void) | undefined>;
+  onFinaleTrigger?: () => void;
   getMessageBounds: () => { left: number; right: number; top: number; bottom: number } | null;
   getViewport: () => MessagePlayerViewport;
   getSimTime: () => number;
@@ -46,6 +50,7 @@ export interface MessagePlayer {
   getMessageTopY: () => number;
   getMessageBottomY: () => number;
   isMessagesFinished: () => boolean;
+  isInFinaleQuietWindow: () => boolean;
   resetOnActivate: (shouldPlayMessages: boolean) => void;
   resetOnDeactivate: () => void;
   handleVisibilityResume: (timelineSec: number) => void;
@@ -57,6 +62,7 @@ export function createMessagePlayer(deps: MessagePlayerDeps): MessagePlayer {
   const {
     activeRef,
     onMessagesFinishedRef,
+    onFinaleTrigger,
     getMessageBounds,
     getViewport,
     getSimTime,
@@ -91,6 +97,8 @@ export function createMessagePlayer(deps: MessagePlayerDeps): MessagePlayer {
   let syncedInitialSlot = false;
   let activeMessageRunId = 0;
   let messagesFinished = false;
+  let finaleTriggered = false;
+  let inFinaleQuietWindow = false;
   let centerClearUntil = 0;
   let messageTopY = 0;
   let messageBottomY = 0;
@@ -402,12 +410,16 @@ export function createMessagePlayer(deps: MessagePlayerDeps): MessagePlayer {
     syncedInitialSlot = false;
     activeMessageRunId++;
     messagesFinished = !shouldPlayMessages;
+    finaleTriggered = !shouldPlayMessages;
+    inFinaleQuietWindow = false;
   };
 
   const resetOnDeactivate = () => {
     centerClearUntil = 0;
     syncedInitialSlot = false;
     activeMessageRunId++;
+    finaleTriggered = false;
+    inFinaleQuietWindow = false;
     messageSparkReserve = 0;
     clearAuthorTimer();
     setAuthor(null);
@@ -441,6 +453,8 @@ export function createMessagePlayer(deps: MessagePlayerDeps): MessagePlayer {
         activeSlotEndSec = lastSlot.endSec;
         activeSlotIsLast = true;
         messagesFinished = true;
+        finaleTriggered = true;
+        inFinaleQuietWindow = false;
         onMessagesFinishedRef.current?.(true);
         onEnsureOpeningShow();
       } else {
@@ -466,9 +480,21 @@ export function createMessagePlayer(deps: MessagePlayerDeps): MessagePlayer {
       return;
     }
 
+    const finaleBurstSec = Math.min(FINALE_TRIGGER_SEC, lastSlot.endSec);
+    const quietStartSec = finaleBurstSec - FINALE_QUIET_LEAD_SEC;
+    const launchStartSec = finaleBurstSec - FINALE_FLIGHT_SEC;
+    inFinaleQuietWindow = !finaleTriggered && timelineSec >= quietStartSec;
+    if (!finaleTriggered && timelineSec >= launchStartSec) {
+      finaleTriggered = true;
+      inFinaleQuietWindow = false;
+      onFinaleTrigger?.();
+    }
+
     if (activeSlotIsLast && !messagesFinished && timelineSec >= activeSlotEndSec) {
       messagesFinished = true;
-      onMessagesFinishedRef.current?.(false);
+      if (!onFinaleTrigger) {
+        onMessagesFinishedRef.current?.(false);
+      }
     }
 
     while (lastDispatchedSlotIndex + 1 < scheduleSlots.length) {
@@ -510,6 +536,7 @@ export function createMessagePlayer(deps: MessagePlayerDeps): MessagePlayer {
     getMessageTopY: () => messageTopY,
     getMessageBottomY: () => messageBottomY,
     isMessagesFinished: () => messagesFinished,
+    isInFinaleQuietWindow: () => inFinaleQuietWindow,
     resetOnActivate,
     resetOnDeactivate,
     handleVisibilityResume,

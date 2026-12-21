@@ -194,6 +194,10 @@ export const MESSAGE_FLIGHT_SEC = 0.62;
 export const MESSAGE_LINE_REVEAL_MS = 1800;
 export const MESSAGE_HOLD_SEC = 4;
 export const MIN_JOIN_MESSAGE_REMAINING_SEC = 1.8;
+// 配合背景音乐高潮点（02:30.00）同步齐爆，前 6 秒静默蓄力
+export const FINALE_TRIGGER_SEC = 150;
+export const FINALE_QUIET_LEAD_SEC = 6;
+export const FINALE_FLIGHT_SEC = 0.85;
 
 export const TRAIL_CAP = 8;
 export const ROCKET_TRAIL_CAP = 10;
@@ -237,6 +241,16 @@ export function fibonacciSphereDir(
   const len = Math.hypot(dx, dy, dz) || 1;
   return [dx / len, dy / len, dz / len];
 }
+
+export const pickOrdinaryKind = (): ShellKind => {
+  const r = Math.random();
+  if (r < 0.26) return 'kamuro';
+  if (r < 0.52) return 'chrysanthemumPistil';
+  if (r < 0.7) return 'silverStrobe';
+  if (r < 0.83) return 'goldenPalm';
+  if (r < 0.93) return 'senrinCluster';
+  return 'peonyClassic';
+};
 
 export const pickKind = (): ShellKind => {
   const r = Math.random();

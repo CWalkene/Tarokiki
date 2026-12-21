@@ -2,18 +2,20 @@ import type React from 'react';
 import type { FireworkSoundEngine } from '../../utils/fireworkAudio';
 import { clamp } from '../../utils/random';
 import { getViewportSize } from '../../utils/viewport';
-import { launchOpeningShow } from './choreography';
+import { launchFinaleVolley, launchOpeningShow } from './choreography';
 import { createMessagePlayer } from './messagePlayer';
 import { bakeRamps } from './ramps';
 import { createFireworksRenderer } from './renderer';
 import { createShellSystem } from './shells';
 import { createSparkler } from './sparkler';
 import {
+  FINALE_FLIGHT_SEC,
   INTERACTIVE_SELECTOR,
   ROCKET_TRAIL_CAP,
   SHELL_PAIRS,
   pick,
   pickKind,
+  pickOrdinaryKind,
   rand,
   type FireworkAuthor,
   type Rocket,
@@ -106,6 +108,10 @@ export function createFireworksEngine(deps: FireworksEngineDeps): FireworksEngin
   let lastPhoebeAt = 0;
   let fallbackMessageClock = 0;
   let openingShowLaunched = false;
+  let finaleTriggered = false;
+  let finaleOpeningEnd = 0;
+  let finaleFrenzyUntil = 0;
+  let finaleChromeNotified = false;
   let wasActive = false;
   let windX = 0;
 
@@ -154,7 +160,7 @@ export function createFireworksEngine(deps: FireworksEngineDeps): FireworksEngin
   };
 
   const resolveOrdinaryTargetX = (preferredX?: number): number => {
-    if (simTime < messagePlayer.getCenterClearUntil()) {
+    if (!finaleTriggered && simTime < messagePlayer.getCenterClearUntil()) {
       if (isMobilePortrait) {
         return Math.random() < 0.5
           ? rand(width * 0.16, width * 0.28)
@@ -261,9 +267,22 @@ export function createFireworksEngine(deps: FireworksEngineDeps): FireworksEngin
     });
   };
 
+  const triggerFinale = () => {
+    if (finaleTriggered) return;
+    finaleTriggered = true;
+    // 在 02:29.15 统一升空，02:30.00 同一帧齐爆；绽放 1s 后进入 21s 狂暴模式（02:52.00 结束）再回落
+    launchFinaleVolley(makeChoreographyContext(), FINALE_FLIGHT_SEC);
+    finaleOpeningEnd = simTime + FINALE_FLIGHT_SEC + 1;
+    finaleFrenzyUntil = simTime + FINALE_FLIGHT_SEC + 22;
+    finaleChromeNotified = false;
+    nextAutoLaunchIn = FINALE_FLIGHT_SEC + 1;
+    lastPhoebeAt = simTime;
+  };
+
   const messagePlayer = createMessagePlayer({
     activeRef,
     onMessagesFinishedRef,
+    onFinaleTrigger: triggerFinale,
     getMessageBounds,
     getViewport,
     getSimTime: () => simTime,
@@ -443,11 +462,27 @@ export function createFireworksEngine(deps: FireworksEngineDeps): FireworksEngin
   document.addEventListener('visibilitychange', handleVisibilityChange);
 
   const stepAutoLaunch = (dt: number) => {
+    if (messagePlayer.isInFinaleQuietWindow()) return;
     const centerClearUntil = messagePlayer.getCenterClearUntil();
+    const inCenterClear = !finaleTriggered && simTime < centerClearUntil;
     const messagesFinished = messagePlayer.isMessagesFinished();
-    const autoLaunchRate = (messagesFinished ? 0.78 : 1) * (isMobilePortrait ? 1.2 : 1);
+    const inFinaleFrenzy = simTime < finaleFrenzyUntil;
+    if (finaleTriggered && !finaleChromeNotified && finaleFrenzyUntil > 0 && !inFinaleFrenzy) {
+      finaleChromeNotified = true;
+      onMessagesFinishedRef.current?.(false);
+    }
+    const autoLaunchRate = inFinaleFrenzy
+      ? isMobilePortrait
+        ? 0.38
+        : 0.24
+      : (messagesFinished ? 0.72 : 1) * (isMobilePortrait ? 1.2 : 1);
 
-    if (simTime >= centerClearUntil && simTime - lastPhoebeAt >= 5) {
+    if (
+      !inCenterClear &&
+      !inFinaleFrenzy &&
+      simTime >= finaleOpeningEnd &&
+      simTime - lastPhoebeAt >= 5
+    ) {
       spawnPhoebeRocket();
       nextAutoLaunchIn = Math.max(nextAutoLaunchIn, rand(1.1, 1.6) * autoLaunchRate);
     }
@@ -455,7 +490,7 @@ export function createFireworksEngine(deps: FireworksEngineDeps): FireworksEngin
     nextAutoLaunchIn -= dt;
     if (nextAutoLaunchIn > 0) return;
 
-    if (simTime < centerClearUntil) {
+    if (inCenterClear) {
       const accentRoll = Math.random();
       const canSpawnPhoebe = simTime - lastPhoebeAt >= 4.5;
 
@@ -521,17 +556,21 @@ export function createFireworksEngine(deps: FireworksEngineDeps): FireworksEngin
     }
 
     const roll = Math.random();
-    if (roll < 0.16) {
+    const phoebeCut = inFinaleFrenzy ? 0 : 0.16;
+    const pairCut = inFinaleFrenzy ? 0.44 : 0.44;
+    const burstCut = inFinaleFrenzy ? 0.86 : 0.6;
+    if (roll < phoebeCut) {
       spawnPhoebeRocket();
       nextAutoLaunchIn = rand(1.3, 1.9) * autoLaunchRate;
-    } else if (roll < 0.44) {
+    } else if (roll < pairCut) {
       const offset = isMobilePortrait ? rand(0.2, 0.3) : rand(0.16, 0.34);
       const ty = isMobilePortrait
         ? rand(height * 0.14, height * 0.38)
         : rand(height * 0.14, height * 0.34);
       const pairRoll = Math.random();
-      const kind: ShellKind =
-        pairRoll < 0.12
+      const kind: ShellKind = inFinaleFrenzy
+        ? pick(['kamuro', 'chrysanthemumPistil', 'silverStrobe', 'goldenPalm'] as const)
+        : pairRoll < 0.12
           ? 'solidHeart'
           : pairRoll < 0.24
             ? 'solidStar'
@@ -558,27 +597,48 @@ export function createFireworksEngine(deps: FireworksEngineDeps): FireworksEngin
         silentLaunch: true,
       });
       nextAutoLaunchIn = rand(1.15, 1.75) * autoLaunchRate;
-    } else if (roll < 0.6) {
-      const burstCount = isMobilePortrait ? 2 : 3;
+    } else if (roll < burstCut) {
+      const burstCount = inFinaleFrenzy
+        ? isMobilePortrait
+          ? 3
+          : Math.random() < 0.5
+            ? 4
+            : 5
+        : isMobilePortrait
+          ? 2
+          : 3;
+      const burstGapMs = inFinaleFrenzy
+        ? isMobilePortrait
+          ? 140
+          : 110
+        : isMobilePortrait
+          ? 240
+          : 190;
       for (let i = 0; i < burstCount; i++) {
         schedule(() => {
-          if (!activeRef.current || simTime < messagePlayer.getCenterClearUntil()) {
+          if (
+            !activeRef.current ||
+            messagePlayer.isInFinaleQuietWindow() ||
+            (!finaleTriggered && simTime < messagePlayer.getCenterClearUntil())
+          ) {
             return;
           }
           spawnRocket({
             targetX: isMobilePortrait
               ? rand(width * 0.18, width * 0.82)
-              : rand(width * 0.15, width * 0.85),
+              : rand(width * 0.12, width * 0.88),
             targetY: isMobilePortrait
               ? rand(height * 0.12, height * 0.44)
-              : rand(height * 0.13, height * 0.38),
-            scale: isMobilePortrait ? rand(1.04, 1.26) : rand(1.12, 1.38),
+              : rand(height * 0.12, height * 0.4),
+            kind: inFinaleFrenzy ? pickOrdinaryKind() : undefined,
+            scale: isMobilePortrait ? rand(1.04, 1.26) : rand(1.12, 1.42),
+            silentLaunch: inFinaleFrenzy && i > 0,
           });
-        }, i * (isMobilePortrait ? 240 : 190));
+        }, i * burstGapMs);
       }
       nextAutoLaunchIn = rand(1.45, 2.1) * autoLaunchRate;
     } else {
-      spawnRocket();
+      spawnRocket(inFinaleFrenzy ? { kind: pickOrdinaryKind() } : undefined);
       nextAutoLaunchIn = rand(0.58, 1.15) * autoLaunchRate;
     }
   };
@@ -600,6 +660,10 @@ export function createFireworksEngine(deps: FireworksEngineDeps): FireworksEngin
       lastPhoebeAt = simTime;
       fallbackMessageClock = 0;
       openingShowLaunched = false;
+      finaleTriggered = false;
+      finaleOpeningEnd = 0;
+      finaleFrenzyUntil = 0;
+      finaleChromeNotified = false;
       const shouldPlayMessages = enableMessagesRef.current;
       messagePlayer.resetOnActivate(shouldPlayMessages);
       const initialTimelineSec = shouldPlayMessages ? getTimelineSec() : 0;
@@ -611,6 +675,10 @@ export function createFireworksEngine(deps: FireworksEngineDeps): FireworksEngin
     } else if (!isActiveNow && wasActive) {
       wasActive = false;
       openingShowLaunched = false;
+      finaleTriggered = false;
+      finaleOpeningEnd = 0;
+      finaleFrenzyUntil = 0;
+      finaleChromeNotified = false;
       clearAllTimers();
       rockets.length = 0;
       shells.clear();

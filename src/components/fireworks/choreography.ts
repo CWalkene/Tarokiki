@@ -9,6 +9,84 @@ export interface ChoreographyContext {
   schedule: (fn: () => void, delayMs: number) => void;
 }
 
+export function launchFinaleVolley(ctx: ChoreographyContext, burstAfterSec: number): void {
+  const { width: w, height: h, isMobilePortrait, spawnRocket } = ctx;
+  // 普通弹 maxAge = flightDuration * 0.96，换算后可令所有礼花在同一帧齐爆
+  const flightDurationOverride = burstAfterSec / 0.96;
+
+  if (isMobilePortrait) {
+    const shells: readonly {
+      sx: number;
+      tx: number;
+      ty: number;
+      kind: ShellKind;
+      ramps: [number, number];
+      scale: number;
+      silentLaunch?: boolean;
+    }[] = [
+      { sx: 0.5, tx: 0.5, ty: 0.13, kind: 'kamuro', ramps: [0, 2], scale: 1.44 },
+      { sx: 0.28, tx: 0.22, ty: 0.2, kind: 'silverStrobe', ramps: [1, 5], scale: 1.12, silentLaunch: true },
+      { sx: 0.72, tx: 0.78, ty: 0.2, kind: 'silverStrobe', ramps: [1, 3], scale: 1.12, silentLaunch: true },
+      { sx: 0.36, tx: 0.32, ty: 0.28, kind: 'goldenPalm', ramps: [0, 6], scale: 1.18, silentLaunch: true },
+      { sx: 0.64, tx: 0.68, ty: 0.28, kind: 'goldenPalm', ramps: [0, 6], scale: 1.18, silentLaunch: true },
+      { sx: 0.22, tx: 0.16, ty: 0.39, kind: 'chrysanthemumPistil', ramps: [2, 0], scale: 1.12, silentLaunch: true },
+      { sx: 0.78, tx: 0.84, ty: 0.39, kind: 'chrysanthemumPistil', ramps: [1, 3], scale: 1.12, silentLaunch: true },
+      { sx: 0.5, tx: 0.5, ty: 0.4, kind: 'senrinCluster', ramps: [0, 2], scale: 1.1, silentLaunch: true },
+    ];
+    for (const s of shells) {
+      spawnRocket({
+        startX: w * s.sx,
+        targetX: w * s.tx,
+        targetY: h * s.ty,
+        kind: s.kind,
+        outerRamp: s.ramps[0],
+        innerRamp: s.ramps[1],
+        scale: s.scale,
+        flightDurationOverride,
+        silentLaunch: s.silentLaunch,
+      });
+    }
+    return;
+  }
+
+  const shells: readonly {
+    sx: number;
+    tx: number;
+    ty: number;
+    kind: ShellKind;
+    ramps: [number, number];
+    scale: number;
+    silentLaunch?: boolean;
+  }[] = [
+    // 上层冠弧
+    { sx: 0.5, tx: 0.5, ty: 0.15, kind: 'kamuro', ramps: [0, 2], scale: 1.56 },
+    { sx: 0.29, tx: 0.24, ty: 0.17, kind: 'silverStrobe', ramps: [1, 5], scale: 1.22, silentLaunch: true },
+    { sx: 0.71, tx: 0.76, ty: 0.17, kind: 'silverStrobe', ramps: [1, 3], scale: 1.22, silentLaunch: true },
+    { sx: 0.4, tx: 0.37, ty: 0.18, kind: 'goldenPalm', ramps: [0, 6], scale: 1.28, silentLaunch: true },
+    { sx: 0.6, tx: 0.63, ty: 0.18, kind: 'goldenPalm', ramps: [0, 6], scale: 1.28, silentLaunch: true },
+    // 下层宽幅展开
+    { sx: 0.16, tx: 0.12, ty: 0.31, kind: 'chrysanthemumPistil', ramps: [2, 0], scale: 1.28, silentLaunch: true },
+    { sx: 0.84, tx: 0.88, ty: 0.31, kind: 'chrysanthemumPistil', ramps: [1, 3], scale: 1.28, silentLaunch: true },
+    { sx: 0.33, tx: 0.29, ty: 0.33, kind: 'chrysanthemumPistil', ramps: [5, 0], scale: 1.24, silentLaunch: true },
+    { sx: 0.67, tx: 0.71, ty: 0.33, kind: 'chrysanthemumPistil', ramps: [3, 1], scale: 1.24, silentLaunch: true },
+    { sx: 0.46, tx: 0.44, ty: 0.35, kind: 'senrinCluster', ramps: [0, 2], scale: 1.22, silentLaunch: true },
+    { sx: 0.54, tx: 0.56, ty: 0.35, kind: 'senrinCluster', ramps: [1, 5], scale: 1.22, silentLaunch: true },
+  ];
+  for (const s of shells) {
+    spawnRocket({
+      startX: w * s.sx,
+      targetX: w * s.tx,
+      targetY: h * s.ty,
+      kind: s.kind,
+      outerRamp: s.ramps[0],
+      innerRamp: s.ramps[1],
+      scale: s.scale,
+      flightDurationOverride,
+      silentLaunch: s.silentLaunch,
+    });
+  }
+}
+
 export function launchOpeningShow(ctx: ChoreographyContext): void {
   const { width: w, height: h, isMobilePortrait, isActive, spawnRocket, schedule } = ctx;
 
