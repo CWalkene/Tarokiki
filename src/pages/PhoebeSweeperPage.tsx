@@ -46,6 +46,8 @@ import {
   playSweeperFlagSound,
   playSweeperRevealSound,
   playSweeperWinSound,
+  releaseSweeperAudioSession,
+  warmUpSweeperAudio,
 } from '../utils/phoebeSweeperAudio';
 import { phoebeVoice } from '../utils/phoebeVoice';
 import { useSiteConfig } from '../utils/siteConfig';
@@ -184,6 +186,7 @@ export const PhoebeSweeperPage: React.FC = () => {
     phoebeVoice.preloadIntro();
     return () => {
       clearLongPress();
+      releaseSweeperAudioSession();
       if (didSpeakRef.current) {
         phoebeVoice.stop();
         didSpeakRef.current = false;
@@ -211,7 +214,7 @@ export const PhoebeSweeperPage: React.FC = () => {
   }, [isPressingCell]);
 
   const applyActionResult = useCallback(
-    (result: SweeperActionResult) => {
+    (result: SweeperActionResult, fromUserGesture = true) => {
       if (!result.changed) return;
       setBoard(result.board);
 
@@ -239,7 +242,7 @@ export const PhoebeSweeperPage: React.FC = () => {
       if (result.toggledFlag) {
         const placed = result.board.flaggedCount > boardRef.current.flaggedCount;
         triggerHaptic(12);
-        playSweeperFlagSound(placed, mutedRef.current);
+        playSweeperFlagSound(placed, mutedRef.current, fromUserGesture);
         return;
       }
 
@@ -254,6 +257,9 @@ export const PhoebeSweeperPage: React.FC = () => {
     (nextDifficultyId: SweeperDifficultyId = difficultyId) => {
       clearLongPress();
       resetRoundState();
+      if (!mutedRef.current) {
+        warmUpSweeperAudio();
+      }
       longPressFiredIndexRef.current = null;
       const diff = getSweeperDifficulty(nextDifficultyId);
       setDifficultyId(diff.id);
@@ -272,10 +278,14 @@ export const PhoebeSweeperPage: React.FC = () => {
     mutedRef.current = next;
     saveSweeperMuted(next);
     setMuted(next);
-    if (next && didSpeakRef.current) {
-      phoebeVoice.stop();
-      didSpeakRef.current = false;
-    } else if (!next) {
+    if (next) {
+      releaseSweeperAudioSession();
+      if (didSpeakRef.current) {
+        phoebeVoice.stop();
+        didSpeakRef.current = false;
+      }
+    } else {
+      warmUpSweeperAudio();
       phoebeVoice.preloadIntro();
     }
   }, []);
@@ -322,6 +332,9 @@ export const PhoebeSweeperPage: React.FC = () => {
 
   const handleCellPointerDown = useCallback(
     (e: React.PointerEvent<HTMLButtonElement>, cell: SweeperCell) => {
+      if (!mutedRef.current) {
+        warmUpSweeperAudio();
+      }
       if (boardRef.current.status === 'won' || boardRef.current.status === 'lost') return;
 
       if (e.pointerType === 'mouse' && e.button === 0 && !cell.revealed && !cell.flagged) {
@@ -336,7 +349,7 @@ export const PhoebeSweeperPage: React.FC = () => {
           longPressTimerRef.current = null;
           longPressStartRef.current = null;
           longPressFiredIndexRef.current = cell.index;
-          applyActionResult(toggleSweeperFlag(boardRef.current, cell.index));
+          applyActionResult(toggleSweeperFlag(boardRef.current, cell.index), false);
         }, LONG_PRESS_MS);
       }
     },
