@@ -2,6 +2,9 @@
 
 为 **Tarokiki** 打造的个人专题站。站点采用纯静态架构，零海外字体与第三方 CDN 依赖，绑定域名 `tarokiki.cn` 。
 
+- **主站**：https://tarokiki.cn
+- **备用站（Cloudflare Workers）**：https://tarokiki.cwalkene.workers.dev
+
 > **版权说明**：站内所有音乐、歌词、演出影像及视觉物料版权均归 Tarokiki 及原版权方所有。
 
 ---
