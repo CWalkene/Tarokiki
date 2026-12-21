@@ -15,6 +15,11 @@ import {
 const TOP_LIMIT = 100;
 const MAX_EXACT_RANK = 999;
 const MAX_ELAPSED_SECONDS = 999;
+const MIN_ELAPSED_SECONDS_BY_DIFFICULTY = {
+  easy: 1,
+  medium: 3,
+  hard: 5,
+};
 const VALID_DIFFICULTIES = new Set(['easy', 'medium', 'hard']);
 
 const getRateLimiter = createSlidingWindowLimiter({
@@ -202,7 +207,7 @@ export async function handleSweeperLeaderboardRequest(request, env, options) {
       return jsonResponse({ difficulty, entries, player }, 200);
     }
 
-    if (!isAllowedOrigin(request, env)) {
+    if (!isAllowedOrigin(request, env, { requireSource: true })) {
       return jsonResponse({ error: 'forbidden-origin' }, 403);
     }
 
@@ -250,11 +255,12 @@ export async function handleSweeperLeaderboardRequest(request, env, options) {
     }
 
     const rawSeconds = body?.elapsedSeconds;
+    const minSeconds = MIN_ELAPSED_SECONDS_BY_DIFFICULTY[difficulty] ?? 1;
     if (
       typeof rawSeconds !== 'number' ||
       !Number.isFinite(rawSeconds) ||
       !Number.isInteger(rawSeconds) ||
-      rawSeconds < 0 ||
+      rawSeconds < minSeconds ||
       rawSeconds > MAX_ELAPSED_SECONDS
     ) {
       return jsonResponse({ error: 'invalid-time' }, 400);

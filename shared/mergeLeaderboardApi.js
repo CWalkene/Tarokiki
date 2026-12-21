@@ -15,6 +15,8 @@ import {
 
 const TOP_LIMIT = 100;
 const MAX_EXACT_RANK = 999;
+// 公开提交上限独立于管理端 MAX_SCORE：单次双 Lv.9 消除理论约 1200–2500 分，30000 足以覆盖超长耐力局
+const MAX_SUBMIT_SCORE = 30000;
 
 const getRateLimiter = createSlidingWindowLimiter({
   maxRequests: 30,
@@ -180,7 +182,7 @@ export async function handleMergeLeaderboardRequest(request, env, options) {
     }
 
     // POST：校验来源、Content-Type、速率限制、动态开关、昵称和分数后通过数据库原子 RPC 更新
-    if (!isAllowedOrigin(request, env)) {
+    if (!isAllowedOrigin(request, env, { requireSource: true })) {
       return jsonResponse({ error: 'forbidden-origin' }, 403);
     }
 
@@ -223,12 +225,13 @@ export async function handleMergeLeaderboardRequest(request, env, options) {
     }
 
     const rawScore = body?.score;
+    const scoreCap = Math.min(MAX_SCORE, MAX_SUBMIT_SCORE);
     if (
       typeof rawScore !== 'number' ||
       !Number.isFinite(rawScore) ||
       !Number.isInteger(rawScore) ||
       rawScore <= 0 ||
-      rawScore > MAX_SCORE
+      rawScore > scoreCap
     ) {
       return jsonResponse({ error: 'invalid-score' }, 400);
     }

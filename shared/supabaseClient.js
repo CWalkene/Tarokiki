@@ -47,17 +47,15 @@ function getEnvAllowedOriginSet(env) {
   return { exactOrigins, exactHosts };
 }
 
-export function isAllowedOrigin(request, env) {
-  const origin = request.headers.get('Origin');
-  if (!origin) return true;
-  let originUrl;
+function isAllowedSourceHeader(rawSource, request, env) {
+  let sourceUrl;
   try {
-    originUrl = new URL(origin);
+    sourceUrl = new URL(rawSource);
   } catch {
     return false;
   }
-  if (originUrl.origin === 'null') return false;
-  if (originUrl.protocol !== 'https:' && originUrl.protocol !== 'http:') return false;
+  if (sourceUrl.origin === 'null') return false;
+  if (sourceUrl.protocol !== 'https:' && sourceUrl.protocol !== 'http:') return false;
 
   let reqUrl = null;
   try {
@@ -67,30 +65,42 @@ export function isAllowedOrigin(request, env) {
   }
 
   // 同源请求始终放行（覆盖主域名与本项目各预览部署域名的同源调用）
-  if (reqUrl && originUrl.origin === reqUrl.origin) {
+  if (reqUrl && sourceUrl.origin === reqUrl.origin) {
     return true;
   }
 
   // 仅当服务端本身运行在本地回环地址时才放行本地跨端口开发请求
-  if (LOCAL_HOSTS.has(originUrl.hostname)) {
+  if (LOCAL_HOSTS.has(sourceUrl.hostname)) {
     return Boolean(reqUrl && LOCAL_HOSTS.has(reqUrl.hostname));
   }
 
-  if (originUrl.protocol !== 'https:') {
+  if (sourceUrl.protocol !== 'https:') {
     return false;
   }
 
-  if (ALLOWED_ORIGIN_HOSTS.has(originUrl.hostname)) {
+  if (ALLOWED_ORIGIN_HOSTS.has(sourceUrl.hostname)) {
     return true;
   }
 
   const extra = getEnvAllowedOriginSet(env);
   if (extra) {
-    if (extra.exactOrigins.has(originUrl.origin)) return true;
-    if (extra.exactHosts.has(originUrl.hostname.toLowerCase())) return true;
+    if (extra.exactOrigins.has(sourceUrl.origin)) return true;
+    if (extra.exactHosts.has(sourceUrl.hostname.toLowerCase())) return true;
   }
 
   return false;
+}
+
+export function isAllowedOrigin(request, env, options = {}) {
+  const origin = request.headers.get('Origin');
+  if (origin) {
+    return isAllowedSourceHeader(origin, request, env);
+  }
+  if (options?.requireSource) {
+    const referer = request.headers.get('Referer');
+    return referer ? isAllowedSourceHeader(referer, request, env) : false;
+  }
+  return true;
 }
 
 export function hasJsonContentType(request) {

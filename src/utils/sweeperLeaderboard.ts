@@ -400,7 +400,7 @@ export async function submitSweeperTime(
     return { status: 'invalid-name', reason: check.reason };
   }
   const name = check.name;
-  const elapsedSeconds = Math.max(0, Math.min(999, Math.floor(rawSeconds)));
+  const elapsedSeconds = Math.max(1, Math.min(999, Math.floor(rawSeconds)));
 
   if (import.meta.env.DEV && getDevLeaderboardMode() === 'mock') {
     return submitMockTime(difficulty, name, elapsedSeconds);

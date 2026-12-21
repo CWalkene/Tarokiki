@@ -77,6 +77,12 @@ function formatCounter(value: number): string {
   return String(Math.min(999, value)).padStart(3, '0');
 }
 
+function computeElapsedSeconds(startedAt: number | null, minSeconds = 0): number {
+  if (startedAt === null) return minSeconds;
+  const elapsed = Math.floor((performance.now() - startedAt) / 1000);
+  return Math.max(minSeconds, Math.min(999, elapsed));
+}
+
 export const PhoebeSweeperPage: React.FC = () => {
   const { isEn, t } = useLocale();
   const { setDucking } = useRadioActions();
@@ -115,6 +121,7 @@ export const PhoebeSweeperPage: React.FC = () => {
   boardRef.current = board;
   const elapsedRef = useRef(0);
   elapsedRef.current = elapsedSeconds;
+  const startedAtRef = useRef<number | null>(null);
   const mutedRef = useRef(muted);
   mutedRef.current = muted;
   const didSpeakRef = useRef(false);
@@ -203,10 +210,24 @@ export const PhoebeSweeperPage: React.FC = () => {
 
   useEffect(() => {
     if (board.status !== 'playing') return;
-    const timer = window.setInterval(() => {
-      setElapsedSeconds((prev) => (prev >= 999 ? 999 : prev + 1));
-    }, 1000);
-    return () => window.clearInterval(timer);
+    if (startedAtRef.current === null) {
+      startedAtRef.current = performance.now();
+    }
+    const syncElapsed = () => {
+      const next = computeElapsedSeconds(startedAtRef.current, 0);
+      elapsedRef.current = next;
+      setElapsedSeconds((prev) => (prev === next ? prev : next));
+    };
+    // 用单调时钟差值替代累加计数，防止后台标签页 setInterval 节流变相停表
+    const timer = window.setInterval(syncElapsed, 250);
+    const handleVisibilityChange = () => {
+      if (!document.hidden) syncElapsed();
+    };
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+    };
   }, [board.status]);
 
   useEffect(() => {
@@ -223,9 +244,21 @@ export const PhoebeSweeperPage: React.FC = () => {
   const applyActionResult = useCallback(
     (result: SweeperActionResult, fromUserGesture = true) => {
       if (!result.changed) return;
+      const prevBoard = boardRef.current;
+      if (prevBoard.status === 'idle' && result.board.status === 'playing') {
+        startedAtRef.current = performance.now();
+        elapsedRef.current = 0;
+        setElapsedSeconds(0);
+      }
       setBoard(result.board);
 
       if (result.hitMine) {
+        if (startedAtRef.current !== null) {
+          const finalTime = computeElapsedSeconds(startedAtRef.current, 0);
+          startedAtRef.current = null;
+          elapsedRef.current = finalTime;
+          setElapsedSeconds(finalTime);
+        }
         setIsShaking(true);
         triggerHaptic(48);
         playSweeperHitSound(mutedRef.current);
@@ -234,7 +267,10 @@ export const PhoebeSweeperPage: React.FC = () => {
       }
 
       if (result.won) {
-        const finalTime = elapsedRef.current;
+        const finalTime = computeElapsedSeconds(startedAtRef.current, 1);
+        startedAtRef.current = null;
+        elapsedRef.current = finalTime;
+        setElapsedSeconds(finalTime);
         const diffId = result.board.difficulty.id;
         const prevBest = loadSweeperBestTimes()[diffId];
         saveSweeperBestTime(diffId, finalTime);
@@ -248,7 +284,7 @@ export const PhoebeSweeperPage: React.FC = () => {
       }
 
       if (result.toggledFlag) {
-        const placed = result.board.flaggedCount > boardRef.current.flaggedCount;
+        const placed = result.board.flaggedCount > prevBoard.flaggedCount;
         triggerHaptic(12);
         playSweeperFlagSound(placed, mutedRef.current, fromUserGesture);
         return;
@@ -269,6 +305,8 @@ export const PhoebeSweeperPage: React.FC = () => {
         warmUpSweeperAudio();
       }
       longPressFiredIndexRef.current = null;
+      startedAtRef.current = null;
+      elapsedRef.current = 0;
       const diff = getSweeperDifficulty(nextDifficultyId);
       setDifficultyId(diff.id);
       setBoard(createSweeperBoard(diff));
