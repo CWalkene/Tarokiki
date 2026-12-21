@@ -837,15 +837,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
 
             <div className="flex flex-col gap-3 border-t border-[var(--color-line)] pt-6 text-xs text-[var(--color-ink-mute)] md:flex-row md:items-center md:justify-between">
               <p className="script text-2xl leading-none text-[var(--color-rose)]">
-                By{' '}
-                <a
-                  href="https://github.com/CWalkene/Tarokiki"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="link-soft transition-colors hover:text-[var(--color-rose-deep)]"
-                >
-                  CWalkene
-                </a>
+                By CWalkene
               </p>
               <p className="script text-2xl leading-none text-[var(--color-rose)]">
                 For{' '}
