@@ -44,6 +44,7 @@ import {
 } from '../utils/phoebeSweeper';
 import {
   playSweeperFlagSound,
+  playSweeperHitSound,
   playSweeperRevealSound,
   playSweeperWinSound,
   releaseSweeperAudioSession,
@@ -227,6 +228,7 @@ export const PhoebeSweeperPage: React.FC = () => {
       if (result.hitMine) {
         setIsShaking(true);
         triggerHaptic(48);
+        playSweeperHitSound(mutedRef.current);
         shoutWaFeibi();
         return;
       }
