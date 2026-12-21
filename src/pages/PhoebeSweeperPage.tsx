@@ -507,8 +507,18 @@ export const PhoebeSweeperPage: React.FC = () => {
         <div
           role="group"
           aria-label={t.phoebeSweeper.difficultyAriaLabel}
-          className="glass-card inline-flex items-center gap-1 rounded-full p-1"
+          className="glass-card relative inline-grid grid-cols-3 items-center rounded-full p-1 select-none"
         >
+          <span
+            aria-hidden="true"
+            className="pointer-events-none absolute top-1 bottom-1 left-1 w-[calc((100%-8px)/3)] rounded-full bg-gradient-to-r from-[var(--color-rose)] to-[var(--color-violet)] shadow-sm transition-transform duration-300 ease-[cubic-bezier(0.22,1.18,0.36,1)] motion-reduce:transition-none"
+            style={{
+              transform: `translate3d(${Math.max(
+                0,
+                SWEEPER_DIFFICULTIES.findIndex((d) => d.id === difficultyId),
+              ) * 100}%, 0, 0)`,
+            }}
+          />
           {SWEEPER_DIFFICULTIES.map((diff) => {
             const active = diff.id === difficultyId;
             return (
@@ -517,9 +527,9 @@ export const PhoebeSweeperPage: React.FC = () => {
                 type="button"
                 aria-pressed={active}
                 onClick={() => startNewGame(diff.id)}
-                className={`cursor-pointer whitespace-nowrap rounded-full px-3.5 py-1.5 text-xs font-medium transition-all ${
+                className={`relative z-10 cursor-pointer whitespace-nowrap rounded-full px-3.5 py-1.5 text-xs font-medium transition-colors duration-200 ${
                   active
-                    ? 'bg-gradient-to-r from-[var(--color-rose)] to-[var(--color-violet)] text-white shadow-sm'
+                    ? 'text-white'
                     : 'text-[var(--color-ink-soft)] hover:text-[var(--color-ink)]'
                 }`}
               >
@@ -854,13 +864,21 @@ export const PhoebeSweeperPage: React.FC = () => {
                   aria-checked={inputMode === 'flag'}
                   aria-label={t.phoebeSweeper.modeAriaLabel}
                   onClick={() => setInputMode((prev) => (prev === 'dig' ? 'flag' : 'dig'))}
-                  className="inline-flex cursor-pointer items-center gap-0.5 rounded-full border border-[var(--color-line)] bg-white/70 p-0.5 transition-colors hover:border-[var(--color-rose)]/55"
+                  className="relative inline-grid cursor-pointer grid-cols-2 items-center rounded-full border border-[var(--color-line)] bg-white/70 p-0.5 select-none transition-colors hover:border-[var(--color-rose)]/55"
                 >
                   <span
                     aria-hidden="true"
-                    className={`pointer-events-none inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-medium transition-all ${
+                    className={`pointer-events-none absolute top-0.5 bottom-0.5 left-0.5 w-[calc((100%-4px)/2)] rounded-full shadow-xs transition-[transform,background-color] duration-300 ease-[cubic-bezier(0.22,1.18,0.36,1)] motion-reduce:transition-none ${
+                      inputMode === 'flag'
+                        ? 'translate-x-full bg-[var(--color-rose-deep)]'
+                        : 'translate-x-0 bg-[var(--color-ink)]'
+                    }`}
+                  />
+                  <span
+                    aria-hidden="true"
+                    className={`pointer-events-none relative z-10 inline-flex items-center justify-center gap-1 rounded-full px-2.5 py-1 text-xs font-medium transition-colors duration-200 ${
                       inputMode === 'dig'
-                        ? 'bg-[var(--color-ink)] text-white shadow-xs'
+                        ? 'text-white'
                         : 'text-[var(--color-ink-soft)]'
                     }`}
                   >
@@ -869,9 +887,9 @@ export const PhoebeSweeperPage: React.FC = () => {
                   </span>
                   <span
                     aria-hidden="true"
-                    className={`pointer-events-none inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-medium transition-all ${
+                    className={`pointer-events-none relative z-10 inline-flex items-center justify-center gap-1 rounded-full px-2.5 py-1 text-xs font-medium transition-colors duration-200 ${
                       inputMode === 'flag'
-                        ? 'bg-[var(--color-rose-deep)] text-white shadow-xs'
+                        ? 'text-white'
                         : 'text-[var(--color-ink-soft)]'
                     }`}
                   >

@@ -159,8 +159,18 @@ const SweeperLeaderboardPanelInner: React.FC<SweeperLeaderboardPanelProps> = ({
           <div
             role="tablist"
             aria-label={t.phoebeSweeper.difficultyAriaLabel}
-            className="grid grid-cols-3 gap-1 rounded-full border border-[var(--color-line)]/80 bg-white/65 p-0.5"
+            className="relative grid grid-cols-3 rounded-full border border-[var(--color-line)]/80 bg-white/65 p-0.5 select-none"
           >
+            <span
+              aria-hidden="true"
+              className="pointer-events-none absolute top-0.5 bottom-0.5 left-0.5 w-[calc((100%-4px)/3)] rounded-full bg-gradient-to-r from-[var(--color-rose)] to-[var(--color-violet)] shadow-xs transition-transform duration-300 ease-[cubic-bezier(0.22,1.18,0.36,1)] motion-reduce:transition-none"
+              style={{
+                transform: `translate3d(${Math.max(
+                  0,
+                  SWEEPER_DIFFICULTIES.findIndex((d) => d.id === difficulty),
+                ) * 100}%, 0, 0)`,
+              }}
+            />
             {SWEEPER_DIFFICULTIES.map((diff) => {
               const active = diff.id === difficulty;
               return (
@@ -170,9 +180,9 @@ const SweeperLeaderboardPanelInner: React.FC<SweeperLeaderboardPanelProps> = ({
                   role="tab"
                   aria-selected={active}
                   onClick={() => onSelectDifficulty(diff.id)}
-                  className={`cursor-pointer whitespace-nowrap rounded-full px-2 py-1 text-[11px] font-medium transition-all ${
+                  className={`relative z-10 cursor-pointer whitespace-nowrap rounded-full px-2 py-1 text-[11px] font-medium transition-colors duration-200 ${
                     active
-                      ? 'bg-gradient-to-r from-[var(--color-rose)] to-[var(--color-violet)] text-white shadow-xs'
+                      ? 'text-white'
                       : 'text-[var(--color-ink-soft)] hover:text-[var(--color-ink)]'
                   }`}
                 >
