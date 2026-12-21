@@ -327,6 +327,7 @@ export interface TranslationDictionary {
       finaleSoundLabel: (enabled: boolean) => string;
       syncNow: string;
       restoreRealTime: string;
+      launchPaperPlane: string;
     };
   };
   about: {
@@ -756,6 +757,7 @@ export const TRANSLATIONS: Record<Locale, TranslationDictionary> = {
         finaleSoundLabel: (enabled) => `到点烟花音效 ${enabled ? '开' : '关'}`,
         syncNow: '立即校时',
         restoreRealTime: '恢复真实时间',
+        launchPaperPlane: '发射纸飞机烟花',
       },
     },
     about: {
@@ -1211,6 +1213,7 @@ export const TRANSLATIONS: Record<Locale, TranslationDictionary> = {
         finaleSoundLabel: (enabled) => `Finale SFX ${enabled ? 'On' : 'Off'}`,
         syncNow: 'Sync Clock',
         restoreRealTime: 'Restore Real Time',
+        launchPaperPlane: 'Launch Paper Plane',
       },
     },
     about: {

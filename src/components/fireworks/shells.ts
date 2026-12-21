@@ -1,4 +1,5 @@
 import type React from 'react';
+import { PAPER_PLANE_FIREWORK_POINTS } from '../../data/paperPlaneFireworkPattern';
 import { PHOEBE_FIREWORK_POINTS } from '../../data/phoebeFireworkPattern';
 import type { FireworkSoundEngine } from '../../utils/fireworkAudio';
 import { clamp } from '../../utils/random';
@@ -285,21 +286,93 @@ export function createShellSystem(deps: ShellSystemDeps): ShellSystem {
       return;
     }
 
-    if (kind === 'phoebe') {
+    if (kind === 'paperPlane') {
       if (!r.silentBurst) {
-        soundEngineRef.current?.playBurst(pan, 1.32);
+        soundEngineRef.current?.playBurst(pan, Math.max(1.05, scale));
       }
 
-      const spanPx = isMobilePortrait
-        ? Math.min(width * 0.66, height * 0.34, 240)
-        : Math.min(width * 0.34, height * 0.44, 300);
+      const spanPx = (isMobilePortrait ? 128 : 174) * scale;
+
+      glows.push({
+        x,
+        y,
+        radius: spanPx * 0.72,
+        rampIdx: 12,
+        alpha: 0.46,
+        age: 0,
+        life: 0.38,
+        isCore: false,
+      });
+      glows.push({
+        x,
+        y,
+        radius: spanPx * 0.28,
+        rampIdx: 1,
+        alpha: 0.54,
+        age: 0,
+        life: 0.19,
+        isCore: true,
+      });
+
+      const dragPerFrame = 0.888;
+      const decayPerSec = -60 * Math.log(dragPerFrame);
+      const tilt = rand(-0.14, 0.14);
+      const cosT = Math.cos(tilt);
+      const sinT = Math.sin(tilt);
+      const baseRadius = isMobilePortrait ? 2.05 : 2.45;
+      const jitter = Math.max(0.35, spanPx * 0.0022);
+
+      for (const [px, py, ptRamp, sizeScale] of PAPER_PLANE_FIREWORK_POINTS) {
+        const rx = px * cosT - py * sinT;
+        const ry = px * sinT + py * cosT;
+        const targetDx = rx * spanPx + rand(-jitter, jitter);
+        const targetDy = ry * spanPx + rand(-jitter, jitter);
+        const ptRadius = baseRadius * sizeScale;
+        makeSpark(
+          {
+            x,
+            y,
+            vx: targetDx * decayPerSec,
+            vy: targetDy * decayPerSec,
+            depth: rand(-0.16, 0.2),
+            rampIdx: ptRamp,
+            age: 0,
+            life: 2.55 + rand(-0.22, 0.28),
+            glowRadius: rand(ptRadius * 0.9, ptRadius * 1.12),
+            drag: dragPerFrame,
+            gravity: isMobilePortrait ? 7 : 9.5,
+            strobe: Math.random() < 0.26,
+            strobePhase: rand(0, Math.PI * 2),
+            shedEmbers: false,
+            splitAt: 0,
+            subRamp: 0,
+            isPattern: true,
+            patternHaloScale: isMobilePortrait ? 2.4 : 2.32,
+            trailInterval: 0.022,
+          },
+          true,
+        );
+      }
+      return;
+    }
+
+    if (kind === 'phoebe') {
+      const spanScale = r.patternScale ?? 1;
+      if (!r.silentBurst) {
+        soundEngineRef.current?.playBurst(pan, spanScale < 1 ? 0.85 + 0.47 * spanScale : 1.32);
+      }
+
+      const spanPx =
+        (isMobilePortrait
+          ? Math.min(width * 0.66, height * 0.34, 240)
+          : Math.min(width * 0.34, height * 0.44, 300)) * spanScale;
 
       glows.push({
         x,
         y,
         radius: spanPx * 0.72,
         rampIdx: 10,
-        alpha: 0.4,
+        alpha: spanScale < 1 ? 0.34 : 0.4,
         age: 0,
         life: 0.38,
         isCore: false,
@@ -309,7 +382,7 @@ export function createShellSystem(deps: ShellSystemDeps): ShellSystem {
         y,
         radius: spanPx * 0.3,
         rampIdx: 11,
-        alpha: 0.5,
+        alpha: spanScale < 1 ? 0.42 : 0.5,
         age: 0,
         life: 0.2,
         isCore: true,
@@ -320,7 +393,8 @@ export function createShellSystem(deps: ShellSystemDeps): ShellSystem {
       const tilt = rand(-0.06, 0.06);
       const cosT = Math.cos(tilt);
       const sinT = Math.sin(tilt);
-      const baseRadius = isMobilePortrait ? 2.05 : 2.45;
+      const radiusFactor = spanScale < 1 ? Math.max(0.62, Math.sqrt(spanScale)) : 1;
+      const baseRadius = (isMobilePortrait ? 2.05 : 2.45) * radiusFactor;
       const jitter = Math.max(0.35, spanPx * 0.0018);
 
       for (const [px, py, ptRamp, sizeScale] of PHOEBE_FIREWORK_POINTS) {

@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from
 import {
   RefreshCw,
   RotateCcw,
+  Send,
   Sparkles,
   Volume2,
   VolumeX,
@@ -786,6 +787,11 @@ export const NewYearCountdownTool: React.FC = () => {
     manualSyncRef.current?.();
   }, []);
 
+  const handleLaunchPaperPlane = useCallback(() => {
+    fireworksRef.current?.unlockAudio(false);
+    fireworksRef.current?.launchPaperPlane();
+  }, []);
+
   return (
     <>
       <FireworksCanvas
@@ -798,6 +804,22 @@ export const NewYearCountdownTool: React.FC = () => {
         getElapsedSec={getElapsedSec}
         onMessagesFinished={handleMessagesFinished}
       />
+
+      {debugMode && (
+        <div
+          data-no-firework="true"
+          className="fixed bottom-[calc(1rem+env(safe-area-inset-bottom,0px))] left-[calc(1rem+env(safe-area-inset-left,0px))] z-40 sm:bottom-6 sm:left-6"
+        >
+          <button
+            type="button"
+            onClick={handleLaunchPaperPlane}
+            className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-[#66d4ff]/45 bg-[#0b182c]/72 px-3.5 py-2 text-xs font-medium text-[#dff6ff] shadow-[0_0_20px_-8px_rgba(102,212,255,0.55)] backdrop-blur-md transition-all hover:border-[#66d4ff]/75 hover:bg-[#102644]/85 active:scale-95"
+          >
+            <Send className="h-3.5 w-3.5 text-[#7ce0ff]" />
+            <span>{t.countdown.debug.launchPaperPlane}</span>
+          </button>
+        </div>
+      )}
 
       <section
         aria-label={t.countdown.sectionAriaLabel}

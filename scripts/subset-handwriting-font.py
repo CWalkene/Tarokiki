@@ -22,7 +22,7 @@ FOOTER_SUBSET_TEXT = "".join(
 
 
 def collect_firework_chars() -> str:
-    chars: set[str] = set("—-—·，。！？、；：～ ")
+    chars: set[str] = set("—-—·，。！？、；：～ 能遇见你，遇见大家，真的很幸运。")
     if FIREWORK_MESSAGES_JSON.exists():
         data = json.loads(FIREWORK_MESSAGES_JSON.read_text(encoding="utf-8"))
         if isinstance(data, list):

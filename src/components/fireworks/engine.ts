@@ -36,6 +36,7 @@ export interface FireworksEngineDeps {
 
 export interface FireworksEngineController {
   launchAt: (clientX: number, clientY: number) => void;
+  launchPaperPlane: () => void;
   wakeLoop: () => void;
   dispose: () => void;
 }
@@ -197,11 +198,13 @@ export function createFireworksEngine(deps: FireworksEngineDeps): FireworksEngin
         ? ([7, 7] as const)
         : kind === 'solidStar'
           ? ([0, 8] as const)
-          : kind === 'kamuro' || kind === 'goldenPalm'
-            ? SHELL_PAIRS[0]
-            : kind === 'silverStrobe'
-              ? SHELL_PAIRS[1]
-              : pick(SHELL_PAIRS);
+          : kind === 'paperPlane'
+            ? ([12, 1] as const)
+            : kind === 'kamuro' || kind === 'goldenPalm'
+              ? SHELL_PAIRS[0]
+              : kind === 'silverStrobe'
+                ? SHELL_PAIRS[1]
+                : pick(SHELL_PAIRS);
 
     const outerRamp = options?.outerRamp ?? defaultOuter;
     const innerRamp = options?.innerRamp ?? defaultInner;
@@ -251,6 +254,7 @@ export function createFireworksEngine(deps: FireworksEngineDeps): FireworksEngin
       glyphPoints: options?.glyphPoints,
       glyphSpanPx: options?.glyphSpanPx,
       glyphHoldSec: options?.glyphHoldSec,
+      patternScale: options?.patternScale,
       silentBurst: options?.silentBurst,
       isMotto: options?.isMotto,
       onBurst: options?.onBurst,
@@ -299,6 +303,22 @@ export function createFireworksEngine(deps: FireworksEngineDeps): FireworksEngin
       targetX: clampedX,
       targetY: clampedY,
       scale: isMobilePortrait ? rand(1.06, 1.32) : rand(1.18, 1.48),
+    });
+    wakeLoop();
+  };
+
+  const launchPaperPlane = () => {
+    spawnRocket({
+      kind: 'paperPlane',
+      targetX: isMobilePortrait
+        ? rand(width * 0.34, width * 0.66)
+        : rand(width * 0.32, width * 0.68),
+      targetY: isMobilePortrait
+        ? rand(height * 0.2, height * 0.36)
+        : rand(height * 0.2, height * 0.38),
+      outerRamp: 12,
+      innerRamp: 1,
+      scale: isMobilePortrait ? 1.18 : 1.32,
     });
     wakeLoop();
   };
@@ -436,49 +456,88 @@ export function createFireworksEngine(deps: FireworksEngineDeps): FireworksEngin
     if (nextAutoLaunchIn > 0) return;
 
     if (simTime < centerClearUntil) {
+      const accentRoll = Math.random();
+      const canSpawnPhoebe = simTime - lastPhoebeAt >= 4.5;
+
       if (isMobilePortrait) {
         const pos = pickPortraitAccentPos();
+        const kind: ShellKind =
+          accentRoll < 0.46
+            ? 'peonyClassic'
+            : accentRoll < 0.74
+              ? 'silverStrobe'
+              : accentRoll < 0.9
+                ? 'paperPlane'
+                : canSpawnPhoebe
+                  ? 'phoebe'
+                  : 'silverStrobe';
+        if (kind === 'phoebe') lastPhoebeAt = simTime;
         spawnRocket({
           startX: pos.x,
           targetX: pos.x,
           targetY: pos.y,
-          kind: Math.random() < 0.35 ? 'silverStrobe' : 'peonyClassic',
-          scale: 0.72,
+          kind,
+          outerRamp: kind === 'paperPlane' ? 12 : kind === 'phoebe' ? 10 : undefined,
+          innerRamp: kind === 'paperPlane' ? 1 : kind === 'phoebe' ? 11 : undefined,
+          scale: kind === 'paperPlane' ? 1.05 : 0.72,
+          patternScale: kind === 'phoebe' ? 0.4 : undefined,
           silentLaunch: true,
         });
-        nextAutoLaunchIn = rand(1.15, 1.75) * (messagesFinished ? 0.78 : 1);
+        nextAutoLaunchIn = rand(0.9, 1.4) * (messagesFinished ? 0.78 : 1);
       } else {
-        const sideX =
-          Math.random() < 0.5 ? rand(width * 0.06, width * 0.11) : rand(width * 0.89, width * 0.94);
+        const kind: ShellKind =
+          accentRoll < 0.46
+            ? 'peonyClassic'
+            : accentRoll < 0.7
+              ? 'silverStrobe'
+              : accentRoll < 0.88
+                ? 'paperPlane'
+                : canSpawnPhoebe
+                  ? 'phoebe'
+                  : 'peonyClassic';
+        const isShapedAccent = kind === 'paperPlane' || kind === 'phoebe';
+        if (kind === 'phoebe') lastPhoebeAt = simTime;
+        const sideX = isShapedAccent
+          ? Math.random() < 0.5
+            ? rand(width * 0.1, width * 0.15)
+            : rand(width * 0.85, width * 0.9)
+          : Math.random() < 0.5
+            ? rand(width * 0.06, width * 0.11)
+            : rand(width * 0.89, width * 0.94);
         spawnRocket({
           startX: sideX,
           targetX: sideX,
           targetY: rand(height * 0.18, height * 0.38),
-          kind: 'peonyClassic',
-          scale: 0.92,
+          kind,
+          outerRamp: kind === 'paperPlane' ? 12 : kind === 'phoebe' ? 10 : undefined,
+          innerRamp: kind === 'paperPlane' ? 1 : kind === 'phoebe' ? 11 : undefined,
+          scale: kind === 'paperPlane' ? 0.68 : 0.92,
+          patternScale: kind === 'phoebe' ? 0.5 : undefined,
           silentLaunch: true,
         });
-        nextAutoLaunchIn = rand(0.65, 1.05) * autoLaunchRate;
+        nextAutoLaunchIn = rand(0.45, 0.8) * autoLaunchRate;
       }
       return;
     }
 
     const roll = Math.random();
-    if (roll < 0.3) {
+    if (roll < 0.16) {
       spawnPhoebeRocket();
       nextAutoLaunchIn = rand(1.3, 1.9) * autoLaunchRate;
-    } else if (roll < 0.56) {
+    } else if (roll < 0.44) {
       const offset = isMobilePortrait ? rand(0.2, 0.3) : rand(0.16, 0.34);
       const ty = isMobilePortrait
         ? rand(height * 0.14, height * 0.38)
         : rand(height * 0.14, height * 0.34);
       const pairRoll = Math.random();
       const kind: ShellKind =
-        pairRoll < 0.2
+        pairRoll < 0.12
           ? 'solidHeart'
-          : pairRoll < 0.4
+          : pairRoll < 0.24
             ? 'solidStar'
-            : pick(['kamuro', 'chrysanthemumPistil', 'silverStrobe', 'goldenPalm'] as const);
+            : pairRoll < 0.34
+              ? 'paperPlane'
+              : pick(['kamuro', 'chrysanthemumPistil', 'silverStrobe', 'goldenPalm'] as const);
       const [outerRamp, innerRamp] = pick(SHELL_PAIRS);
       const sc = isMobilePortrait ? rand(1.06, 1.28) : rand(1.18, 1.42);
       spawnRocket({
@@ -499,7 +558,7 @@ export function createFireworksEngine(deps: FireworksEngineDeps): FireworksEngin
         silentLaunch: true,
       });
       nextAutoLaunchIn = rand(1.15, 1.75) * autoLaunchRate;
-    } else if (roll < 0.7) {
+    } else if (roll < 0.6) {
       const burstCount = isMobilePortrait ? 2 : 3;
       for (let i = 0; i < burstCount; i++) {
         schedule(() => {
@@ -625,6 +684,7 @@ export function createFireworksEngine(deps: FireworksEngineDeps): FireworksEngin
 
   return {
     launchAt,
+    launchPaperPlane,
     wakeLoop,
     dispose,
   };

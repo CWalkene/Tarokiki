@@ -1,5 +1,6 @@
 export interface FireworksCanvasHandle {
   launchAt: (clientX: number, clientY: number) => void;
+  launchPaperPlane: () => void;
   unlockAudio: (force?: boolean) => void;
 }
 
@@ -22,6 +23,7 @@ export type ShellKind =
   | 'peonyClassic'
   | 'solidHeart'
   | 'solidStar'
+  | 'paperPlane'
   | 'glyph'
   | 'hollowHeart'
   | 'phoebe';
@@ -122,6 +124,7 @@ export interface Rocket {
   glyphPoints?: { x: number; y: number }[];
   glyphSpanPx?: number;
   glyphHoldSec?: number;
+  patternScale?: number;
   silentBurst?: boolean;
   isMotto?: boolean;
   onBurst?: () => void;
@@ -140,6 +143,7 @@ export interface SpawnRocketOptions {
   glyphPoints?: { x: number; y: number }[];
   glyphSpanPx?: number;
   glyphHoldSec?: number;
+  patternScale?: number;
   silentBurst?: boolean;
   isMotto?: boolean;
   onBurst?: () => void;
@@ -236,10 +240,11 @@ export function fibonacciSphereDir(
 
 export const pickKind = (): ShellKind => {
   const r = Math.random();
-  if (r < 0.2) return 'solidHeart';
-  if (r < 0.4) return 'solidStar';
-  if (r < 0.56) return 'kamuro';
-  if (r < 0.72) return 'chrysanthemumPistil';
+  if (r < 0.12) return 'solidHeart';
+  if (r < 0.24) return 'solidStar';
+  if (r < 0.34) return 'paperPlane';
+  if (r < 0.52) return 'kamuro';
+  if (r < 0.7) return 'chrysanthemumPistil';
   if (r < 0.81) return 'silverStrobe';
   if (r < 0.89) return 'goldenPalm';
   if (r < 0.95) return 'senrinCluster';

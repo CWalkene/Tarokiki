@@ -121,6 +121,16 @@ export const THERMAL_RAMPS: readonly ThermalRamp[] = [
     ],
     flashRgb: [255, 224, 146],
   },
+  {
+    name: 'paper-plane-cyan',
+    stages: [
+      [245, 254, 255],
+      [102, 212, 255],
+      [40, 152, 240],
+      [18, 74, 150],
+    ],
+    flashRgb: [96, 206, 255],
+  },
 ] as const;
 
 const ATLAS_PAD = 2;

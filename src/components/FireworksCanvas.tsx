@@ -66,6 +66,7 @@ export const FireworksCanvas = React.forwardRef<FireworksCanvasHandle, Fireworks
       ref,
       () => ({
         launchAt: (x: number, y: number) => engineRef.current?.launchAt(x, y),
+        launchPaperPlane: () => engineRef.current?.launchPaperPlane(),
         unlockAudio: (force = true) =>
           soundEngineRef.current?.unlockFromUserGesture({ force, recreateIfSuspended: true }),
       }),

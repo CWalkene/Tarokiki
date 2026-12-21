@@ -117,9 +117,11 @@ export function createFireworksRenderer(deps: FireworksRendererDeps): FireworksR
         ctx.strokeStyle =
           r.kind === 'hollowHeart' || r.kind === 'solidHeart'
             ? 'rgba(255, 108, 124, 0.85)'
-            : r.kind === 'phoebe'
-              ? 'rgba(214, 174, 255, 0.9)'
-              : 'rgba(255, 218, 146, 0.88)';
+            : r.kind === 'paperPlane'
+              ? 'rgba(132, 218, 255, 0.9)'
+              : r.kind === 'phoebe'
+                ? 'rgba(214, 174, 255, 0.9)'
+                : 'rgba(255, 218, 146, 0.88)';
         ctx.lineWidth = isMobilePortrait ? 1.35 : 1.65;
         ctx.beginPath();
         ctx.moveTo(r.x, r.y);
@@ -134,7 +136,13 @@ export function createFireworksRenderer(deps: FireworksRendererDeps): FireworksR
       const rocketHeadHalf = isMobilePortrait ? 4.0 : 4.8;
       const rocketSprite =
         ramps[
-          r.kind === 'hollowHeart' || r.kind === 'solidHeart' ? 7 : r.kind === 'phoebe' ? 10 : 0
+          r.kind === 'hollowHeart' || r.kind === 'solidHeart'
+            ? 7
+            : r.kind === 'paperPlane'
+              ? 12
+              : r.kind === 'phoebe'
+                ? 10
+                : 0
         ].sprites[0];
       ctx.drawImage(
         rampAtlas,
