@@ -10,7 +10,7 @@ import {
 
 const DEFAULT_TIMEOUT_MS = 12000;
 const PAGE_SIZE = 500;
-const UPSERT_BATCH_SIZE = 200;
+const UPSERT_BATCH_SIZE = 500;
 const MAX_RETRIES = 3;
 
 const ALLOWED_METHODS_HEADERS = {
@@ -272,13 +272,13 @@ export function getBackupConfigs(env) {
 
 async function syncTable(source, target, table, options) {
   const { timeoutMs, onLog } = options;
-  const sourceRows = await fetchAllRows(source, table, table.columns, 'EdgeOne', timeoutMs, onLog);
+  const [sourceRows, targetKeys] = await Promise.all([
+    fetchAllRows(source, table, table.columns, 'EdgeOne', timeoutMs, onLog),
+    options.noPrune
+      ? Promise.resolve([])
+      : fetchAllRows(target, table, table.pk, 'Supabase', timeoutMs, onLog),
+  ]);
   const sourceKeySet = new Set(sourceRows.map((row) => makeKey(row, table.pk)));
-
-  let targetKeys = [];
-  if (!options.noPrune) {
-    targetKeys = await fetchAllRows(target, table, table.pk, 'Supabase', timeoutMs, onLog);
-  }
 
   const staleRows = options.noPrune
     ? []
