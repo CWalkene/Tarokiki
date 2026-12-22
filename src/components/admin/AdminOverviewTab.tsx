@@ -293,11 +293,11 @@ export const AdminOverviewTab: React.FC<AdminOverviewTabProps> = ({
           <div className="space-y-1">
             <p className="font-semibold">检测到部分数据库表尚未创建</p>
             <p className="leading-relaxed">
-              请在 Supabase SQL Editor 中执行仓库内的{' '}
+              请在 EdgeOne PostgreSQL SQL 控制台执行仓库内的{' '}
               <code className="rounded bg-white/80 px-1.5 py-0.5 font-mono text-[11px]">
-                scripts/supabase-admin-migration.sql
+                scripts/postgres-schema-init.sql
               </code>
-              ，以启用全站动态配置表 <code className="font-mono">site_config</code> 与原子改名函数。
+              ，以初始化全站数据表与 RPC 函数。
             </p>
           </div>
         </div>
@@ -384,7 +384,7 @@ export const AdminOverviewTab: React.FC<AdminOverviewTabProps> = ({
           <ul className="mt-3.5 space-y-2.5 text-xs">
             {[
               {
-                label: 'Supabase 服务端凭据',
+                label: '数据库服务端凭据',
                 ok: Boolean(status?.supabaseConfigured),
                 hint: status?.supabaseConfigured ? '已配置' : '缺少环境变量',
               },

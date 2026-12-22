@@ -179,7 +179,7 @@ export function formatAdminError(err: unknown): string {
       case 'admin-unconfigured':
         return '服务端尚未配置 ADMIN_TOKEN 环境变量';
       case 'service-unconfigured':
-        return '服务端尚未配置 Supabase 环境变量（SUPABASE_URL / SUPABASE_SECRET_KEY）';
+        return '服务端尚未配置数据库环境变量（TAROKIKI_PG_URL / TAROKIKI_PG_SECRET_KEY，或兼容的 SUPABASE_URL / SUPABASE_SECRET_KEY）';
       case 'name-conflict':
         return '目标昵称已存在于排行榜中，请换一个昵称或先处理重名记录';
       case 'invalid-name':

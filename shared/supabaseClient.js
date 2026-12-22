@@ -212,16 +212,29 @@ export function resolveEnvValue(env, key) {
   return '';
 }
 
-export function getSupabaseConfig(env) {
-  const rawUrl = resolveEnvValue(env, 'SUPABASE_URL')
+function normalizeRestBaseUrl(raw) {
+  return raw
     .replace(/\/+$/, '')
     .replace(/\/rest\/v1$/i, '')
     .replace(/\/+$/, '');
-  const secretKey =
+}
+
+export function getSupabaseConfig(env) {
+  const pgUrl = normalizeRestBaseUrl(resolveEnvValue(env, 'TAROKIKI_PG_URL'));
+  const pgSecret = resolveEnvValue(env, 'TAROKIKI_PG_SECRET_KEY');
+  if (pgUrl && pgSecret) {
+    return { url: pgUrl, secretKey: pgSecret };
+  }
+
+  const supabaseUrl = normalizeRestBaseUrl(resolveEnvValue(env, 'SUPABASE_URL'));
+  const supabaseSecret =
     resolveEnvValue(env, 'SUPABASE_SECRET_KEY') ||
     resolveEnvValue(env, 'SUPABASE_SERVICE_ROLE_KEY');
-  if (!rawUrl || !secretKey) return null;
-  return { url: rawUrl, secretKey };
+  if (supabaseUrl && supabaseSecret) {
+    return { url: supabaseUrl, secretKey: supabaseSecret };
+  }
+
+  return null;
 }
 
 function buildSupabaseHeaders(secretKey, extra = {}) {
@@ -231,7 +244,7 @@ function buildSupabaseHeaders(secretKey, extra = {}) {
     'User-Agent': 'tarokiki-edge-api/1.0',
     ...extra,
   };
-  // 新版 sb_secret_ 密钥仅走 apikey 头；旧版 JWT service_role 密钥仍需 Bearer
+  // 新版 Supabase sb_secret_ 密钥仅走 apikey 头；EdgeOne sk_ 与旧版 JWT 密钥需携带 Bearer
   if (!secretKey.startsWith('sb_secret_')) {
     headers.Authorization = `Bearer ${secretKey}`;
   }

@@ -364,8 +364,8 @@ export const AdminSiteConfigTab: React.FC<AdminSiteConfigTabProps> = ({
         <div className="flex items-start gap-2.5 rounded-2xl border border-[#e6be73]/60 bg-[#fff8e8] px-4 py-3 text-xs text-[#7c4d10]">
           <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-[#b5741a]" />
           <p>
-            尚未检测到 <code className="font-mono">public.site_config</code> 表，请先在 Supabase SQL Editor
-            执行 <code className="font-mono">scripts/supabase-admin-migration.sql</code> 后刷新。
+            尚未检测到 <code className="font-mono">public.site_config</code> 表，请先在 EdgeOne PostgreSQL SQL
+            控制台执行 <code className="font-mono">scripts/postgres-schema-init.sql</code> 后刷新。
           </p>
         </div>
       )}
