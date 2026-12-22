@@ -2,6 +2,7 @@ import {
   createSlidingWindowLimiter,
   extractBearerToken,
   getClientIp,
+  getSupabaseConfig,
   jsonResponse,
   normalizeRestBaseUrl,
   resolveEnvValue,
@@ -17,6 +18,9 @@ const ALLOWED_METHODS_HEADERS = {
   Allow: 'POST',
   'Cache-Control': 'no-store',
 };
+
+const VALID_DIRECTIONS = new Set(['edgeone-to-supabase', 'supabase-to-edgeone']);
+const VALID_MODES = new Set(['mirror', 'merge']);
 
 const backupAuthFailLimiter = createSlidingWindowLimiter({
   maxRequests: 5,
@@ -133,7 +137,7 @@ async function pgFetch(config, path, init, contextLabel, timeoutMs, onLog) {
   throw lastError ?? new Error(`${contextLabel} 请求失败`);
 }
 
-async function fetchAllRows(config, table, selectCols, label, timeoutMs, onLog) {
+async function fetchAllRows(config, table, selectCols, timeoutMs, onLog) {
   const rows = [];
   const select = selectCols.join(',');
   for (let offset = 0; ; offset += PAGE_SIZE) {
@@ -142,19 +146,19 @@ async function fetchAllRows(config, table, selectCols, label, timeoutMs, onLog) 
       config,
       path,
       { method: 'GET' },
-      `${label} SELECT ${table.name}`,
+      `${config.label} SELECT ${table.name}`,
       timeoutMs,
       onLog,
     );
     if (!res.ok) {
       const detail = await readErrorSummary(res);
       throw new Error(
-        `${label} 读取表 ${table.name} 失败：HTTP ${res.status}${detail ? ` (${detail})` : ''}`,
+        `${config.label} 读取表 ${table.name} 失败：HTTP ${res.status}${detail ? ` (${detail})` : ''}`,
       );
     }
     const batch = await res.json();
     if (!Array.isArray(batch)) {
-      throw new Error(`${label} 读取表 ${table.name} 返回非数组载荷`);
+      throw new Error(`${config.label} 读取表 ${table.name} 返回非数组载荷`);
     }
     for (const row of batch) {
       rows.push(row);
@@ -180,6 +184,112 @@ function pickColumns(row, columns) {
   return picked;
 }
 
+function parseTimeMs(raw) {
+  if (raw === null || raw === undefined || raw === '') return NaN;
+  const ms = Date.parse(String(raw));
+  return Number.isFinite(ms) ? ms : NaN;
+}
+
+function sameTimestamp(a, b) {
+  const msA = parseTimeMs(a);
+  const msB = parseTimeMs(b);
+  if (Number.isFinite(msA) && Number.isFinite(msB)) {
+    return msA === msB;
+  }
+  return String(a ?? '') === String(b ?? '');
+}
+
+function pickEarlierTimestamp(a, b) {
+  const msA = parseTimeMs(a);
+  const msB = parseTimeMs(b);
+  if (Number.isFinite(msA) && Number.isFinite(msB)) {
+    return msA < msB ? a : b;
+  }
+  if (Number.isFinite(msA)) return a;
+  return b;
+}
+
+function mergeTableRow(tableName, sourceRow, targetRow) {
+  if (tableName === 'merge_leaderboard') {
+    const srcScore = Number(sourceRow.score ?? 0);
+    const tgtScore = Number(targetRow.score ?? 0);
+    const isHidden = Boolean(targetRow.is_hidden || sourceRow.is_hidden);
+    const next =
+      srcScore > tgtScore
+        ? {
+            name_norm: targetRow.name_norm,
+            display_name: sourceRow.display_name,
+            score: srcScore,
+            is_hidden: isHidden,
+            updated_at: sourceRow.updated_at,
+          }
+        : {
+            name_norm: targetRow.name_norm,
+            display_name: targetRow.display_name,
+            score: tgtScore,
+            is_hidden: isHidden,
+            updated_at:
+              srcScore === tgtScore
+                ? pickEarlierTimestamp(sourceRow.updated_at, targetRow.updated_at)
+                : targetRow.updated_at,
+          };
+    const changed =
+      next.score !== tgtScore ||
+      next.display_name !== targetRow.display_name ||
+      next.is_hidden !== Boolean(targetRow.is_hidden) ||
+      !sameTimestamp(next.updated_at, targetRow.updated_at);
+    return { next, changed };
+  }
+
+  if (tableName === 'sweeper_leaderboard') {
+    const srcTime = Number(sourceRow.elapsed_seconds ?? 0);
+    const tgtTime = Number(targetRow.elapsed_seconds ?? 0);
+    const isHidden = Boolean(targetRow.is_hidden || sourceRow.is_hidden);
+    const next =
+      srcTime < tgtTime
+        ? {
+            difficulty: targetRow.difficulty,
+            name_norm: targetRow.name_norm,
+            display_name: sourceRow.display_name,
+            elapsed_seconds: srcTime,
+            is_hidden: isHidden,
+            updated_at: sourceRow.updated_at,
+          }
+        : {
+            difficulty: targetRow.difficulty,
+            name_norm: targetRow.name_norm,
+            display_name: targetRow.display_name,
+            elapsed_seconds: tgtTime,
+            is_hidden: isHidden,
+            updated_at:
+              srcTime === tgtTime
+                ? pickEarlierTimestamp(sourceRow.updated_at, targetRow.updated_at)
+                : targetRow.updated_at,
+          };
+    const changed =
+      next.elapsed_seconds !== tgtTime ||
+      next.display_name !== targetRow.display_name ||
+      next.is_hidden !== Boolean(targetRow.is_hidden) ||
+      !sameTimestamp(next.updated_at, targetRow.updated_at);
+    return { next, changed };
+  }
+
+  if (tableName === 'merge_banned_words') {
+    return { next: targetRow, changed: false };
+  }
+
+  if (tableName === 'site_config') {
+    const srcMs = parseTimeMs(sourceRow.updated_at);
+    const tgtMs = parseTimeMs(targetRow.updated_at);
+    if (Number.isFinite(srcMs) && (!Number.isFinite(tgtMs) || srcMs > tgtMs)) {
+      return { next: sourceRow, changed: true };
+    }
+    return { next: targetRow, changed: false };
+  }
+
+  return { next: targetRow, changed: false };
+}
+
 async function upsertRows(target, table, rows, timeoutMs, onLog) {
   if (rows.length === 0) return 0;
   const conflictTarget = table.pk.join(',');
@@ -200,14 +310,14 @@ async function upsertRows(target, table, rows, timeoutMs, onLog) {
         },
         body: JSON.stringify(batch),
       },
-      `Supabase UPSERT ${table.name}`,
+      `${target.label} UPSERT ${table.name}`,
       timeoutMs,
       onLog,
     );
     if (!res.ok) {
       const detail = await readErrorSummary(res);
       throw new Error(
-        `Supabase 写入表 ${table.name} 失败：HTTP ${res.status}${detail ? ` (${detail})` : ''}`,
+        `${target.label} 写入表 ${table.name} 失败：HTTP ${res.status}${detail ? ` (${detail})` : ''}`,
       );
     }
     upserted += batch.length;
@@ -226,14 +336,14 @@ async function deleteStaleRows(target, table, staleRows, timeoutMs, onLog) {
       target,
       path,
       { method: 'DELETE', headers: { Prefer: 'return=minimal' } },
-      `Supabase DELETE ${table.name}`,
+      `${target.label} DELETE ${table.name}`,
       timeoutMs,
       onLog,
     );
     if (!res.ok) {
       const detail = await readErrorSummary(res);
       throw new Error(
-        `Supabase 清理表 ${table.name} 过期记录失败：HTTP ${res.status}${detail ? ` (${detail})` : ''}`,
+        `${target.label} 清理表 ${table.name} 过期记录失败：HTTP ${res.status}${detail ? ` (${detail})` : ''}`,
       );
     }
     deleted += 1;
@@ -241,42 +351,43 @@ async function deleteStaleRows(target, table, staleRows, timeoutMs, onLog) {
   return deleted;
 }
 
-export function getBackupConfigs(env) {
-  const sourceUrl = normalizeRestBaseUrl(resolveEnvValue(env, 'TAROKIKI_PG_URL'));
-  const sourceKey = resolveEnvValue(env, 'TAROKIKI_PG_SECRET_KEY');
-  const targetUrl = normalizeRestBaseUrl(resolveEnvValue(env, 'SUPABASE_URL'));
-  const targetKey =
+export function getBackupConfigs(env, direction = 'edgeone-to-supabase') {
+  const edgeoneUrl = normalizeRestBaseUrl(resolveEnvValue(env, 'TAROKIKI_PG_URL'));
+  const edgeoneKey = resolveEnvValue(env, 'TAROKIKI_PG_SECRET_KEY');
+  const supabaseUrl = normalizeRestBaseUrl(resolveEnvValue(env, 'SUPABASE_URL'));
+  const supabaseKey =
     resolveEnvValue(env, 'SUPABASE_SECRET_KEY') ||
     resolveEnvValue(env, 'SUPABASE_SERVICE_ROLE_KEY');
 
   const missing = [];
-  if (!sourceUrl) missing.push('TAROKIKI_PG_URL');
-  if (!sourceKey) missing.push('TAROKIKI_PG_SECRET_KEY');
-  if (!targetUrl) missing.push('SUPABASE_URL');
-  if (!targetKey) missing.push('SUPABASE_SECRET_KEY / SUPABASE_SERVICE_ROLE_KEY');
+  if (!edgeoneUrl) missing.push('TAROKIKI_PG_URL');
+  if (!edgeoneKey) missing.push('TAROKIKI_PG_SECRET_KEY');
+  if (!supabaseUrl) missing.push('SUPABASE_URL');
+  if (!supabaseKey) missing.push('SUPABASE_SECRET_KEY / SUPABASE_SERVICE_ROLE_KEY');
 
   if (missing.length > 0) {
     return { ok: false, error: 'backup-env-missing', missing };
   }
 
-  if (sourceUrl === targetUrl) {
+  if (edgeoneUrl === supabaseUrl) {
     return { ok: false, error: 'backup-same-database' };
   }
 
-  return {
-    ok: true,
-    source: { url: sourceUrl, secretKey: sourceKey },
-    target: { url: targetUrl, secretKey: targetKey },
-  };
+  const edgeone = { url: edgeoneUrl, secretKey: edgeoneKey, label: 'EdgeOne' };
+  const supabase = { url: supabaseUrl, secretKey: supabaseKey, label: 'Supabase' };
+
+  return direction === 'supabase-to-edgeone'
+    ? { ok: true, source: supabase, target: edgeone }
+    : { ok: true, source: edgeone, target: supabase };
 }
 
-async function syncTable(source, target, table, options) {
+async function mirrorTable(source, target, table, options) {
   const { timeoutMs, onLog } = options;
   const [sourceRows, targetKeys] = await Promise.all([
-    fetchAllRows(source, table, table.columns, 'EdgeOne', timeoutMs, onLog),
+    fetchAllRows(source, table, table.columns, timeoutMs, onLog),
     options.noPrune
       ? Promise.resolve([])
-      : fetchAllRows(target, table, table.pk, 'Supabase', timeoutMs, onLog),
+      : fetchAllRows(target, table, table.pk, timeoutMs, onLog),
   ]);
   const sourceKeySet = new Set(sourceRows.map((row) => makeKey(row, table.pk)));
 
@@ -323,12 +434,76 @@ async function syncTable(source, target, table, options) {
   };
 }
 
+async function mergeTable(source, target, table, options) {
+  const { timeoutMs, onLog } = options;
+  const [sourceRows, targetRows] = await Promise.all([
+    fetchAllRows(source, table, table.columns, timeoutMs, onLog),
+    fetchAllRows(target, table, table.columns, timeoutMs, onLog),
+  ]);
+  const targetMap = new Map(targetRows.map((row) => [makeKey(row, table.pk), row]));
+
+  const toInsert = [];
+  const toUpdate = [];
+  for (const sourceRow of sourceRows) {
+    const key = makeKey(sourceRow, table.pk);
+    const targetRow = targetMap.get(key);
+    if (!targetRow) {
+      toInsert.push(sourceRow);
+      continue;
+    }
+    const { next, changed } = mergeTableRow(table.name, sourceRow, targetRow);
+    if (changed) {
+      toUpdate.push(next);
+    }
+  }
+
+  const toWrite = [...toInsert, ...toUpdate];
+  if (options.dryRun) {
+    return {
+      name: table.name,
+      sourceCount: sourceRows.length,
+      targetCount: targetRows.length,
+      inserted: 0,
+      updated: 0,
+      upserted: 0,
+      pruned: 0,
+      note: `dry-run（拟新增 ${toInsert.length}，拟更新 ${toUpdate.length}，不删除）`,
+    };
+  }
+
+  const upserted = await upsertRows(target, table, toWrite, timeoutMs, onLog);
+  return {
+    name: table.name,
+    sourceCount: sourceRows.length,
+    targetCount: targetRows.length,
+    inserted: toInsert.length,
+    updated: toUpdate.length,
+    upserted,
+    pruned: 0,
+    note: '合并成功（不删除）',
+  };
+}
+
 export async function runEdgeOneToSupabaseBackup(env, options = {}) {
-  const cfg = getBackupConfigs(env);
+  const direction = options.direction || 'edgeone-to-supabase';
+  const mode = options.mode || 'mirror';
+
+  if (!VALID_DIRECTIONS.has(direction)) {
+    const err = new Error(`不支持的同步方向：${direction}`);
+    err.code = 'backup-invalid-option';
+    throw err;
+  }
+  if (!VALID_MODES.has(mode)) {
+    const err = new Error(`不支持的同步模式：${mode}`);
+    err.code = 'backup-invalid-option';
+    throw err;
+  }
+
+  const cfg = getBackupConfigs(env, direction);
   if (!cfg.ok) {
     const detail =
       cfg.error === 'backup-same-database'
-        ? '源库（TAROKIKI_PG_URL）与目标库（SUPABASE_URL）地址相同，已中止备份'
+        ? 'EdgeOne（TAROKIKI_PG_URL）与 Supabase（SUPABASE_URL）地址相同，已中止备份'
         : `缺少必需环境变量：${cfg.missing.join(', ')}`;
     const err = new Error(detail);
     err.code = cfg.error;
@@ -338,35 +513,44 @@ export async function runEdgeOneToSupabaseBackup(env, options = {}) {
 
   const startedAt = Date.now();
   const normalizedOptions = {
+    direction,
+    mode,
     dryRun: Boolean(options.dryRun),
-    noPrune: Boolean(options.noPrune),
+    noPrune: mode === 'merge' ? true : Boolean(options.noPrune),
     allowEmptyPrune: Boolean(options.allowEmptyPrune),
     timeoutMs: Number(options.timeoutMs) > 0 ? Number(options.timeoutMs) : DEFAULT_TIMEOUT_MS,
     onLog: typeof options.onLog === 'function' ? options.onLog : null,
   };
 
   normalizedOptions.onLog?.(
-    `[backup] 开始执行 EdgeOne -> Supabase 备份（dryRun=${normalizedOptions.dryRun}, noPrune=${normalizedOptions.noPrune}）`,
+    `[backup] 开始执行 ${cfg.source.label} -> ${cfg.target.label}（mode=${mode}, dryRun=${normalizedOptions.dryRun}, noPrune=${normalizedOptions.noPrune}）`,
     'info',
   );
 
   const tables = [];
   for (const table of TABLES) {
-    const result = await syncTable(cfg.source, cfg.target, table, normalizedOptions);
+    const result =
+      mode === 'merge'
+        ? await mergeTable(cfg.source, cfg.target, table, normalizedOptions)
+        : await mirrorTable(cfg.source, cfg.target, table, normalizedOptions);
     tables.push(result);
     normalizedOptions.onLog?.(
-      `[backup] public.${result.name}: source=${result.sourceCount}, upserted=${result.upserted}, pruned=${result.pruned} (${result.note})`,
+      mode === 'merge'
+        ? `[backup] public.${result.name}: source=${result.sourceCount}, target=${result.targetCount}, inserted=${result.inserted}, updated=${result.updated} (${result.note})`
+        : `[backup] public.${result.name}: source=${result.sourceCount}, upserted=${result.upserted}, pruned=${result.pruned} (${result.note})`,
       'info',
     );
   }
 
   const summary = {
     ok: true,
+    direction,
+    mode,
     dryRun: normalizedOptions.dryRun,
     elapsedMs: Date.now() - startedAt,
     tables,
   };
-  normalizedOptions.onLog?.(`[backup] 备份完成，总耗时 ${summary.elapsedMs} ms`, 'info');
+  normalizedOptions.onLog?.(`[backup] 任务完成，总耗时 ${summary.elapsedMs} ms`, 'info');
   return summary;
 }
 
@@ -424,10 +608,26 @@ export async function handleDbBackupRequest(request, env, options = {}) {
   }
   backupAuthFailLimiter.reset(clientIp);
 
+  // 故障切换期间主库不在 EdgeOne 时自动拒绝镜像备份，防止旧数据反向覆盖备用库
+  const activeDb = getSupabaseConfig(env);
+  if (!activeDb || activeDb.provider !== 'edgeone') {
+    return jsonResponse(
+      {
+        ok: false,
+        error: 'backup-paused-failover',
+        activeProvider: activeDb?.provider ?? null,
+        message: '当前主库不是 EdgeOne PostgreSQL，已自动暂停备份以防覆盖备用库数据',
+      },
+      409,
+    );
+  }
+
   const reqOpts = await parseBackupRequestOptions(request);
 
   try {
     const summary = await runEdgeOneToSupabaseBackup(env, {
+      direction: 'edgeone-to-supabase',
+      mode: 'mirror',
       dryRun: reqOpts.dryRun,
       noPrune: reqOpts.noPrune,
       // HTTP 入口禁止通过远端参数清空备份库
