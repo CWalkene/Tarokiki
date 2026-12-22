@@ -1,0 +1,11 @@
+{
+  "schedules": [
+    {
+      "name": "keep-pg-alive",
+      "cron": "0 4 * * *",
+      "timezone": "Asia/Shanghai",
+      "method": "GET",
+      "path": "/api/merge-leaderboard"
+    }
+  ]
+}
