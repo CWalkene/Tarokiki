@@ -1,4 +1,5 @@
 import { handleAdminRequest } from '../shared/adminApi.js';
+import { handleDbBackupRequest } from '../shared/dbBackup.js';
 import { handleMergeLeaderboardRequest } from '../shared/mergeLeaderboardApi.js';
 import { handleSweeperLeaderboardRequest } from '../shared/sweeperLeaderboardApi.js';
 import { handleTimeApiRequest } from '../shared/serverTime.js';
@@ -21,6 +22,9 @@ export default {
     }
     if (url.pathname === '/api/admin') {
       return handleAdminRequest(request, env, { platform: 'cloudflare' });
+    }
+    if (url.pathname === '/api/backup') {
+      return handleDbBackupRequest(request, env, { platform: 'cloudflare' });
     }
 
     return env.ASSETS.fetch(request);

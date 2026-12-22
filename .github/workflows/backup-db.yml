@@ -1,0 +1,47 @@
+name: Backup Database (EdgeOne -> Supabase)
+
+on:
+  # 每日定时触发已交由 cron-job.org 调用 POST /api/backup，此处仅保留手动兜底/演练
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: '仅演练对比，不写入或删除 Supabase 数据'
+        required: false
+        type: boolean
+        default: false
+      no_prune:
+        description: '仅增量/覆盖写入，不清理 Supabase 中已删除的旧记录'
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: db-backup
+  cancel-in-progress: false
+
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Sync EdgeOne PostgreSQL to Supabase
+        env:
+          TAROKIKI_PG_URL: ${{ secrets.TAROKIKI_PG_URL }}
+          TAROKIKI_PG_SECRET_KEY: ${{ secrets.TAROKIKI_PG_SECRET_KEY }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          BACKUP_DRY_RUN: ${{ inputs.dry_run || 'false' }}
+          BACKUP_NO_PRUNE: ${{ inputs.no_prune || 'false' }}
+        run: node scripts/backup-edgeone-to-supabase.mjs

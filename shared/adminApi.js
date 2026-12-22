@@ -18,6 +18,7 @@ import { fetchSiteConfigFromDb } from './siteConfigApi.js';
 import {
   MAX_SCORE,
   createSlidingWindowLimiter,
+  extractBearerToken,
   getClientIp,
   getSupabaseConfig,
   hasJsonContentType,
@@ -29,6 +30,7 @@ import {
   readJsonSafe,
   resolveEnvValue,
   supabaseFetch,
+  verifySecretToken,
 } from './supabaseClient.js';
 
 const MAX_PAGE_SIZE = 100;
@@ -116,37 +118,7 @@ const adminAuthFailLimiter = createSlidingWindowLimiter({
 });
 
 function extractAdminToken(request) {
-  const auth = request.headers.get('Authorization') || '';
-  if (/^Bearer\s+/i.test(auth)) {
-    return auth.replace(/^Bearer\s+/i, '').trim();
-  }
-  return (request.headers.get('X-Admin-Token') || '').trim();
-}
-
-async function sha256Bytes(input) {
-  const encoder = new TextEncoder();
-  const data = encoder.encode(input);
-  const digest = await globalThis.crypto.subtle.digest('SHA-256', data);
-  return new Uint8Array(digest);
-}
-
-// 对两侧口令先做 SHA-256 摘要再恒定时间异或比较，避免长度与前缀时序泄漏
-async function verifyAdminToken(provided, expected) {
-  if (!provided || !expected) return false;
-  if (globalThis.crypto?.subtle) {
-    const [a, b] = await Promise.all([sha256Bytes(provided), sha256Bytes(expected)]);
-    let diff = a.length ^ b.length;
-    for (let i = 0; i < Math.min(a.length, b.length); i++) {
-      diff |= a[i] ^ b[i];
-    }
-    return diff === 0;
-  }
-  let diff = provided.length ^ expected.length;
-  const maxLen = Math.max(provided.length, expected.length);
-  for (let i = 0; i < maxLen; i++) {
-    diff |= (provided.charCodeAt(i) || 0) ^ (expected.charCodeAt(i) || 0);
-  }
-  return diff === 0;
+  return extractBearerToken(request) || (request.headers.get('X-Admin-Token') || '').trim();
 }
 
 function cleanCategory(raw) {
@@ -255,6 +227,7 @@ function mapAdminStatusRpcPayload(payload) {
 async function fetchAdminStatus(config) {
   const status = {
     supabaseConfigured: Boolean(config),
+    databaseProvider: config?.provider ?? null,
     tables: {
       leaderboard: { ready: false, total: 0, visible: 0, hidden: 0, topScore: 0 },
       sweeperLeaderboard: { ready: false, total: 0, visible: 0, hidden: 0 },
@@ -876,7 +849,7 @@ export async function handleAdminRequest(request, env, options) {
   }
 
   const providedToken = extractAdminToken(request);
-  const valid = await verifyAdminToken(providedToken, adminToken);
+  const valid = await verifySecretToken(providedToken, adminToken);
   if (!valid) {
     return jsonResponse({ error: 'unauthorized' }, 401);
   }

@@ -29,6 +29,7 @@ interface AdminOverviewTabProps {
   token: string;
   status: AdminStatus | null;
   statusLoading: boolean;
+  demoMode?: boolean;
   onNotify: (type: 'success' | 'error', text: string) => void;
   onRefreshStatus: () => void;
   onNavigateTab: (tab: 'leaderboard' | 'banned-words' | 'site-config') => void;
@@ -50,6 +51,7 @@ export const AdminOverviewTab: React.FC<AdminOverviewTabProps> = ({
   token,
   status,
   statusLoading,
+  demoMode = false,
   onNotify,
   onRefreshStatus,
   onNavigateTab,
@@ -174,6 +176,15 @@ export const AdminOverviewTab: React.FC<AdminOverviewTabProps> = ({
   const hasAnyLeaderboardReady = Boolean(lb?.ready || slb?.ready);
 
   const missingMigration = Boolean(status?.supabaseConfigured && (!sc?.ready || !bw?.ready));
+  const databaseProviderLabel = demoMode
+    ? 'DEV 演示模式'
+    : status?.databaseProvider === 'edgeone'
+      ? 'EdgeOne PostgreSQL'
+      : status?.databaseProvider === 'supabase'
+        ? 'Supabase'
+        : status?.supabaseConfigured
+          ? '已配置（未标识类型）'
+          : '缺少环境变量';
   const lockdownEnabled = Boolean(siteConfig.lockdown.enabled);
   const lockdownDisabled = lockdownSaving || (status !== null && !sc?.ready);
 
@@ -293,7 +304,11 @@ export const AdminOverviewTab: React.FC<AdminOverviewTabProps> = ({
           <div className="space-y-1">
             <p className="font-semibold">检测到部分数据库表尚未创建</p>
             <p className="leading-relaxed">
-              请在 EdgeOne PostgreSQL SQL 控制台执行仓库内的{' '}
+              请在{' '}
+              {status?.databaseProvider === 'supabase'
+                ? 'Supabase SQL Editor'
+                : 'EdgeOne PostgreSQL SQL 控制台'}{' '}
+              执行仓库内的{' '}
               <code className="rounded bg-white/80 px-1.5 py-0.5 font-mono text-[11px]">
                 scripts/postgres-schema-init.sql
               </code>
@@ -384,27 +399,32 @@ export const AdminOverviewTab: React.FC<AdminOverviewTabProps> = ({
           <ul className="mt-3.5 space-y-2.5 text-xs">
             {[
               {
-                label: '数据库服务端凭据',
+                key: 'provider',
+                label: <span>当前数据库</span>,
                 ok: Boolean(status?.supabaseConfigured),
-                hint: status?.supabaseConfigured ? '已配置' : '缺少环境变量',
+                hint: databaseProviderLabel,
               },
               {
-                label: 'public.merge_leaderboard',
+                key: 'merge_leaderboard',
+                label: <span className="font-mono text-[11px]">public.merge_leaderboard</span>,
                 ok: Boolean(lb?.ready),
                 hint: lb?.ready ? `正常（${lb.total} 行）` : '未就绪',
               },
               {
-                label: 'public.sweeper_leaderboard',
+                key: 'sweeper_leaderboard',
+                label: <span className="font-mono text-[11px]">public.sweeper_leaderboard</span>,
                 ok: Boolean(slb?.ready),
                 hint: slb?.ready ? `正常（${slb.total} 行）` : '未就绪',
               },
               {
-                label: 'public.merge_banned_words',
+                key: 'merge_banned_words',
+                label: <span className="font-mono text-[11px]">public.merge_banned_words</span>,
                 ok: Boolean(bw?.ready),
                 hint: bw?.ready ? `正常（${bw.total} 词）` : '未就绪',
               },
               {
-                label: 'public.site_config',
+                key: 'site_config',
+                label: <span className="font-mono text-[11px]">public.site_config</span>,
                 ok: Boolean(sc?.ready),
                 hint: sc?.ready
                   ? sc.updatedAt
@@ -413,16 +433,21 @@ export const AdminOverviewTab: React.FC<AdminOverviewTabProps> = ({
                   : '需执行迁移 SQL',
               },
               {
-                label: '/api/time 校准服务',
+                key: 'time_api',
+                label: (
+                  <span>
+                    <code className="font-mono text-[11px]">/api/time</code> 校准服务
+                  </span>
+                ),
                 ok: audit.timeOk,
                 hint: audit.timeOk ? `RTT ${audit.timeRttMs}ms` : '未响应',
               },
             ].map((item) => (
               <li
-                key={item.label}
+                key={item.key}
                 className="flex items-center justify-between gap-2 rounded-2xl bg-white/65 px-3.5 py-2.5"
               >
-                <span className="font-mono text-[11px] text-[var(--color-ink)]">{item.label}</span>
+                <span className="text-[var(--color-ink)]">{item.label}</span>
                 <span
                   className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium ${
                     item.ok

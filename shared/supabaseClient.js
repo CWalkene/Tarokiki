@@ -212,8 +212,43 @@ export function resolveEnvValue(env, key) {
   return '';
 }
 
-function normalizeRestBaseUrl(raw) {
-  return raw
+export function extractBearerToken(request) {
+  const auth = request?.headers?.get('Authorization') || '';
+  if (/^Bearer\s+/i.test(auth)) {
+    return auth.replace(/^Bearer\s+/i, '').trim();
+  }
+  return '';
+}
+
+async function sha256Bytes(input) {
+  const encoder = new TextEncoder();
+  const data = encoder.encode(input);
+  const digest = await globalThis.crypto.subtle.digest('SHA-256', data);
+  return new Uint8Array(digest);
+}
+
+// 对两侧口令先做 SHA-256 摘要再恒定时间异或比较，避免长度与前缀时序泄漏
+export async function verifySecretToken(provided, expected) {
+  if (!provided || !expected) return false;
+  if (globalThis.crypto?.subtle) {
+    const [a, b] = await Promise.all([sha256Bytes(provided), sha256Bytes(expected)]);
+    let diff = a.length ^ b.length;
+    for (let i = 0; i < Math.min(a.length, b.length); i++) {
+      diff |= a[i] ^ b[i];
+    }
+    return diff === 0;
+  }
+  let diff = provided.length ^ expected.length;
+  const maxLen = Math.max(provided.length, expected.length);
+  for (let i = 0; i < maxLen; i++) {
+    diff |= (provided.charCodeAt(i) || 0) ^ (expected.charCodeAt(i) || 0);
+  }
+  return diff === 0;
+}
+
+export function normalizeRestBaseUrl(raw) {
+  return String(raw ?? '')
+    .trim()
     .replace(/\/+$/, '')
     .replace(/\/rest\/v1$/i, '')
     .replace(/\/+$/, '');
@@ -223,7 +258,7 @@ export function getSupabaseConfig(env) {
   const pgUrl = normalizeRestBaseUrl(resolveEnvValue(env, 'TAROKIKI_PG_URL'));
   const pgSecret = resolveEnvValue(env, 'TAROKIKI_PG_SECRET_KEY');
   if (pgUrl && pgSecret) {
-    return { url: pgUrl, secretKey: pgSecret };
+    return { url: pgUrl, secretKey: pgSecret, provider: 'edgeone' };
   }
 
   const supabaseUrl = normalizeRestBaseUrl(resolveEnvValue(env, 'SUPABASE_URL'));
@@ -231,7 +266,7 @@ export function getSupabaseConfig(env) {
     resolveEnvValue(env, 'SUPABASE_SECRET_KEY') ||
     resolveEnvValue(env, 'SUPABASE_SERVICE_ROLE_KEY');
   if (supabaseUrl && supabaseSecret) {
-    return { url: supabaseUrl, secretKey: supabaseSecret };
+    return { url: supabaseUrl, secretKey: supabaseSecret, provider: 'supabase' };
   }
 
   return null;

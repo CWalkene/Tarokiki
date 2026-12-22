@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import {
   ArrowLeft,
   CheckCircle2,
+  Database,
   Eye,
   EyeOff,
   LayoutDashboard,
@@ -415,6 +416,25 @@ export const AdminPage: React.FC = () => {
                   DEV 演示数据
                 </span>
               )}
+              {!demoMode && status?.databaseProvider && (
+                <span
+                  title={
+                    status.databaseProvider === 'edgeone'
+                      ? '当前使用腾讯云 EdgeOne PostgreSQL'
+                      : '当前使用 Supabase PostgreSQL'
+                  }
+                  className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-medium ${
+                    status.databaseProvider === 'edgeone'
+                      ? 'border-[#b9d6e4]/90 bg-[#f0f7fb] text-[#285d78]'
+                      : 'border-[#b5dfc8]/90 bg-[#eff9f3] text-[#236341]'
+                  }`}
+                >
+                  <Database className="h-3 w-3" aria-hidden="true" />
+                  <span>
+                    {status.databaseProvider === 'edgeone' ? 'EdgeOne' : 'Supabase'}
+                  </span>
+                </span>
+              )}
               {siteConfig.lockdown.enabled && (
                 <button
                   type="button"
@@ -476,6 +496,7 @@ export const AdminPage: React.FC = () => {
             token={token}
             status={status}
             statusLoading={statusLoading}
+            demoMode={demoMode}
             onNotify={showToast}
             onRefreshStatus={() => void refreshStatus()}
             onNavigateTab={switchTab}

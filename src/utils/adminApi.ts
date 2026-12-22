@@ -108,8 +108,11 @@ export interface AdminTableSummary {
   };
 }
 
+export type AdminDatabaseProvider = 'edgeone' | 'supabase';
+
 export interface AdminStatus {
   supabaseConfigured: boolean;
+  databaseProvider?: AdminDatabaseProvider | null;
   tables: AdminTableSummary;
 }
 
@@ -292,6 +295,7 @@ function buildDemoStatus(): AdminStatus {
   const sweeperHidden = sweeperRows.filter((r) => r.isHidden).length;
   return {
     supabaseConfigured: true,
+    databaseProvider: null,
     tables: {
       leaderboard: {
         ready: true,
