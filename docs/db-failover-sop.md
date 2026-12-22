@@ -31,13 +31,29 @@
 
 ### 2. 执行无损合并回迁
 
-在本地终端运行（需在当前 Shell 注入 `TAROKIKI_PG_*` 与 `SUPABASE_*` 环境变量）：
-```powershell
-# 1. 先演练，查看拟新增与拟更新行数（不写入）
-node scripts/backup-edgeone-to-supabase.mjs --direction=supabase-to-edgeone --mode=merge --dry-run
+在项目根目录打开 PowerShell，按顺序直接复制粘贴执行：
 
-# 2. 确认无误后正式合并回 EdgeOne（不删除任何记录）
+**① 注入当前窗口的环境变量**（仅当前终端有效，填好引号里的内容后整段粘贴）：
+```powershell
+$env:TAROKIKI_PG_URL = "https://..."
+$env:TAROKIKI_PG_SECRET_KEY = "sk_..."
+$env:SUPABASE_URL = "https://..."
+$env:SUPABASE_SECRET_KEY = "sb_secret_..."
+```
+
+**② 先演练，查看拟新增与拟更新行数（不写入）**：
+```powershell
+node scripts/backup-edgeone-to-supabase.mjs --direction=supabase-to-edgeone --mode=merge --dry-run
+```
+
+**③ 确认无误后正式合并回 EdgeOne（不删除任何记录）**：
+```powershell
 node scripts/backup-edgeone-to-supabase.mjs --direction=supabase-to-edgeone --mode=merge
+```
+
+**④ 执行完毕后清理当前窗口环境变量**：
+```powershell
+Remove-Item Env:TAROKIKI_PG_URL, Env:TAROKIKI_PG_SECRET_KEY, Env:SUPABASE_URL, Env:SUPABASE_SECRET_KEY -ErrorAction SilentlyContinue
 ```
 
 ### 合并规则说明（`--mode=merge`）
