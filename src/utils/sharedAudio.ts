@@ -69,10 +69,14 @@ export function safeStopAndDisconnect(node: AudioNode | null | undefined): void 
   }
 }
 
+const RESUME_FAILURE_DEDUPE_MS = 1000;
+
 class SharedAudioManager {
   private ctx: AudioContext | null = null;
   private primedCtx: AudioContext | null = null;
   private contextFrozen = false;
+  private consecutiveResumeFailures = 0;
+  private lastResumeFailureAt = 0;
   private freezeCheckTimer: number | null = null;
   private stateChangeListener: (() => void) | null = null;
   private visibilityBound = false;
@@ -135,6 +139,11 @@ class SharedAudioManager {
     this.runningListeners.forEach((fn) => fn(ctx));
   }
 
+  private resetResumeFailures(): void {
+    this.consecutiveResumeFailures = 0;
+    this.lastResumeFailureAt = 0;
+  }
+
   private detachContext(closeExisting: boolean): void {
     this.clearFreezeCheck();
     const prev = this.ctx;
@@ -145,6 +154,7 @@ class SharedAudioManager {
     this.ctx = null;
     this.primedCtx = null;
     this.contextFrozen = false;
+    this.resetResumeFailures();
 
     if (prev && closeExisting && String(prev.state) !== 'closed') {
       void prev.close().catch(() => {});
@@ -156,11 +166,13 @@ class SharedAudioManager {
     this.detachContext(true);
     this.ctx = ctx;
     this.contextFrozen = false;
+    this.resetResumeFailures();
 
     const onStateChange = () => {
       if (this.ctx !== ctx) return;
       if (ctx.state === 'running') {
         this.contextFrozen = false;
+        this.resetResumeFailures();
         this.notifyRunning(ctx);
       }
     };
@@ -220,14 +232,29 @@ class SharedAudioManager {
     if (ctx.state !== 'running') {
       const targetCtx = ctx;
       void this.resume(targetCtx).then((running) => {
+        if (this.ctx !== targetCtx) return;
+        if (running || String(targetCtx.state) === 'running') {
+          this.resetResumeFailures();
+          return;
+        }
+        // 单次手势（含同一次点击/长按内的 pointerdown/touchend/click）恢复失败可能是临时抢焦点
+        // 或事件不被视为有效激活，跨手势连续失败才标记冻结重建，避免安卓/鸿蒙陷入销毁重建死循环
         if (
-          !running &&
           fromUserGesture &&
-          this.ctx === targetCtx &&
           typeof document !== 'undefined' &&
           document.visibilityState === 'visible'
         ) {
-          this.contextFrozen = true;
+          const now = performance.now();
+          if (
+            this.consecutiveResumeFailures === 0 ||
+            now - this.lastResumeFailureAt > RESUME_FAILURE_DEDUPE_MS
+          ) {
+            this.consecutiveResumeFailures += 1;
+            this.lastResumeFailureAt = now;
+          }
+          if (this.consecutiveResumeFailures >= 2) {
+            this.contextFrozen = true;
+          }
         }
       });
       if (fromUserGesture) {
@@ -274,6 +301,7 @@ class SharedAudioManager {
     }
     if (this.ctx !== ctx || String(ctx.state) !== 'running') return false;
     this.contextFrozen = false;
+    this.resetResumeFailures();
     if (this.primedCtx !== ctx) {
       playSilentUnlockBuffer(ctx);
       this.primedCtx = ctx;

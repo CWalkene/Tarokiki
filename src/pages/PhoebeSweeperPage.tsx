@@ -126,6 +126,7 @@ export const PhoebeSweeperPage: React.FC = () => {
   mutedRef.current = muted;
   const didSpeakRef = useRef(false);
 
+  const gridRef = useRef<HTMLDivElement | null>(null);
   const cellButtonsRef = useRef<Array<HTMLButtonElement | null>>([]);
   const longPressTimerRef = useRef<number | null>(null);
   const longPressStartRef = useRef<{ x: number; y: number; index: number } | null>(null);
@@ -207,6 +208,65 @@ export const PhoebeSweeperPage: React.FC = () => {
       }
     };
   }, [clearLongPress]);
+
+  // 在 touchend 同步预热音频（passive 不阻断棋盘横向滚动），确保安卓/鸿蒙/iOS 均能稳定解锁
+  useEffect(() => {
+    const grid = gridRef.current;
+    if (!grid) return;
+
+    let touchStart: { x: number; y: number } | null = null;
+    let touchMoved = false;
+
+    const resetTouch = () => {
+      touchStart = null;
+      touchMoved = false;
+    };
+
+    const handleTouchStart = (e: TouchEvent) => {
+      if (e.touches.length !== 1) {
+        touchStart = null;
+        touchMoved = true;
+        return;
+      }
+      const touch = e.touches[0];
+      touchStart = { x: touch.clientX, y: touch.clientY };
+      touchMoved = false;
+    };
+
+    const handleTouchMove = (e: TouchEvent) => {
+      if (!touchStart || touchMoved) return;
+      if (e.touches.length !== 1) {
+        touchMoved = true;
+        return;
+      }
+      const touch = e.touches[0];
+      if (Math.hypot(touch.clientX - touchStart.x, touch.clientY - touchStart.y) > MOVE_CANCEL_PX) {
+        touchMoved = true;
+      }
+    };
+
+    const handleTouchEnd = (e: TouchEvent) => {
+      const hadSingleTouch = touchStart !== null;
+      const wasMoved = touchMoved;
+      if (e.touches.length === 0) {
+        resetTouch();
+      }
+      const status = boardRef.current.status;
+      if (!hadSingleTouch || wasMoved || mutedRef.current || status === 'won' || status === 'lost') return;
+      warmUpSweeperAudio();
+    };
+
+    grid.addEventListener('touchstart', handleTouchStart, { passive: true });
+    grid.addEventListener('touchmove', handleTouchMove, { passive: true });
+    grid.addEventListener('touchcancel', resetTouch, { passive: true });
+    grid.addEventListener('touchend', handleTouchEnd, { passive: true });
+    return () => {
+      grid.removeEventListener('touchstart', handleTouchStart);
+      grid.removeEventListener('touchmove', handleTouchMove);
+      grid.removeEventListener('touchcancel', resetTouch);
+      grid.removeEventListener('touchend', handleTouchEnd);
+    };
+  }, []);
 
   useEffect(() => {
     if (board.status !== 'playing') return;
@@ -726,6 +786,7 @@ export const PhoebeSweeperPage: React.FC = () => {
             {/* 棋盘凹槽容器 */}
             <div className="sweeper-board-well overflow-x-auto rounded-2xl p-2 sm:p-2.5">
               <div
+                ref={gridRef}
                 role="grid"
                 aria-label={t.phoebeSweeper.boardAriaLabel}
                 onKeyDown={handleGridKeyDown}

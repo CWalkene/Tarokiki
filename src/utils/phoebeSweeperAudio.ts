@@ -8,6 +8,7 @@ interface AudioBus {
   ctx: AudioContext;
   dry: GainNode;
   wet: GainNode;
+  graphNodes: AudioNode[];
   noise: AudioBuffer;
   activeArpDry: GainNode | null;
   activeArpWet: GainNode | null;
@@ -84,6 +85,8 @@ function getBus(ctx: AudioContext): AudioBus {
     ctx,
     dry,
     wet,
+    // 保留总线中间节点强引用，防止移动端 WebView/ArkWeb 提前回收导致静音
+    graphNodes: [masterFilter, compressor, masterGain, delay, delayTone, feedback],
     noise: createWhiteNoiseBuffer(ctx, 0.12),
     activeArpDry: null,
     activeArpWet: null,
@@ -213,12 +216,9 @@ function scheduleSound(play: (bus: AudioBus) => void, fromUserGesture = true): v
   }
 
   pendingSound = { queuedAt: performance.now(), play };
-  if (ctx && fromUserGesture) {
-    void sharedAudio.resume(ctx).then((running) => {
-      if (running && pendingSound) {
-        flushPendingSound(ctx);
-      }
-    });
+  // ensureContext 已在手势路径发起 resume；此处仅在非手势路径补试一次恢复
+  if (ctx && !fromUserGesture) {
+    void sharedAudio.resume(ctx);
   }
 }
 
