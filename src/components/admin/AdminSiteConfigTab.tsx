@@ -38,7 +38,7 @@ interface AdminSiteConfigTabProps {
   onUnauthorized?: (message?: string) => void;
 }
 
-const TOOL_LABELS: Record<ManagedToolId, string> = {
+export const TOOL_LABELS: Record<ManagedToolId, string> = {
   'new-year-2027': '2027 新年倒计时',
   'ambient-noise': '氛围白噪音',
   'feiba-pomodoro': '菲八番茄钟',

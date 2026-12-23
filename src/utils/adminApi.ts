@@ -115,10 +115,20 @@ export interface AdminTableSummary {
 
 export type AdminDatabaseProvider = 'edgeone' | 'supabase';
 
+export interface AdminRecentEntry {
+  board: AdminLeaderboardBoardId;
+  nameNorm: string;
+  displayName: string;
+  score: number;
+  isHidden: boolean;
+  updatedAt: string;
+}
+
 export interface AdminStatus {
   supabaseConfigured: boolean;
   databaseProvider?: AdminDatabaseProvider | null;
   tables: AdminTableSummary;
+  recentEntries?: AdminRecentEntry[];
 }
 
 export interface AdminLeaderboardRow {
@@ -298,6 +308,21 @@ function buildDemoStatus(): AdminStatus {
     ...store.leaderboards['sweeper:hard'],
   ];
   const sweeperHidden = sweeperRows.filter((r) => r.isHidden).length;
+  const recentEntries: AdminRecentEntry[] = (
+    ['merge', 'sweeper:easy', 'sweeper:medium', 'sweeper:hard'] as const
+  )
+    .flatMap((board) =>
+      store.leaderboards[board].map((row) => ({
+        board,
+        nameNorm: row.nameNorm,
+        displayName: row.displayName,
+        score: row.score,
+        isHidden: row.isHidden,
+        updatedAt: row.updatedAt,
+      })),
+    )
+    .sort((a, b) => (Date.parse(b.updatedAt) || 0) - (Date.parse(a.updatedAt) || 0))
+    .slice(0, 5);
   return {
     supabaseConfigured: true,
     databaseProvider: null,
@@ -329,6 +354,7 @@ function buildDemoStatus(): AdminStatus {
         active: 5,
       },
     },
+    recentEntries,
   };
 }
 

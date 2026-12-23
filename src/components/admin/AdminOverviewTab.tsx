@@ -1,13 +1,15 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
-  Activity,
   AlertCircle,
+  ArrowRight,
   CheckCircle2,
   Clock,
   Database,
   Disc3,
+  EyeOff,
   Loader2,
   RefreshCw,
+  Settings2,
   ShieldAlert,
   Sparkles,
   Trophy,
@@ -15,6 +17,7 @@ import {
 import { getConcerts, getMilestones, getOfficialPlatforms } from '../../data/siteData';
 import type { Track } from '../../types/music';
 import {
+  type AdminLeaderboardBoardId,
   type AdminStatus,
   AdminApiError,
   adminGetSiteConfig,
@@ -23,7 +26,45 @@ import {
 } from '../../utils/adminApi';
 import { resolveAsset } from '../../utils/assets';
 import { applyLocalSiteConfig, useSiteConfig } from '../../utils/siteConfig';
-import { useSiteTelemetry } from '../../utils/siteTelemetry';
+import { TOOL_LABELS } from './AdminSiteConfigTab';
+
+const RECENT_BOARD_META: Record<
+  AdminLeaderboardBoardId,
+  { label: string; badgeClass: string; isSweeper: boolean }
+> = {
+  merge: {
+    label: '芋圆子',
+    badgeClass: 'bg-[#fdf0f4] text-[#a94d6f]',
+    isSweeper: false,
+  },
+  'sweeper:easy': {
+    label: '扫雷 9×9',
+    badgeClass: 'bg-[#eef6fb] text-[#2f6682]',
+    isSweeper: true,
+  },
+  'sweeper:medium': {
+    label: '扫雷 12×12',
+    badgeClass: 'bg-[#f1effa] text-[#5c4f8f]',
+    isSweeper: true,
+  },
+  'sweeper:hard': {
+    label: '扫雷 16×16',
+    badgeClass: 'bg-[#fff4ea] text-[#9b5b22]',
+    isSweeper: true,
+  },
+};
+
+function formatRelativeTime(iso: string): string {
+  const ts = Date.parse(iso);
+  if (!Number.isFinite(ts)) return '—';
+  const diffSec = Math.max(0, Math.floor((Date.now() - ts) / 1000));
+  if (diffSec < 60) return '刚刚';
+  if (diffSec < 3600) return `${Math.floor(diffSec / 60)} 分钟前`;
+  if (diffSec < 86400) return `${Math.floor(diffSec / 3600)} 小时前`;
+  if (diffSec < 7 * 86400) return `${Math.floor(diffSec / 86400)} 天前`;
+  const d = new Date(ts);
+  return `${d.getMonth() + 1}/${d.getDate()}`;
+}
 
 interface AdminOverviewTabProps {
   token: string;
@@ -59,7 +100,6 @@ export const AdminOverviewTab: React.FC<AdminOverviewTabProps> = ({
 }) => {
   const siteConfig = useSiteConfig();
   const [lockdownSaving, setLockdownSaving] = useState(false);
-  const telemetry = useSiteTelemetry();
   const concerts = getConcerts('zh');
   const milestones = getMilestones('zh');
   const platforms = getOfficialPlatforms('zh');
@@ -283,7 +323,7 @@ export const AdminOverviewTab: React.FC<AdminOverviewTabProps> = ({
         <div>
           <h2 className="font-display text-xl font-semibold text-[var(--color-ink)]">全站业务总览</h2>
           <p className="mt-0.5 text-xs text-[var(--color-ink-soft)]">
-            实时巡检服务端状态、数据库表就绪情况、静态档案完整性与本机互动遥测。
+            实时巡检服务端状态、数据库表就绪情况、当前线上配置与最新上榜动态。
           </p>
         </div>
         <button
@@ -478,31 +518,199 @@ export const AdminOverviewTab: React.FC<AdminOverviewTabProps> = ({
           </ul>
         </div>
 
-        {/* 本机互动遥测 */}
-        <div className="glass-card rounded-3xl p-5">
-          <div className="flex items-center gap-2 text-sm font-semibold text-[var(--color-ink)]">
-            <Activity className="h-4 w-4 text-[var(--color-violet)]" />
-            <span>当前浏览器互动遥测</span>
-          </div>
-          <p className="mt-1 text-[11px] text-[var(--color-ink-soft)]">
-            来自本机 localStorage（<code className="font-mono">tarokiki_site_telemetry_v1</code>），仅用于快速验证站内统计链路。
-          </p>
-          <div className="mt-3.5 grid grid-cols-2 gap-2.5 sm:grid-cols-3">
-            {[
-              { label: '播放曲目', value: telemetry.tracksPlayed },
-              { label: '切歌次数', value: telemetry.trackSwitches },
-              { label: '小票打印', value: telemetry.receiptsPrinted },
-              { label: '轻拍菲比', value: telemetry.phoebeTaps },
-              { label: '抛掷菲比', value: telemetry.phoebeThrows },
-              { label: '最高连击', value: telemetry.phoebeMaxCombo },
-            ].map((item) => (
-              <div key={item.label} className="rounded-2xl bg-white/65 px-3 py-2.5">
-                <p className="text-[11px] text-[var(--color-ink-soft)]">{item.label}</p>
-                <p className="font-countdown-num mt-0.5 text-lg font-semibold tabular-nums text-[var(--color-ink)]">
-                  {item.value}
-                </p>
+        {/* 当前线上配置快照 + 最新上榜动态 */}
+        <div className="flex flex-col gap-4">
+          {(() => {
+            const ann = siteConfig.announcement;
+            const annToneDot =
+              ann.tone === 'gold'
+                ? 'bg-[#d49a42]'
+                : ann.tone === 'sky'
+                  ? 'bg-[#5e9bb2]'
+                  : 'bg-[#d46f91]';
+            const lbModeMeta =
+              siteConfig.leaderboard.mode === 'readonly'
+                ? { text: '只读维护', cls: 'text-[#9a5c1d]' }
+                : siteConfig.leaderboard.mode === 'hidden'
+                  ? { text: '已隐藏', cls: 'text-[#a32c42]' }
+                  : { text: '正常开放', cls: 'text-[#286b45]' };
+            const holidayText =
+              siteConfig.holidays.christmas === 'on'
+                ? '常开'
+                : siteConfig.holidays.christmas === 'off'
+                  ? '已关闭'
+                  : '自动';
+            const pinnedId = siteConfig.toolOrder.find((id) => siteConfig.tools[id]?.pinned);
+            const hiddenTools = siteConfig.toolOrder.filter((id) => !siteConfig.tools[id]?.visible);
+            const maintenanceTools = siteConfig.toolOrder.filter(
+              (id) => siteConfig.tools[id]?.maintenance,
+            );
+            const toolAlerts: string[] = [];
+            if (hiddenTools.length > 0) toolAlerts.push(`隐藏 ${hiddenTools.length}`);
+            if (maintenanceTools.length > 0) toolAlerts.push(`维护 ${maintenanceTools.length}`);
+            const toolDetailTitle = [
+              pinnedId ? `置顶：${TOOL_LABELS[pinnedId]}` : '无置顶',
+              hiddenTools.length > 0
+                ? `隐藏：${hiddenTools.map((id) => TOOL_LABELS[id]).join('、')}`
+                : '',
+              maintenanceTools.length > 0
+                ? `维护：${maintenanceTools.map((id) => TOOL_LABELS[id]).join('、')}`
+                : '',
+            ]
+              .filter(Boolean)
+              .join(' / ');
+
+            return (
+              <div className="glass-card rounded-3xl p-5">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 text-sm font-semibold text-[var(--color-ink)]">
+                    <Settings2 className="h-4 w-4 text-[var(--color-violet)]" />
+                    <span>当前线上配置</span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => onNavigateTab('site-config')}
+                    className="inline-flex cursor-pointer items-center gap-1 text-[11px] font-medium text-[var(--color-ink-soft)] transition-colors hover:text-[var(--color-rose-deep)]"
+                  >
+                    <span>去调整</span>
+                    <ArrowRight className="h-3 w-3" />
+                  </button>
+                </div>
+                <div className="mt-3 grid grid-cols-2 gap-2.5">
+                  <div
+                    className="rounded-2xl bg-white/65 px-3 py-2.5"
+                    title={ann.enabled && ann.zh ? ann.zh : undefined}
+                  >
+                    <p className="text-[11px] text-[var(--color-ink-soft)]">公告横幅</p>
+                    <p className="mt-1 flex items-center gap-1.5 text-xs font-semibold text-[var(--color-ink)]">
+                      {ann.enabled ? (
+                        <>
+                          <span className={`h-2 w-2 shrink-0 rounded-full ${annToneDot}`} />
+                          <span className="truncate">{ann.zh || '已开启'}</span>
+                        </>
+                      ) : (
+                        <span className="font-medium text-[var(--color-ink-mute)]">已关闭</span>
+                      )}
+                    </p>
+                  </div>
+                  <div className="rounded-2xl bg-white/65 px-3 py-2.5">
+                    <p className="text-[11px] text-[var(--color-ink-soft)]">排行榜模式</p>
+                    <p className={`mt-1 text-xs font-semibold ${lbModeMeta.cls}`}>
+                      {lbModeMeta.text}
+                    </p>
+                  </div>
+                  <div className="rounded-2xl bg-white/65 px-3 py-2.5">
+                    <p className="text-[11px] text-[var(--color-ink-soft)]">节日特效</p>
+                    <p className="mt-1 text-xs font-semibold text-[var(--color-ink)]">
+                      {holidayText}
+                    </p>
+                  </div>
+                  <div className="rounded-2xl bg-white/65 px-3 py-2.5" title={toolDetailTitle}>
+                    <p className="text-[11px] text-[var(--color-ink-soft)]">工具箱状态</p>
+                    <p className="mt-1 truncate text-xs font-semibold text-[var(--color-ink)]">
+                      {toolAlerts.length > 0 ? (
+                        <span className="text-[#9a5c1d]">{toolAlerts.join(' · ')}</span>
+                      ) : pinnedId ? (
+                        <span>置顶：{TOOL_LABELS[pinnedId]}</span>
+                      ) : (
+                        <span className="text-[#286b45]">全部正常</span>
+                      )}
+                    </p>
+                  </div>
+                </div>
               </div>
-            ))}
+            );
+          })()}
+
+          <div className="glass-card flex-1 rounded-3xl p-5">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 text-sm font-semibold text-[var(--color-ink)]">
+                <Trophy className="h-4 w-4 text-[#d49a42]" />
+                <span>最新上榜动态</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => onNavigateTab('leaderboard')}
+                className="inline-flex cursor-pointer items-center gap-1 text-[11px] font-medium text-[var(--color-ink-soft)] transition-colors hover:text-[var(--color-rose-deep)]"
+              >
+                <span>前往治理</span>
+                <ArrowRight className="h-3 w-3" />
+              </button>
+            </div>
+            {(() => {
+              const entries = status?.recentEntries ?? [];
+              if (!hasAnyLeaderboardReady) {
+                return (
+                  <p className="mt-3 rounded-2xl bg-white/65 px-3.5 py-4 text-center text-xs text-[var(--color-ink-soft)]">
+                    尚未连接排行榜数据表
+                  </p>
+                );
+              }
+              if (entries.length === 0) {
+                return (
+                  <p className="mt-3 rounded-2xl bg-white/65 px-3.5 py-4 text-center text-xs text-[var(--color-ink-soft)]">
+                    {statusLoading ? '正在加载最新记录…' : '暂无上榜记录'}
+                  </p>
+                );
+              }
+              return (
+                <ul className="mt-3 space-y-2">
+                  {entries.map((entry) => {
+                    const meta = RECENT_BOARD_META[entry.board] ?? RECENT_BOARD_META.merge;
+                    const valueText = meta.isSweeper
+                      ? `${entry.score}s`
+                      : `${entry.score.toLocaleString('zh-CN')} 分`;
+                    return (
+                      <li
+                        key={`${entry.board}:${entry.nameNorm}`}
+                        className="flex items-center justify-between gap-2 rounded-2xl bg-white/65 px-3 py-2 text-xs"
+                      >
+                        <div className="flex min-w-0 items-center gap-2">
+                          <span
+                            className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-medium ${meta.badgeClass}`}
+                          >
+                            {meta.label}
+                          </span>
+                          <span
+                            className={`truncate font-medium ${
+                              entry.isHidden
+                                ? 'text-[var(--color-ink-mute)] line-through'
+                                : 'text-[var(--color-ink)]'
+                            }`}
+                            title={entry.displayName}
+                          >
+                            {entry.displayName}
+                          </span>
+                          {entry.isHidden && (
+                            <span
+                              className="inline-flex shrink-0 items-center gap-0.5 rounded-full bg-[#fff2e6] px-1.5 py-0.5 text-[10px] text-[#9a5c1d]"
+                              title="已从公开榜单隐藏"
+                            >
+                              <EyeOff className="h-2.5 w-2.5" />
+                            </span>
+                          )}
+                        </div>
+                        <div className="flex shrink-0 items-center gap-2 tabular-nums">
+                          <span className="font-countdown-num font-semibold text-[var(--color-ink)]">
+                            {valueText}
+                          </span>
+                          <span
+                            className="w-12 text-right text-[10px] text-[var(--color-ink-mute)]"
+                            title={
+                              entry.updatedAt
+                                ? new Date(entry.updatedAt).toLocaleString('zh-CN')
+                                : undefined
+                            }
+                          >
+                            {formatRelativeTime(entry.updatedAt)}
+                          </span>
+                        </div>
+                      </li>
+                    );
+                  })}
+                </ul>
+              );
+            })()}
           </div>
         </div>
       </div>

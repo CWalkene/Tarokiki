@@ -255,6 +255,78 @@ function mapAdminStatusRpcPayload(payload) {
   };
 }
 
+const MAX_RECENT_ENTRIES = 5;
+
+function mapRecentLeaderboardRow(row, boardKey, valueCol) {
+  return {
+    board: boardKey,
+    nameNorm: String(row.name_norm ?? ''),
+    displayName: String(row.display_name ?? ''),
+    score: Number(row[valueCol] ?? 0),
+    isHidden: Boolean(row.is_hidden),
+    updatedAt: String(row.updated_at ?? ''),
+  };
+}
+
+async function fetchRecentLeaderboardEntries(config, { mergeReady, sweeperReady }) {
+  const tasks = [];
+  if (mergeReady) {
+    tasks.push(
+      supabaseFetch(
+        config,
+        `/rest/v1/merge_leaderboard?select=name_norm,display_name,score,is_hidden,updated_at&order=updated_at.desc&limit=${MAX_RECENT_ENTRIES}`,
+      ).then(async (res) => {
+        if (!res.ok) throw new Error(`recent merge_leaderboard failed: ${res.status}`);
+        const rows = await readJsonSafe(res);
+        return Array.isArray(rows)
+          ? rows.map((r) => mapRecentLeaderboardRow(r, 'merge', 'score'))
+          : [];
+      }),
+    );
+  }
+  if (sweeperReady) {
+    tasks.push(
+      supabaseFetch(
+        config,
+        `/rest/v1/sweeper_leaderboard?select=difficulty,name_norm,display_name,elapsed_seconds,is_hidden,updated_at&order=updated_at.desc&limit=${MAX_RECENT_ENTRIES}`,
+      ).then(async (res) => {
+        if (!res.ok) throw new Error(`recent sweeper_leaderboard failed: ${res.status}`);
+        const rows = await readJsonSafe(res);
+        if (!Array.isArray(rows)) return [];
+        return rows
+          .map((r) => {
+            const diff = String(r.difficulty ?? '');
+            const boardKey =
+              diff === 'easy' || diff === 'medium' || diff === 'hard'
+                ? `sweeper:${diff}`
+                : null;
+            return boardKey
+              ? mapRecentLeaderboardRow(r, boardKey, 'elapsed_seconds')
+              : null;
+          })
+          .filter(Boolean);
+      }),
+    );
+  }
+  if (tasks.length === 0) return [];
+
+  const settled = await Promise.allSettled(tasks);
+  const combined = [];
+  for (const item of settled) {
+    if (item.status === 'fulfilled') {
+      combined.push(...item.value);
+    } else {
+      console.error('[admin/status] recent entries failed:', item.reason);
+    }
+  }
+  combined.sort((a, b) => {
+    const ta = Date.parse(a.updatedAt) || 0;
+    const tb = Date.parse(b.updatedAt) || 0;
+    return tb - ta;
+  });
+  return combined.slice(0, MAX_RECENT_ENTRIES);
+}
+
 async function fetchAdminStatus(config) {
   const status = {
     supabaseConfigured: Boolean(config),
@@ -266,6 +338,7 @@ async function fetchAdminStatus(config) {
       siteConfig: { ready: false, updatedAt: null },
       nyPresence: { ready: false, total: 0, active: 0 },
     },
+    recentEntries: [],
   };
   if (!config) return status;
 
@@ -288,6 +361,10 @@ async function fetchAdminStatus(config) {
         }
       }
       status.tables = mapped;
+      status.recentEntries = await fetchRecentLeaderboardEntries(config, {
+        mergeReady: mapped.leaderboard.ready,
+        sweeperReady: mapped.sweeperLeaderboard.ready,
+      });
       return status;
     }
     throw new Error('Supabase admin_get_status RPC returned invalid payload');
@@ -377,6 +454,11 @@ async function fetchAdminStatus(config) {
   if (npResult.status === 'fulfilled') {
     status.tables.nyPresence = npResult.value;
   }
+
+  status.recentEntries = await fetchRecentLeaderboardEntries(config, {
+    mergeReady: status.tables.leaderboard.ready,
+    sweeperReady: status.tables.sweeperLeaderboard.ready,
+  });
 
   return status;
 }
