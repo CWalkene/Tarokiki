@@ -18,7 +18,9 @@ import { useRadio, useRadioProgress } from '../context/RadioContext';
 import { useAnimatedMount, useDismissableLayer } from '../hooks/useOverlay';
 import { localizeTrack } from '../i18n/trackTranslations';
 import { formatTime, resolveAsset } from '../utils/assets';
+import { useHoliday } from '../utils/holidays';
 import { StarSparkle } from './EditorialOrnaments';
+import { SantaHat } from './SantaHat';
 
 const POPOVER_EXIT_MS = 230;
 const NOTICE_EXIT_MS = 260;
@@ -215,8 +217,9 @@ const RadioVolumeSlider: React.FC<{
 
 export const RadioDock: React.FC = () => {
   const { locale, t } = useLocale();
+  const isChristmas = useHoliday('christmas');
   const {
-    tracks,
+    queueTracks: tracks,
     currentTrack: rawCurrentTrack,
     isPlaying,
     isBuffering,
@@ -568,10 +571,11 @@ export const RadioDock: React.FC = () => {
               <span>{t.radio.clickToPlay}</span>
             </div>
             <ul className="space-y-0.5">
-              {tracks.map((rawTrack) => {
+              {tracks.map((rawTrack, index) => {
                 const track = localizeTrack(rawTrack, locale);
                 const isActive = currentTrack?.id === track.id;
                 const hasFailed = failedTrackIds.has(track.id);
+                const displayOrder = String(index + 1).padStart(2, '0');
                 return (
                   <li key={track.id}>
                     <button
@@ -592,7 +596,7 @@ export const RadioDock: React.FC = () => {
                             compact
                           />
                         ) : (
-                          track.orderLabel
+                          displayOrder
                         )}
                       </span>
                       <img
@@ -602,7 +606,7 @@ export const RadioDock: React.FC = () => {
                         height={32}
                         loading="lazy"
                         decoding="async"
-                        className="h-8 w-8 shrink-0 rounded-lg object-cover ring-1 ring-white/80"
+                        className="h-8 w-8 shrink-0 rounded-lg bg-[var(--color-cream)]/80 object-cover object-top ring-1 ring-white/80"
                       />
                       <div className="min-w-0 flex-1">
                         <div className="flex items-center gap-1.5">
@@ -667,7 +671,7 @@ export const RadioDock: React.FC = () => {
                   }`}
                 >
                   {currentTrack && (
-                    <span className="relative h-7 w-7 shrink-0 overflow-hidden rounded-full ring-1 ring-white/85">
+                    <span className="relative h-7 w-7 shrink-0 overflow-hidden rounded-full bg-[var(--color-cream)]/80 ring-1 ring-white/85">
                       <img
                         src={resolveAsset(currentTrack.cover)}
                         alt={currentTrack.title}
@@ -676,7 +680,7 @@ export const RadioDock: React.FC = () => {
                         loading="lazy"
                         decoding="async"
                         data-playing={isPlaying ? 'true' : 'false'}
-                        className="radio-disc-spin h-full w-full object-cover"
+                        className="radio-disc-spin h-full w-full object-cover object-top"
                       />
                     </span>
                   )}
@@ -792,6 +796,13 @@ export const RadioDock: React.FC = () => {
             >
               <PlayPauseGlyph isPlaying={isPlaying} sizeClass="h-4 w-4" />
             </span>
+
+            {isChristmas && (
+              <SantaHat
+                sway
+                className="absolute -top-3.5 -right-2 z-10 h-6 w-7 rotate-[18deg]"
+              />
+            )}
           </button>
         </div>
       </div>

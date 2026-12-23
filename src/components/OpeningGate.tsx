@@ -8,7 +8,9 @@ import {
   TarokikiWordmark,
 } from './EditorialOrnaments';
 import { LanguageToggle } from './LanguageToggle';
+import { SantaHat } from './SantaHat';
 import { useLocale } from '../context/LocaleContext';
+import { useHoliday } from '../utils/holidays';
 import { forceScrollToTop } from '../utils/scroll';
 
 interface OpeningGateProps {
@@ -42,6 +44,7 @@ function computeFlipDelta(sourceEl: HTMLElement | null, targetSelector: string):
 
 export const OpeningGate: React.FC<OpeningGateProps> = ({ onStartMorph, onMorphComplete }) => {
   const { t } = useLocale();
+  const isChristmas = useHoliday('christmas');
   const [isMorphing, setIsMorphing] = useState(false);
   const [eyebrowDelta, setEyebrowDelta] = useState<FlipDelta | null>(null);
   const [wordmarkDelta, setWordmarkDelta] = useState<FlipDelta | null>(null);
@@ -177,7 +180,22 @@ export const OpeningGate: React.FC<OpeningGateProps> = ({ onStartMorph, onMorphC
         </div>
 
         {/* 共享超大逐字母 Tarokiki 字标：点击后丝滑位移并缩放至首页头像右侧 */}
-        <div ref={wordmarkRef} style={makeFlightStyle(wordmarkDelta)} className="mt-5">
+        <div ref={wordmarkRef} style={makeFlightStyle(wordmarkDelta)} className="relative mt-5">
+          {isChristmas && (
+            <div
+              className={`pointer-events-none absolute -top-5 -left-2 z-10 transition-opacity duration-300 sm:-top-9 sm:-left-4 md:-top-12 md:-left-5 ${
+                isMorphing ? 'opacity-0' : 'opacity-100'
+              }`}
+            >
+              <div className="fade-up" style={{ animationDelay: '0.52s' }}>
+                <SantaHat
+                  flip
+                  sway
+                  className="h-12 w-14 -rotate-[18deg] sm:h-16 sm:w-20 md:h-24 md:w-28"
+                />
+              </div>
+            </div>
+          )}
           <h1>
             <TarokikiWordmark
               animated

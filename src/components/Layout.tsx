@@ -21,6 +21,7 @@ import { forceScrollToTop } from '../utils/scroll';
 import { useSiteConfig } from '../utils/siteConfig';
 import { StarSparkle } from './EditorialOrnaments';
 import { LanguageToggle } from './LanguageToggle';
+import { SantaHat } from './SantaHat';
 import { SiteAnnouncementBanner } from './SiteAnnouncementBanner';
 import { SnowCap } from './SnowCap';
 
@@ -546,9 +547,17 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
             to="/"
             aria-label={t.common.homeAriaLabel}
             onClick={(e) => handleStandardNavClick(0, e, true)}
-            className="group flex items-center gap-2"
+            className="group relative flex items-center gap-2"
           >
-            <StarSparkle size={18} className="twinkle text-[var(--color-rose)]" />
+            <span className="relative inline-flex items-center">
+              <StarSparkle size={18} className="twinkle text-[var(--color-rose)]" />
+              {isChristmas && (
+                <SantaHat
+                  flip
+                  className="absolute -top-3.5 -left-2.5 h-5 w-6 -rotate-[18deg]"
+                />
+              )}
+            </span>
             <span className="font-display text-dream text-xl font-semibold tracking-wide">
               Tarokiki
             </span>
@@ -629,9 +638,17 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
               to="/"
               aria-label={t.common.homeAriaLabel}
               onClick={(e) => handleStandardNavClick(0, e, true)}
-              className="group flex items-center gap-2.5"
+              className="group relative flex items-center gap-2.5"
             >
-              <StarSparkle size={20} className="twinkle text-[var(--color-rose)]" />
+              <span className="relative inline-flex items-center">
+                <StarSparkle size={20} className="twinkle text-[var(--color-rose)]" />
+                {isChristmas && (
+                  <SantaHat
+                    flip
+                    className="absolute -top-3.5 -left-2.5 h-5 w-6 -rotate-[18deg]"
+                  />
+                )}
+              </span>
               <span className="font-display text-dream text-[23px] font-semibold tracking-wide">
                 Tarokiki
               </span>

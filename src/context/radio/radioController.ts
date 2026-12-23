@@ -5,6 +5,7 @@ import type { PlayMode, Track } from '../../types/music';
 import { ambientNoiseEngine } from '../../utils/ambientNoiseAudio';
 import { recordTrackPlay, recordTrackSwitch } from '../../utils/siteTelemetry';
 import { resolveAsset } from '../../utils/assets';
+import { isHolidayActive, subscribeHoliday } from '../../utils/holidays';
 import {
   SILENT_WAV_DATA_URL,
   acquirePlaybackAudioSession,
@@ -13,6 +14,7 @@ import {
 } from '../../utils/audioCompat';
 import { clamp } from '../../utils/random';
 import { AutoplayRecoveryController } from './autoplayRecovery';
+import { CHRISTMAS_TRACK_IDS, CHRISTMAS_TRACKS } from './christmasTracks';
 import { IOSFadeController, type IOSFadeHooks } from './iosFadeController';
 import { bindMediaSessionActions, syncMediaSessionMetadata } from './mediaSession';
 import { pickNextTrackIndex } from './playlistUtils';
@@ -60,6 +62,7 @@ export class RadioPlayerController {
 
   private state: RadioStateSnapshot = {
     tracks: [],
+    queueTracks: [],
     isLoadingList: true,
     currentTrack: null,
     currentIndex: -1,
@@ -76,6 +79,7 @@ export class RadioPlayerController {
 
   private playbackSnapshot: RadioPlaybackValue = {
     tracks: [],
+    queueTracks: [],
     isLoadingList: true,
     currentTrack: null,
     currentIndex: -1,
@@ -124,11 +128,14 @@ export class RadioPlayerController {
   private countdownMuted = false;
   private countdownFallbackTimerId: number | null = null;
 
+  private baseTracks: Track[] = [];
+  private christmasActive = false;
   private playlistAbort: AbortController | null = null;
   private unbindMediaSession: (() => void) | null = null;
   private unbindAudioEvents: (() => void) | null = null;
   private unbindWindowEvents: (() => void) | null = null;
   private unbindLocaleEvents: (() => void) | null = null;
+  private unbindHolidayEvents: (() => void) | null = null;
   private disposed = false;
 
   public readonly actions: RadioActionsValue;
@@ -177,10 +184,10 @@ export class RadioPlayerController {
 
   private patchState(patch: Partial<Omit<RadioStateSnapshot, 'currentTrack'>>): void {
     const prev = this.state;
-    const nextTracks = patch.tracks ?? prev.tracks;
+    const nextQueueTracks = patch.queueTracks ?? prev.queueTracks;
     const nextIndex = patch.currentIndex ?? prev.currentIndex;
     const nextCurrentTrack =
-      nextIndex >= 0 && nextIndex < nextTracks.length ? nextTracks[nextIndex] : null;
+      nextIndex >= 0 && nextIndex < nextQueueTracks.length ? nextQueueTracks[nextIndex] : null;
 
     const next: RadioStateSnapshot = {
       ...prev,
@@ -190,6 +197,7 @@ export class RadioPlayerController {
 
     const playbackChanged =
       next.tracks !== prev.tracks ||
+      next.queueTracks !== prev.queueTracks ||
       next.isLoadingList !== prev.isLoadingList ||
       next.currentIndex !== prev.currentIndex ||
       next.currentTrack !== prev.currentTrack ||
@@ -215,6 +223,7 @@ export class RadioPlayerController {
     if (playbackChanged) {
       this.playbackSnapshot = {
         tracks: next.tracks,
+        queueTracks: next.queueTracks,
         isLoadingList: next.isLoadingList,
         currentTrack: next.currentTrack,
         currentIndex: next.currentIndex,
@@ -340,7 +349,7 @@ export class RadioPlayerController {
       const queuedTrackId = this.queuedNextTrackId;
       if (queuedTrackId) {
         this.queuedNextTrackId = null;
-        const queuedIdx = this.state.tracks.findIndex((track) => track.id === queuedTrackId);
+        const queuedIdx = this.state.queueTracks.findIndex((track) => track.id === queuedTrackId);
         if (queuedIdx >= 0) {
           void this.loadAndPlayIndex(queuedIdx, { skipFadeOut: true });
           return;
@@ -362,7 +371,7 @@ export class RadioPlayerController {
       if (this.isUnlockingAudio) return;
       const failedTrackId = audio.getAttribute('data-track-id');
       const track =
-        (failedTrackId ? this.state.tracks.find((t) => t.id === failedTrackId) : undefined) ??
+        (failedTrackId ? this.state.queueTracks.find((t) => t.id === failedTrackId) : undefined) ??
         this.state.currentTrack;
       if (!track) return;
       if (this.targetTrackId && track.id !== this.targetTrackId) return;
@@ -481,6 +490,11 @@ export class RadioPlayerController {
       syncMediaSessionMetadata(this.state.currentTrack, this.state.isPlaying);
     });
 
+    this.christmasActive = isHolidayActive('christmas');
+    this.unbindHolidayEvents = subscribeHoliday(() => {
+      this.syncChristmasHoliday();
+    });
+
     void this.fetchPlaylist();
   }
 
@@ -490,6 +504,8 @@ export class RadioPlayerController {
     this.duckFactor = 1;
     this.playlistAbort?.abort();
     this.playlistAbort = null;
+    this.unbindHolidayEvents?.();
+    this.unbindHolidayEvents = null;
     this.unbindLocaleEvents?.();
     this.unbindLocaleEvents = null;
     this.unbindMediaSession?.();
@@ -518,6 +534,83 @@ export class RadioPlayerController {
     }
   }
 
+  private buildQueueTracks(baseTracks: Track[], isChristmas: boolean): Track[] {
+    return isChristmas ? [...CHRISTMAS_TRACKS, ...baseTracks] : baseTracks;
+  }
+
+  private pickInitialTrackIndex(queue: Track[]): number {
+    if (queue.length === 0) return -1;
+    if (this.christmasActive) {
+      this.queuedNextTrackId = CHRISTMAS_TRACKS[1]?.id ?? null;
+      return 0;
+    }
+    return Math.floor(Math.random() * queue.length);
+  }
+
+  private syncChristmasHoliday(): void {
+    const nextActive = isHolidayActive('christmas');
+    if (nextActive === this.christmasActive) return;
+    this.christmasActive = nextActive;
+
+    if (this.baseTracks.length === 0) return;
+
+    const prevQueue = this.state.queueTracks;
+    const prevTrack =
+      this.state.currentIndex >= 0 && this.state.currentIndex < prevQueue.length
+        ? prevQueue[this.state.currentIndex]
+        : null;
+    const nextQueue = this.buildQueueTracks(this.baseTracks, nextActive);
+    const idToNextIndex = new Map(nextQueue.map((track, idx) => [track.id, idx]));
+
+    this.history = this.history
+      .map((oldIdx) => prevQueue[oldIdx]?.id)
+      .filter((id): id is string => Boolean(id && idToNextIndex.has(id)))
+      .map((id) => idToNextIndex.get(id)!);
+
+    if (nextActive) {
+      if (!this.shouldBePlaying || this.userPaused) {
+        this.shuffleBag = [];
+        this.history = [];
+        this.queuedNextTrackId = CHRISTMAS_TRACKS[1]?.id ?? null;
+        this.patchState({ queueTracks: nextQueue });
+        this.prepareTrackSource(0);
+        return;
+      }
+
+      const mappedIndex = prevTrack ? (idToNextIndex.get(prevTrack.id) ?? 0) : 0;
+      this.patchState({ queueTracks: nextQueue, currentIndex: mappedIndex });
+      return;
+    }
+
+    // 退出圣诞主题：移除限定曲目，若正播圣诞曲则平滑切换回普通列表
+    if (this.queuedNextTrackId && CHRISTMAS_TRACK_IDS.has(this.queuedNextTrackId)) {
+      this.queuedNextTrackId = null;
+    }
+    this.shuffleBag = this.shuffleBag.filter((id) => !CHRISTMAS_TRACK_IDS.has(id));
+    const nextFailed = new Set(
+      Array.from(this.state.failedTrackIds).filter((id) => !CHRISTMAS_TRACK_IDS.has(id)),
+    );
+
+    if (prevTrack && CHRISTMAS_TRACK_IDS.has(prevTrack.id)) {
+      const fallbackIdx = nextQueue.length > 0 ? 0 : -1;
+      this.patchState({ queueTracks: nextQueue, failedTrackIds: nextFailed });
+      if (fallbackIdx < 0) return;
+      if (this.shouldBePlaying && !this.userPaused) {
+        void this.loadAndPlayIndex(fallbackIdx, { recordHistory: false });
+      } else {
+        this.prepareTrackSource(fallbackIdx);
+      }
+      return;
+    }
+
+    const mappedIndex = prevTrack ? (idToNextIndex.get(prevTrack.id) ?? -1) : -1;
+    this.patchState({
+      queueTracks: nextQueue,
+      currentIndex: mappedIndex,
+      failedTrackIds: nextFailed,
+    });
+  }
+
   private async fetchPlaylist(): Promise<void> {
     this.playlistAbort?.abort();
     const controller = new AbortController();
@@ -527,13 +620,15 @@ export class RadioPlayerController {
       const data = await fetchPlaylistTracks(controller.signal);
       if (this.disposed || controller.signal.aborted) return;
 
-      this.patchState({ tracks: data, isLoadingList: false });
+      this.baseTracks = data;
+      const queue = this.buildQueueTracks(data, this.christmasActive);
+      this.patchState({ tracks: data, queueTracks: queue, isLoadingList: false });
 
-      if (data.length > 0 && this.state.currentIndex < 0) {
+      if (queue.length > 0 && this.state.currentIndex < 0) {
         const pendingId = this.pendingTrackId;
         this.pendingTrackId = null;
-        const pendingIdx = pendingId ? data.findIndex((t) => t.id === pendingId) : -1;
-        const initialIndex = pendingIdx >= 0 ? pendingIdx : Math.floor(Math.random() * data.length);
+        const pendingIdx = pendingId ? queue.findIndex((t) => t.id === pendingId) : -1;
+        const initialIndex = pendingIdx >= 0 ? pendingIdx : this.pickInitialTrackIndex(queue);
         if (this.pendingStartOnLoad && !this.userPaused) {
           this.pendingStartOnLoad = false;
           const track = this.syncSelectedTrackState(initialIndex);
@@ -706,7 +801,7 @@ export class RadioPlayerController {
 
   private pickNextIndex(fromIdx: number, direction: 1 | -1, manual: boolean): number {
     const { nextIndex, nextShuffleBag } = pickNextTrackIndex({
-      tracks: this.state.tracks,
+      tracks: this.state.queueTracks,
       failedIds: this.state.failedTrackIds,
       playMode: this.state.playMode,
       shuffleBag: this.shuffleBag,
@@ -719,7 +814,7 @@ export class RadioPlayerController {
   }
 
   private syncSelectedTrackState(index: number): Track | null {
-    const list = this.state.tracks;
+    const list = this.state.queueTracks;
     if (index < 0 || index >= list.length) return null;
 
     const track = list[index];
@@ -912,7 +1007,7 @@ export class RadioPlayerController {
       if (name === 'NotSupportedError' || audio.error) {
         const failedTrackId = audio.getAttribute('data-track-id');
         const failedTrack =
-          (failedTrackId ? this.state.tracks.find((t) => t.id === failedTrackId) : undefined) ??
+          (failedTrackId ? this.state.queueTracks.find((t) => t.id === failedTrackId) : undefined) ??
           this.state.currentTrack;
         if (failedTrack && (!this.targetTrackId || failedTrack.id === this.targetTrackId)) {
           this.handleTrackFailure(failedTrack);
@@ -1040,7 +1135,7 @@ export class RadioPlayerController {
     },
   ): Promise<void> {
     const audio = this.audio;
-    const list = this.state.tracks;
+    const list = this.state.queueTracks;
     if (!audio || index < 0 || index >= list.length) return;
 
     if (this.isUnlockingAudio) {
@@ -1138,7 +1233,8 @@ export class RadioPlayerController {
 
     this.consecutiveFailures += 1;
 
-    const allFailed = this.state.tracks.length > 0 && nextSet.size >= this.state.tracks.length;
+    const allFailed =
+      this.state.queueTracks.length > 0 && nextSet.size >= this.state.queueTracks.length;
     const circuitBroken = this.consecutiveFailures >= MAX_CONSECUTIVE_FAILURES;
 
     const locale = getLocale();
@@ -1183,7 +1279,7 @@ export class RadioPlayerController {
 
   public preloadTrackById(trackId: string): void {
     if (this.preloadedTrackIds.has(trackId)) return;
-    const track = this.state.tracks.find((item) => item.id === trackId);
+    const track = this.state.queueTracks.find((item) => item.id === trackId);
     if (!track) return;
 
     this.preloadedTrackIds.add(trackId);
@@ -1204,7 +1300,7 @@ export class RadioPlayerController {
     }
     if (this.volumeWritable) return;
     const trackId = this.getActiveTrackId();
-    const track = trackId ? this.state.tracks.find((item) => item.id === trackId) : undefined;
+    const track = trackId ? this.state.queueTracks.find((item) => item.id === trackId) : undefined;
     this.iosFade?.prepare(fromUserGesture, track, this.getIOSFadeHooks());
   }
 
@@ -1224,14 +1320,14 @@ export class RadioPlayerController {
     this.userPaused = false;
     this.shouldBePlaying = true;
 
-    if (this.state.tracks.length === 0) {
+    if (this.state.queueTracks.length === 0) {
       this.pendingStartOnLoad = true;
       return;
     }
 
     const targetTrack =
       this.state.currentIndex < 0
-        ? this.syncSelectedTrackState(Math.floor(Math.random() * this.state.tracks.length))
+        ? this.syncSelectedTrackState(this.pickInitialTrackIndex(this.state.queueTracks))
         : this.state.currentTrack;
     if (!targetTrack) return;
 
@@ -1244,7 +1340,7 @@ export class RadioPlayerController {
 
   public togglePlay(fadeOutMs = FADE_OUT_MS): void {
     const audio = this.audio;
-    if (!audio || this.state.tracks.length === 0) return;
+    if (!audio || this.state.queueTracks.length === 0) return;
 
     this.clearAutoplayRecovery();
     this.clearCountdownFadeState();
@@ -1288,7 +1384,7 @@ export class RadioPlayerController {
   }
 
   public playTrackById(trackId: string): void {
-    const idx = this.state.tracks.findIndex((t) => t.id === trackId);
+    const idx = this.state.queueTracks.findIndex((t) => t.id === trackId);
     if (idx < 0) return;
 
     this.clearAutoplayRecovery();
@@ -1354,7 +1450,7 @@ export class RadioPlayerController {
       nextSet.delete(nextTrackId);
       this.patchState({ failedTrackIds: nextSet });
     }
-    if (this.state.tracks.length === 0) {
+    if (this.state.queueTracks.length === 0) {
       this.queuedNextTrackId = nextTrackId;
       this.pendingTrackId = trackId;
       this.pendingStartOnLoad = true;
@@ -1362,7 +1458,7 @@ export class RadioPlayerController {
       this.shouldBePlaying = true;
       return;
     }
-    const firstIdx = this.state.tracks.findIndex((track) => track.id === trackId);
+    const firstIdx = this.state.queueTracks.findIndex((track) => track.id === trackId);
     if (firstIdx < 0) return;
     this.queuedNextTrackId = nextTrackId;
     const restart = this.audio?.getAttribute('data-track-id') === trackId;
@@ -1382,7 +1478,7 @@ export class RadioPlayerController {
 
     this.clearCountdownFadeState();
 
-    if (this.state.tracks.length === 0) {
+    if (this.state.queueTracks.length === 0) {
       if (onceKey) this.onceTriggerKeys.add(onceKey);
       this.pendingTrackId = trackId;
       this.pendingStartOnLoad = true;
@@ -1391,7 +1487,7 @@ export class RadioPlayerController {
       return;
     }
 
-    const idx = this.state.tracks.findIndex((t) => t.id === trackId);
+    const idx = this.state.queueTracks.findIndex((t) => t.id === trackId);
     if (idx < 0) return;
 
     if (onceKey) this.onceTriggerKeys.add(onceKey);
@@ -1414,7 +1510,7 @@ export class RadioPlayerController {
       const hadFailed = this.state.failedTrackIds.has(trackId);
       if (hadFailed) this.clearTrackFailedState(trackId);
 
-      const curTrack = this.state.tracks[idx];
+      const curTrack = this.state.queueTracks[idx];
       this.userPaused = false;
       this.shouldBePlaying = true;
       const token = ++this.switchToken;
@@ -1470,7 +1566,7 @@ export class RadioPlayerController {
         if (
           candidate !== undefined &&
           candidate >= 0 &&
-          candidate < this.state.tracks.length &&
+          candidate < this.state.queueTracks.length &&
           candidate !== this.state.currentIndex
         ) {
           prevIdx = candidate;

@@ -36,6 +36,7 @@ export interface RadioActionsValue {
 
 export interface RadioPlaybackValue {
   tracks: Track[];
+  queueTracks: Track[];
   isLoadingList: boolean;
   currentTrack: Track | null;
   currentIndex: number;

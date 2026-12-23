@@ -8,6 +8,7 @@ interface TrackEnglishOverride {
   album: string;
   contextLine: string;
   roleTag?: string;
+  category?: string;
   description: string;
   credits?: TrackCredit[];
 }
@@ -45,6 +46,26 @@ const NAME_EN_MAP: Record<string, string> = {
 };
 
 const TRACK_EN_OVERRIDES: Record<string, TrackEnglishOverride> = {
+  'we-wish-you-a-merry-christmas-phoebe': {
+    title: 'We Wish You a Merry Christmas',
+    subtitle: 'Phoebe Christmas Special',
+    artist: 'Phoebe',
+    album: 'Christmas Special Radio',
+    contextLine: 'Limited Christmas Eve & Christmas Day track',
+    roleTag: 'Christmas Special',
+    category: 'Christmas Special',
+    description: 'First featured special track while the Christmas theme is active.',
+  },
+  'all-i-want-for-christmas-is-you-phoebe': {
+    title: 'All I Want for Christmas Is You',
+    subtitle: 'Phoebe Christmas Special',
+    artist: 'Phoebe',
+    album: 'Christmas Special Radio',
+    contextLine: 'Limited Christmas Eve & Christmas Day track',
+    roleTag: 'Christmas Special',
+    category: 'Christmas Special',
+    description: 'Second featured special track while the Christmas theme is active.',
+  },
   'voyaging-stars-farewell': {
     title: "Voyaging Star's Farewell",
     subtitle: '远航星的告别',
@@ -279,7 +300,7 @@ export function localizeTrack(track: Track, locale: Locale): Track {
     album: override?.album ?? track.album,
     contextLine: override?.contextLine ?? track.contextLine,
     roleTag: override?.roleTag ?? track.roleTag,
-    category: CATEGORY_EN_MAP[track.categoryKey] ?? track.category,
+    category: override?.category ?? CATEGORY_EN_MAP[track.categoryKey] ?? track.category,
     description: override?.description ?? track.description,
     credits: localizedCredits,
   };

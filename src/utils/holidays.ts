@@ -98,7 +98,11 @@ function subscribe(listener: () => void) {
   };
 }
 
-function isHolidayActive(id: HolidayId): boolean {
+export function subscribeHoliday(listener: () => void): () => void {
+  return subscribe(listener);
+}
+
+export function isHolidayActive(id: HolidayId): boolean {
   return activeKey.split(',').includes(id);
 }
 

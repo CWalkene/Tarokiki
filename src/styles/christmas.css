@@ -118,9 +118,28 @@ html.theme-ambient {
   animation-delay: -0.9s;
 }
 
+@keyframes santa-hat-sway {
+  0%,
+  100% {
+    transform: rotate(-1.6deg);
+  }
+  50% {
+    transform: rotate(2.2deg);
+  }
+}
+
+.santa-hat-sway {
+  transform-origin: 42% 82%;
+  animation: santa-hat-sway 4.6s ease-in-out infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .snow-glint {
     animation: none;
     opacity: 0.65;
+  }
+
+  .santa-hat-sway {
+    animation: none;
   }
 }
