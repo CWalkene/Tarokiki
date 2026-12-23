@@ -60,13 +60,17 @@ async function fetchActiveCount(config) {
   const query =
     `/rest/v1/ny_presence` +
     `?select=client_id` +
-    `&last_seen_at=gte.${encodeURIComponent(cutoffIso)}`;
+    `&last_seen_at=gte.${encodeURIComponent(cutoffIso)}` +
+    `&limit=1`;
   const res = await supabaseFetch(config, query, {
     headers: {
       Prefer: 'count=exact',
-      Range: '0-0',
     },
   });
+  if (res.status === 416) {
+    const total = parseContentRangeTotal(res.headers.get('Content-Range'));
+    return { ready: true, count: total ?? 0 };
+  }
   if (!res.ok) {
     const errBody = await readJsonSafe(res);
     if (isMissingTableError(res.status, errBody)) {
