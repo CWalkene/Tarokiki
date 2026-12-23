@@ -1476,6 +1476,18 @@ export class RadioPlayerController {
     const onceKey = options?.onceKey;
     if (onceKey && this.onceTriggerKeys.has(onceKey)) return;
 
+    // 圣诞限定曲目正在播放时，切到演出页不自动打断切换为 Brand New Sky
+    if (
+      onceKey === 'live-page-theme' &&
+      this.shouldBePlaying &&
+      !this.userPaused &&
+      (!audio.paused || this.state.isBuffering) &&
+      this.state.currentTrack &&
+      CHRISTMAS_TRACK_IDS.has(this.state.currentTrack.id)
+    ) {
+      return;
+    }
+
     this.clearCountdownFadeState();
 
     if (this.state.queueTracks.length === 0) {
