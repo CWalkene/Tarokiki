@@ -90,8 +90,25 @@ export function normalizePlayerKey(name) {
     .toLowerCase();
 }
 
+// 同形字母（西里尔/希腊小写） -> 拉丁字母映射，仅用于敏感词匹配归一化，不修改展示名与排行榜主键；完整繁简转换在服务端 serverWordFilter.js 执行
+const FILTER_CHAR_MAP = {
+  а: 'a', в: 'b', с: 'c', е: 'e', н: 'h', і: 'i', ј: 'j', к: 'k',
+  м: 'm', о: 'o', р: 'p', ѕ: 's', т: 't', у: 'y', х: 'x', ӏ: 'l',
+  ԁ: 'd', ɡ: 'g',
+  α: 'a', β: 'b', ε: 'e', ι: 'i', κ: 'k', μ: 'm', ν: 'v', ο: 'o',
+  ρ: 'p', τ: 't', υ: 'u', χ: 'x',
+};
+
+function mapFilterChars(str) {
+  let out = '';
+  for (const ch of str) {
+    out += FILTER_CHAR_MAP[ch] ?? ch;
+  }
+  return out;
+}
+
 export function normalizeForWordFilter(name) {
-  return normalizePlayerKey(name).replace(OBFUSCATION_STRIP_RE, '');
+  return mapFilterChars(normalizePlayerKey(name).replace(OBFUSCATION_STRIP_RE, ''));
 }
 
 /**

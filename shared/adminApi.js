@@ -2,15 +2,14 @@ import {
   cleanWord,
   fetchAllBannedWords,
   mapBannedWordRow,
-  matchBannedWords,
 } from './bannedWords.js';
 import { PRESENCE_TTL_SECONDS } from './nyPresenceApi.js';
 import {
-  normalizeForWordFilter,
   normalizePlayerKey,
   sanitizePlayerName,
   validatePlayerName,
 } from './playerNameGuard.js';
+import { matchBannedWordsServer, normalizeForServerWordFilter } from './serverWordFilter.js';
 import {
   SITE_CONFIG_KEY,
   sanitizeSiteConfig,
@@ -780,7 +779,7 @@ async function handleLeaderboardScan(config, body) {
   const flagged = [];
   for (const row of rows) {
     const nameCheck = validatePlayerName(row.displayName);
-    const matchedWords = matchBannedWords(row.displayName, bannedWords);
+    const matchedWords = matchBannedWordsServer(row.displayName, bannedWords);
     if (!nameCheck.ok || matchedWords.length > 0) {
       flagged.push({
         ...row,
@@ -893,12 +892,12 @@ async function handleBannedWordTest(config, body) {
   const sanitized = sanitizePlayerName(rawName);
   const check = validatePlayerName(rawName);
   const wordsResult = await fetchAllBannedWords(config);
-  const matchedWords = sanitized ? matchBannedWords(sanitized, wordsResult.items) : [];
+  const matchedWords = sanitized ? matchBannedWordsServer(sanitized, wordsResult.items) : [];
   return jsonResponse(
     {
       sanitized,
       normalizedKey: check.ok ? check.normalizedKey : normalizePlayerKey(sanitized),
-      compactKey: normalizeForWordFilter(sanitized),
+      compactKey: normalizeForServerWordFilter(sanitized),
       guardOk: check.ok,
       guardReason: check.ok ? null : check.reason,
       matchedWords,

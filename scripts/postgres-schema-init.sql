@@ -92,7 +92,7 @@ BEGIN
   IF EXISTS (
     SELECT 1 FROM public.merge_banned_words bw
     WHERE (bw.exact_only AND v_compact = bw.word)
-       OR (NOT bw.exact_only AND v_compact LIKE '%' || bw.word || '%')
+       OR (NOT bw.exact_only AND strpos(v_compact, bw.word) > 0)
   ) THEN
     RAISE EXCEPTION 'BANNED_WORD' USING ERRCODE = 'P0001';
   END IF;
@@ -165,7 +165,7 @@ BEGIN
   IF EXISTS (
     SELECT 1 FROM public.merge_banned_words bw
     WHERE (bw.exact_only AND v_compact = bw.word)
-       OR (NOT bw.exact_only AND v_compact LIKE '%' || bw.word || '%')
+       OR (NOT bw.exact_only AND strpos(v_compact, bw.word) > 0)
   ) THEN
     RAISE EXCEPTION 'BANNED_WORD' USING ERRCODE = 'P0001';
   END IF;

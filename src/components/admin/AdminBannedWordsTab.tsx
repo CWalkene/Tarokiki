@@ -493,7 +493,7 @@ export const AdminBannedWordsTab: React.FC<AdminBannedWordsTabProps> = ({
               <tbody className="divide-y divide-[var(--color-line)]/70">
                 {filteredItems.map((item) => (
                   <tr key={item.word} className="hover:bg-white/60">
-                    <td className="px-4 py-2.5 font-mono text-[12px] text-[var(--color-ink)]">
+                    <td className="px-4 py-2.5 text-[12px] text-[var(--color-ink)]">
                       {item.word}
                     </td>
                     <td className="px-3 py-2.5">

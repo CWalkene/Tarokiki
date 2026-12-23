@@ -15,4 +15,5 @@ export function cleanWord(raw: string): string;
 export function matchBannedWords(
   displayName: string,
   bannedWords: readonly BannedWordItem[],
+  normalizeFn?: (name: string) => string,
 ): MatchedBannedWord[];

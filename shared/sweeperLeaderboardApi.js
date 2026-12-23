@@ -1,5 +1,6 @@
-import { fetchAllBannedWords, matchBannedWords } from './bannedWords.js';
-import { normalizeForWordFilter, normalizePlayerKey, validatePlayerName } from './playerNameGuard.js';
+import { fetchAllBannedWords } from './bannedWords.js';
+import { normalizePlayerKey, validatePlayerName } from './playerNameGuard.js';
+import { matchBannedWordsServer, normalizeForServerWordFilter } from './serverWordFilter.js';
 import { fetchSiteConfigFromDb } from './siteConfigApi.js';
 import {
   createSlidingWindowLimiter,
@@ -238,7 +239,10 @@ export async function handleSweeperLeaderboardRequest(request, env, options) {
 
     if (body?.action === 'validate-name') {
       const wordsResult = await fetchAllBannedWords(config);
-      if (wordsResult.tableReady && matchBannedWords(nameCheck.name, wordsResult.items).length > 0) {
+      if (
+        wordsResult.tableReady &&
+        matchBannedWordsServer(nameCheck.name, wordsResult.items).length > 0
+      ) {
         return jsonResponse({ error: 'invalid-name', reason: 'banned-word' }, 400);
       }
       return jsonResponse({ ok: true, name: nameCheck.name }, 200);
@@ -274,7 +278,7 @@ export async function handleSweeperLeaderboardRequest(request, env, options) {
         p_name_norm: nameCheck.normalizedKey,
         p_display_name: nameCheck.name,
         p_elapsed_seconds: rawSeconds,
-        p_compact_name: normalizeForWordFilter(nameCheck.name),
+        p_compact_name: normalizeForServerWordFilter(nameCheck.name),
       }),
     });
 

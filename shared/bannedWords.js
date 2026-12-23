@@ -15,14 +15,14 @@ export function mapBannedWordRow(row) {
   };
 }
 
-export function matchBannedWords(displayName, bannedWords) {
+export function matchBannedWords(displayName, bannedWords, normalizeFn = normalizeForWordFilter) {
   const normalizedKey = normalizePlayerKey(displayName);
-  const compact = normalizeForWordFilter(displayName);
+  const compact = normalizeFn(displayName);
   const matched = [];
   for (const item of bannedWords) {
     const word = cleanWord(item.word);
     if (!word) continue;
-    const compactWord = normalizeForWordFilter(word);
+    const compactWord = normalizeFn(word);
     if (!compactWord) continue;
     if (item.exactOnly) {
       if (compact === compactWord || normalizedKey === word) {
