@@ -170,12 +170,15 @@ export const AdminOverviewTab: React.FC<AdminOverviewTabProps> = ({
   const slb = status?.tables.sweeperLeaderboard;
   const bw = status?.tables.bannedWords;
   const sc = status?.tables.siteConfig;
+  const np = status?.tables.nyPresence;
 
   const totalLeaderboardRows =
     (lb?.ready ? lb.total : 0) + (slb?.ready ? slb.total : 0);
   const hasAnyLeaderboardReady = Boolean(lb?.ready || slb?.ready);
 
-  const missingMigration = Boolean(status?.supabaseConfigured && (!sc?.ready || !bw?.ready));
+  const missingMigration = Boolean(
+    status?.supabaseConfigured && (!sc?.ready || !bw?.ready || (np !== undefined && !np.ready)),
+  );
   const databaseProviderLabel = demoMode
     ? 'DEV 演示模式'
     : status?.databaseProvider === 'edgeone'
@@ -430,6 +433,14 @@ export const AdminOverviewTab: React.FC<AdminOverviewTabProps> = ({
                   ? sc.updatedAt
                     ? `已保存（${new Date(sc.updatedAt).toLocaleString('zh-CN')}）`
                     : '已建表，使用默认配置'
+                  : '需执行迁移 SQL',
+              },
+              {
+                key: 'ny_presence',
+                label: <span className="font-mono text-[11px]">public.ny_presence</span>,
+                ok: Boolean(np?.ready),
+                hint: np?.ready
+                  ? `正常（在线 ${np.active} / 记录 ${np.total} 行）`
                   : '需执行迁移 SQL',
               },
               {

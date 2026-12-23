@@ -106,6 +106,11 @@ export interface AdminTableSummary {
     ready: boolean;
     updatedAt: string | null;
   };
+  nyPresence?: {
+    ready: boolean;
+    total: number;
+    active: number;
+  };
 }
 
 export type AdminDatabaseProvider = 'edgeone' | 'supabase';
@@ -317,6 +322,11 @@ function buildDemoStatus(): AdminStatus {
       siteConfig: {
         ready: true,
         updatedAt: store.siteConfigUpdatedAt,
+      },
+      nyPresence: {
+        ready: true,
+        total: 12,
+        active: 5,
       },
     },
   };

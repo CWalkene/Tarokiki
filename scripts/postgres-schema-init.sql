@@ -387,6 +387,9 @@ DECLARE
   v_bw_total INTEGER := 0;
   v_sc_ready BOOLEAN := FALSE;
   v_sc_updated_at TIMESTAMPTZ := NULL;
+  v_np_ready BOOLEAN := FALSE;
+  v_np_total INTEGER := 0;
+  v_np_active INTEGER := 0;
 BEGIN
   IF to_regclass('public.merge_leaderboard') IS NOT NULL THEN
     v_lb_ready := TRUE;
@@ -423,6 +426,15 @@ BEGIN
     LIMIT 1;
   END IF;
 
+  IF to_regclass('public.ny_presence') IS NOT NULL THEN
+    v_np_ready := TRUE;
+    SELECT
+      COUNT(*)::INTEGER,
+      COUNT(*) FILTER (WHERE last_seen_at >= NOW() - INTERVAL '100 seconds')::INTEGER
+    INTO v_np_total, v_np_active
+    FROM public.ny_presence;
+  END IF;
+
   RETURN jsonb_build_object(
     'leaderboard', jsonb_build_object(
       'ready', v_lb_ready,
@@ -444,6 +456,11 @@ BEGIN
     'siteConfig', jsonb_build_object(
       'ready', v_sc_ready,
       'updatedAt', v_sc_updated_at
+    ),
+    'nyPresence', jsonb_build_object(
+      'ready', v_np_ready,
+      'total', v_np_total,
+      'active', v_np_active
     )
   );
 END;

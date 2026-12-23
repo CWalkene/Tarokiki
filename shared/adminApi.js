@@ -4,6 +4,7 @@ import {
   mapBannedWordRow,
   matchBannedWords,
 } from './bannedWords.js';
+import { PRESENCE_TTL_SECONDS } from './nyPresenceApi.js';
 import {
   normalizeForWordFilter,
   normalizePlayerKey,
@@ -178,6 +179,28 @@ async function countTableRows(config, table, filter = '', selectCol = '*') {
   };
 }
 
+async function fetchNyPresenceSummary(config) {
+  const totalRes = await countTableRows(config, 'ny_presence', '', 'client_id');
+  if (!totalRes.ready) {
+    return { ready: false, total: 0, active: 0 };
+  }
+  if (totalRes.count === 0) {
+    return { ready: true, total: 0, active: 0 };
+  }
+  const cutoffIso = new Date(Date.now() - PRESENCE_TTL_SECONDS * 1000).toISOString();
+  const activeRes = await countTableRows(
+    config,
+    'ny_presence',
+    `last_seen_at=gte.${encodeURIComponent(cutoffIso)}`,
+    'client_id',
+  );
+  return {
+    ready: true,
+    total: totalRes.count,
+    active: activeRes.ready ? activeRes.count : 0,
+  };
+}
+
 function mapAdminStatusRpcPayload(payload) {
   if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
     return null;
@@ -192,6 +215,7 @@ function mapAdminStatusRpcPayload(payload) {
   const slb = payload.sweeperLeaderboard;
   const slbTotal = slb ? Math.max(0, Number(slb.total ?? 0) || 0) : 0;
   const slbHidden = slb ? Math.max(0, Number(slb.hidden ?? 0) || 0) : 0;
+  const np = payload.nyPresence;
   return {
     leaderboard: {
       ready: Boolean(lb.ready),
@@ -221,6 +245,13 @@ function mapAdminStatusRpcPayload(payload) {
       ready: Boolean(sc.ready),
       updatedAt: sc.updatedAt ? String(sc.updatedAt) : null,
     },
+    nyPresence: np
+      ? {
+          ready: Boolean(np.ready),
+          total: Math.max(0, Number(np.total ?? 0) || 0),
+          active: Math.max(0, Number(np.active ?? 0) || 0),
+        }
+      : null,
   };
 }
 
@@ -233,6 +264,7 @@ async function fetchAdminStatus(config) {
       sweeperLeaderboard: { ready: false, total: 0, visible: 0, hidden: 0 },
       bannedWords: { ready: false, total: 0 },
       siteConfig: { ready: false, updatedAt: null },
+      nyPresence: { ready: false, total: 0, active: 0 },
     },
   };
   if (!config) return status;
@@ -246,6 +278,15 @@ async function fetchAdminStatus(config) {
   if (rpcRes.ok) {
     const mapped = mapAdminStatusRpcPayload(await readJsonSafe(rpcRes));
     if (mapped) {
+      // 兼容尚未重跑初始化脚本升级 admin_get_status 的旧实例
+      if (!mapped.nyPresence) {
+        try {
+          mapped.nyPresence = await fetchNyPresenceSummary(config);
+        } catch (err) {
+          console.error('[admin/status] ny_presence failed:', err);
+          mapped.nyPresence = { ready: false, total: 0, active: 0 };
+        }
+      }
       status.tables = mapped;
       return status;
     }
@@ -267,11 +308,12 @@ async function fetchAdminStatus(config) {
       '/rest/v1/merge_leaderboard?select=score&is_hidden=eq.false&order=score.desc&limit=1',
     ),
   ]);
-  const [wordsCount, cfgResult, slbTotal, slbHidden] = await Promise.allSettled([
+  const [wordsCount, cfgResult, slbTotal, slbHidden, npResult] = await Promise.allSettled([
     countTableRows(config, 'merge_banned_words', '', 'word'),
     fetchSiteConfigFromDb(config),
     countTableRows(config, 'sweeper_leaderboard', '', 'name_norm'),
     countTableRows(config, 'sweeper_leaderboard', 'is_hidden=eq.true', 'name_norm'),
+    fetchNyPresenceSummary(config),
   ]);
 
   if (lbTotal.status === 'rejected') {
@@ -282,6 +324,9 @@ async function fetchAdminStatus(config) {
   }
   if (wordsCount.status === 'rejected') {
     console.error('[admin/status] merge_banned_words failed:', wordsCount.reason);
+  }
+  if (npResult.status === 'rejected') {
+    console.error('[admin/status] ny_presence failed:', npResult.reason);
   }
 
   if (lbTotal.status === 'fulfilled' && lbTotal.value.ready) {
@@ -327,6 +372,10 @@ async function fetchAdminStatus(config) {
       ready: cfgResult.value.tableReady,
       updatedAt: cfgResult.value.updatedAt,
     };
+  }
+
+  if (npResult.status === 'fulfilled') {
+    status.tables.nyPresence = npResult.value;
   }
 
   return status;
