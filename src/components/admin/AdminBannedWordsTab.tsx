@@ -31,7 +31,76 @@ interface AdminBannedWordsTabProps {
   onUnauthorized?: (message?: string) => void;
 }
 
-const CATEGORY_PRESETS = ['general', 'profanity', 'spam', 'politics', 'impersonation'];
+const CATEGORY_PRESETS = ['abuse', 'adult', 'scam', 'danger', 'politics', 'community', 'general'];
+const CUSTOM_CATEGORY_VALUE = '__custom__';
+
+interface CategoryFieldProps {
+  value: string;
+  onChange: (value: string) => void;
+  categories: string[];
+  ariaLabel: string;
+}
+
+const CategoryField: React.FC<CategoryFieldProps> = ({
+  value,
+  onChange,
+  categories,
+  ariaLabel,
+}) => {
+  const [isCustom, setIsCustom] = useState(false);
+
+  if (isCustom) {
+    return (
+      <div className="inline-flex items-center gap-1">
+        <input
+          type="text"
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+          maxLength={32}
+          autoFocus
+          placeholder="新分类名（如 community）"
+          aria-label={ariaLabel}
+          className="w-40 rounded-full border border-[var(--color-rose)] bg-white/95 px-3 py-1.5 text-xs text-[var(--color-ink)] outline-none"
+        />
+        <button
+          type="button"
+          onClick={() => {
+            setIsCustom(false);
+            if (!categories.includes(value)) {
+              onChange(categories[0] ?? 'general');
+            }
+          }}
+          className="cursor-pointer rounded-full px-2 py-1 text-[11px] text-[var(--color-ink-soft)] hover:text-[var(--color-ink)]"
+        >
+          返回
+        </button>
+      </div>
+    );
+  }
+
+  return (
+    <select
+      value={categories.includes(value) ? value : (categories[0] ?? 'general')}
+      onChange={(e) => {
+        if (e.target.value === CUSTOM_CATEGORY_VALUE) {
+          onChange('');
+          setIsCustom(true);
+          return;
+        }
+        onChange(e.target.value);
+      }}
+      aria-label={ariaLabel}
+      className="rounded-full border border-[var(--color-line)] bg-white/95 px-3 py-1.5 text-xs"
+    >
+      {categories.map((cat) => (
+        <option key={cat} value={cat}>
+          {cat}
+        </option>
+      ))}
+      <option value={CUSTOM_CATEGORY_VALUE}>+ 新建分类…</option>
+    </select>
+  );
+};
 
 export const AdminBannedWordsTab: React.FC<AdminBannedWordsTabProps> = ({
   token,
@@ -47,13 +116,13 @@ export const AdminBannedWordsTab: React.FC<AdminBannedWordsTabProps> = ({
   const [categoryFilter, setCategoryFilter] = useState('all');
 
   const [newWord, setNewWord] = useState('');
-  const [newCategory, setNewCategory] = useState('general');
+  const [newCategory, setNewCategory] = useState('abuse');
   const [newExactOnly, setNewExactOnly] = useState(false);
   const [adding, setAdding] = useState(false);
 
   const [bulkOpen, setBulkOpen] = useState(false);
   const [bulkText, setBulkText] = useState('');
-  const [bulkCategory, setBulkCategory] = useState('general');
+  const [bulkCategory, setBulkCategory] = useState('abuse');
   const [bulkExactOnly, setBulkExactOnly] = useState(false);
   const [bulkSaving, setBulkSaving] = useState(false);
 
@@ -113,11 +182,16 @@ export const AdminBannedWordsTab: React.FC<AdminBannedWordsTabProps> = ({
   const handleAddWord = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newWord.trim()) return;
+    const category = newCategory.trim().slice(0, 32);
+    if (!category) {
+      onNotify('error', '请输入新分类名称');
+      return;
+    }
     setAdding(true);
     try {
       const res = await adminUpsertBannedWord(token, {
         word: newWord,
-        category: newCategory,
+        category,
         exactOnly: newExactOnly,
       });
       setNewWord('');
@@ -163,11 +237,16 @@ export const AdminBannedWordsTab: React.FC<AdminBannedWordsTabProps> = ({
   const handleBulkSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!bulkText.trim()) return;
+    const category = bulkCategory.trim().slice(0, 32);
+    if (!category) {
+      onNotify('error', '请输入新分类名称');
+      return;
+    }
     setBulkSaving(true);
     try {
       const res = await adminBulkAddBannedWords(token, {
         words: bulkText,
-        category: bulkCategory,
+        category,
         exactOnly: bulkExactOnly,
       });
       setBulkText('');
@@ -297,17 +376,12 @@ export const AdminBannedWordsTab: React.FC<AdminBannedWordsTabProps> = ({
               className="w-full rounded-2xl border border-[var(--color-line)] bg-white/95 p-3 text-xs text-[var(--color-ink)] outline-none focus:border-[var(--color-rose)]"
             />
             <div className="flex flex-wrap items-center gap-3 text-xs">
-              <select
+              <CategoryField
                 value={bulkCategory}
-                onChange={(e) => setBulkCategory(e.target.value)}
-                className="rounded-full border border-[var(--color-line)] bg-white/95 px-3 py-1.5"
-              >
-                {categories.map((cat) => (
-                  <option key={cat} value={cat}>
-                    {cat}
-                  </option>
-                ))}
-              </select>
+                onChange={setBulkCategory}
+                categories={categories}
+                ariaLabel="批量导入分类"
+              />
               <AdminCheckbox
                 size="sm"
                 checked={bulkExactOnly}
@@ -337,18 +411,12 @@ export const AdminBannedWordsTab: React.FC<AdminBannedWordsTabProps> = ({
           placeholder="新增单个词条…"
           className="min-w-[160px] flex-1 rounded-full border border-[var(--color-line)] bg-white/95 px-3.5 py-1.5 text-xs outline-none focus:border-[var(--color-rose)]"
         />
-        <select
+        <CategoryField
           value={newCategory}
-          onChange={(e) => setNewCategory(e.target.value)}
-          aria-label="词条分类"
-          className="rounded-full border border-[var(--color-line)] bg-white/95 px-3 py-1.5 text-xs"
-        >
-          {categories.map((cat) => (
-            <option key={cat} value={cat}>
-              {cat}
-            </option>
-          ))}
-        </select>
+          onChange={setNewCategory}
+          categories={categories}
+          ariaLabel="词条分类"
+        />
         <AdminCheckbox
           size="sm"
           checked={newExactOnly}
