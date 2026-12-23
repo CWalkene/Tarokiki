@@ -375,6 +375,10 @@ export interface TranslationDictionary {
     skyTapHint: string;
     backToClock: string;
     replayShow: string;
+    presenceManyPrefix: string;
+    presenceManySuffix: string;
+    presenceAfterManyPrefix: string;
+    presenceAfterManySuffix: string;
     debug: {
       resumeAuto: string;
       pauseAuto: string;
@@ -867,6 +871,10 @@ export const TRANSLATIONS: Record<Locale, TranslationDictionary> = {
       skyTapHint: '点击夜空点亮专属烟花，按住滑动用仙女棒写字画画',
       backToClock: '返回正计时',
       replayShow: '重温烟花秀',
+      presenceManyPrefix: '此刻有',
+      presenceManySuffix: '人正陪着你一起等 2027',
+      presenceAfterManyPrefix: '此刻有',
+      presenceAfterManySuffix: '人与你同望这片夜空',
       debug: {
         resumeAuto: '继续自动燃放',
         pauseAuto: '暂停自动燃放',
@@ -1386,6 +1394,10 @@ export const TRANSLATIONS: Record<Locale, TranslationDictionary> = {
       skyTapHint: 'Tap the sky to launch a firework, or drag to draw with a sparkler',
       backToClock: 'Back to Clock',
       replayShow: 'Replay Fireworks',
+      presenceManyPrefix: '',
+      presenceManySuffix: 'people are waiting for 2027 with you',
+      presenceAfterManyPrefix: '',
+      presenceAfterManySuffix: 'people are sharing this night sky with you',
       debug: {
         resumeAuto: 'Resume Auto',
         pauseAuto: 'Pause Auto',

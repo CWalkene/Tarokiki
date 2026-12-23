@@ -1,6 +1,7 @@
 import { handleAdminRequest } from '../shared/adminApi.js';
 import { handleDbBackupRequest } from '../shared/dbBackup.js';
 import { handleMergeLeaderboardRequest } from '../shared/mergeLeaderboardApi.js';
+import { handleNyPresenceRequest } from '../shared/nyPresenceApi.js';
 import { handleSweeperLeaderboardRequest } from '../shared/sweeperLeaderboardApi.js';
 import { handleTimeApiRequest } from '../shared/serverTime.js';
 import { handleSiteConfigRequest } from '../shared/siteConfigApi.js';
@@ -19,6 +20,9 @@ export default {
     }
     if (url.pathname === '/api/site-config') {
       return handleSiteConfigRequest(request, env);
+    }
+    if (url.pathname === '/api/ny-presence') {
+      return handleNyPresenceRequest(request, env, { platform: 'cloudflare' });
     }
     if (url.pathname === '/api/admin') {
       return handleAdminRequest(request, env, { platform: 'cloudflare' });

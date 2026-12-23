@@ -451,3 +451,61 @@ $$;
 
 REVOKE ALL ON FUNCTION public.admin_get_status(TEXT) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.admin_get_status(TEXT) TO service_role;
+
+-- 10. 跨年页在线同频心跳表（仅记录匿名随机 client_id 与最近心跳时间）
+CREATE TABLE IF NOT EXISTS public.ny_presence (
+  client_id TEXT PRIMARY KEY CHECK (char_length(client_id) BETWEEN 8 AND 64),
+  last_seen_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_ny_presence_last_seen
+  ON public.ny_presence (last_seen_at);
+
+ALTER TABLE public.ny_presence ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON TABLE public.ny_presence FROM PUBLIC, anon, authenticated;
+GRANT ALL ON TABLE public.ny_presence TO service_role;
+
+-- 11. RPC：跨年页在线心跳上报并返回当前活跃人数
+CREATE OR REPLACE FUNCTION public.heartbeat_ny_presence(
+  p_client_id TEXT,
+  p_ttl_seconds INTEGER DEFAULT 100
+)
+RETURNS TABLE (
+  online_count BIGINT
+)
+LANGUAGE plpgsql
+SET search_path = public
+AS $$
+DECLARE
+  v_client_id TEXT;
+  v_ttl INTEGER;
+  v_cutoff TIMESTAMPTZ;
+BEGIN
+  v_client_id := BTRIM(COALESCE(p_client_id, ''));
+  IF char_length(v_client_id) < 8 OR char_length(v_client_id) > 64 THEN
+    RAISE EXCEPTION 'INVALID_CLIENT_ID' USING ERRCODE = '22023';
+  END IF;
+
+  v_ttl := LEAST(GREATEST(COALESCE(p_ttl_seconds, 100), 30), 300);
+  v_cutoff := NOW() - make_interval(secs => v_ttl);
+
+  INSERT INTO public.ny_presence (client_id, last_seen_at)
+  VALUES (v_client_id, NOW())
+  ON CONFLICT (client_id) DO UPDATE
+    SET last_seen_at = NOW();
+
+  -- 抽样清理陈旧记录，避免高并发写入时每次都触发全段删除
+  IF random() < 0.05 THEN
+    DELETE FROM public.ny_presence
+    WHERE last_seen_at < NOW() - INTERVAL '5 minutes';
+  END IF;
+
+  RETURN QUERY
+  SELECT GREATEST(COUNT(*), 1)::BIGINT
+  FROM public.ny_presence
+  WHERE last_seen_at >= v_cutoff;
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.heartbeat_ny_presence(TEXT, INTEGER) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.heartbeat_ny_presence(TEXT, INTEGER) TO service_role;

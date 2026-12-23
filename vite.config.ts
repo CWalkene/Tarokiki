@@ -4,6 +4,10 @@ import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 import {
+  PRESENCE_TTL_SECONDS,
+  isValidPresenceClientId,
+} from './shared/nyPresenceApi.js';
+import {
   TIME_API_405_HEADERS,
   getTimeApiHeaders,
   isAllowedTimeMethod,
@@ -50,15 +54,109 @@ function createServerTimeMiddleware(endpointPath: string) {
   };
 }
 
+function createPresenceDevMiddleware(endpointPath: string) {
+  const activeClients = new Map<string, number>();
+
+  const pruneAndCount = (now: number) => {
+    const cutoff = now - PRESENCE_TTL_SECONDS * 1000;
+    for (const [id, lastSeen] of activeClients) {
+      if (lastSeen < cutoff) activeClients.delete(id);
+    }
+    return activeClients.size;
+  };
+
+  return (
+    req: {
+      url?: string;
+      method?: string;
+      on?: (event: string, listener: (chunk?: unknown) => void) => void;
+    },
+    res: {
+      statusCode: number;
+      setHeader: (name: string, value: string) => void;
+      end: (chunk?: string) => void;
+    },
+    next: () => void,
+  ) => {
+    const pathname = req.url?.split('?')[0];
+    if (pathname !== endpointPath) {
+      next();
+      return;
+    }
+
+    const method = (req.method ?? 'GET').toUpperCase();
+    res.setHeader('Content-Type', 'application/json; charset=utf-8');
+    res.setHeader('Cache-Control', 'no-store');
+
+    if (method === 'OPTIONS') {
+      res.statusCode = 204;
+      res.setHeader('Allow', 'GET, POST, OPTIONS');
+      res.end();
+      return;
+    }
+
+    if (method === 'GET') {
+      res.statusCode = 200;
+      res.end(
+        JSON.stringify({
+          count: pruneAndCount(Date.now()),
+          ttlSeconds: PRESENCE_TTL_SECONDS,
+          ready: true,
+        }),
+      );
+      return;
+    }
+
+    if (method !== 'POST' || !req.on) {
+      res.statusCode = 405;
+      res.setHeader('Allow', 'GET, POST, OPTIONS');
+      res.end();
+      return;
+    }
+
+    let raw = '';
+    req.on('data', (chunk) => {
+      raw += String(chunk ?? '');
+      if (raw.length > 512) raw = raw.slice(0, 513);
+    });
+    req.on('end', () => {
+      try {
+        const body = JSON.parse(raw) as { clientId?: unknown };
+        if (!isValidPresenceClientId(body?.clientId)) {
+          res.statusCode = 400;
+          res.end(JSON.stringify({ error: '无效的客户端标识' }));
+          return;
+        }
+        const now = Date.now();
+        activeClients.set(String(body.clientId).trim(), now);
+        res.statusCode = 200;
+        res.end(
+          JSON.stringify({
+            count: pruneAndCount(now),
+            ttlSeconds: PRESENCE_TTL_SECONDS,
+            ready: true,
+          }),
+        );
+      } catch {
+        res.statusCode = 400;
+        res.end(JSON.stringify({ error: '无效的请求体' }));
+      }
+    });
+  };
+}
+
 function serverTimeApiPlugin(base: string): Plugin {
   const endpointPath = `${base}api/time`;
+  const presencePath = `${base}api/ny-presence`;
   return {
     name: 'server-time-api',
     configureServer(server) {
       server.middlewares.use(createServerTimeMiddleware(endpointPath));
+      server.middlewares.use(createPresenceDevMiddleware(presencePath));
     },
     configurePreviewServer(server) {
       server.middlewares.use(createServerTimeMiddleware(endpointPath));
+      server.middlewares.use(createPresenceDevMiddleware(presencePath));
     },
   };
 }

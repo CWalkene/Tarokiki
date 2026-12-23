@@ -17,6 +17,7 @@ import {
 } from '../utils/networkClock';
 import { useLocale } from '../context/LocaleContext';
 import { useRadioActions, useRadioPlayback } from '../context/RadioContext';
+import { useNewYearPresence } from '../hooks/useNewYearPresence';
 import { clamp } from '../utils/random';
 
 // 按访客设备所在本地时区的 2027-01-01 00:00:00 触发跨年
@@ -546,6 +547,12 @@ export const NewYearCountdownTool: React.FC = () => {
   const remHours = Math.floor(remainingTotalSec / 3600);
   const remMinutes = Math.floor((remainingTotalSec % 3600) / 60);
   const remSeconds = remainingTotalSec % 60;
+  // 临近零点 25 秒内及烟花秀期间暂停心跳上报，避免抢占校时与渲染资源
+  const isPresencePaused =
+    isFireworkShow || (clockReady && !isNewYear && remainingTotalSec <= 25);
+  const presenceCount = useNewYearPresence({ paused: isPresencePaused });
+  const showPresenceLine =
+    presenceCount !== null && presenceCount >= 2 && !isFinalTenSeconds && !isFireworkShow;
 
   useEffect(() => {
     const interactionDisabled = !clockReady || isFinalTenSeconds || isFireworkShow;
@@ -878,6 +885,28 @@ export const NewYearCountdownTool: React.FC = () => {
             {!clockReady && (
               <p role="status" className="font-body mt-4 text-xs text-[var(--color-ink-mute)]">
                 {clockUnavailable ? t.countdown.clockUnavailable : t.countdown.clockSyncing}
+              </p>
+            )}
+
+            {presenceCount !== null && presenceCount >= 2 && !isFireworkShow && (
+              <p
+                aria-hidden={!showPresenceLine}
+                className={`ny-presence-row font-body mt-5 flex items-center justify-center gap-2 text-xs tracking-wide text-[#f2e4ee]/72 sm:mt-6 sm:text-[13px] ${
+                  showPresenceLine ? 'opacity-100' : 'pointer-events-none opacity-0'
+                }`}
+              >
+                <span className="ny-presence-dot h-1.5 w-1.5 shrink-0 rounded-full bg-[#f5c2d6]" aria-hidden="true" />
+                <span>
+                  {(isNewYear ? t.countdown.presenceAfterManyPrefix : t.countdown.presenceManyPrefix) && (
+                    <>
+                      {isNewYear ? t.countdown.presenceAfterManyPrefix : t.countdown.presenceManyPrefix}{' '}
+                    </>
+                  )}
+                  <span className="font-countdown-num font-medium tabular-nums text-[#fff3f8]">
+                    {presenceCount}
+                  </span>{' '}
+                  {isNewYear ? t.countdown.presenceAfterManySuffix : t.countdown.presenceManySuffix}
+                </span>
               </p>
             )}
 

@@ -346,6 +346,26 @@ html.ny-countdown-chrome-hidden [data-phoebe-pet="true"] {
     filter: drop-shadow(0 2px 10px rgba(3, 2, 10, 0.9))
       drop-shadow(0 0 18px rgba(239, 177, 201, 0.22));
   }
+
+  .ny-presence-row {
+    transition: opacity 0.8s ease;
+  }
+
+  .ny-presence-dot {
+    box-shadow: 0 0 8px rgba(245, 194, 214, 0.85);
+    animation: ny-presence-pulse 2.8s ease-in-out infinite;
+  }
+}
+
+@keyframes ny-presence-pulse {
+  0%, 100% {
+    opacity: 0.45;
+    transform: scale(0.9);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.15);
+  }
 }
 
 @keyframes ny-sky-hint-lift {
@@ -378,7 +398,11 @@ html.ny-countdown-chrome-hidden [data-phoebe-pet="true"] {
   .ny-stage-shell,
   .ny-header-scale,
   .ny-clock-scale,
-  .ny-footer-lift {
+  .ny-footer-lift,
+  .ny-presence-row {
     transition-duration: 0.01ms !important;
+  }
+  .ny-presence-dot {
+    animation: none !important;
   }
 }
