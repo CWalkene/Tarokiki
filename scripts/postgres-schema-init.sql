@@ -465,10 +465,13 @@ ALTER TABLE public.ny_presence ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON TABLE public.ny_presence FROM PUBLIC, anon, authenticated;
 GRANT ALL ON TABLE public.ny_presence TO service_role;
 
--- 11. RPC：跨年页在线心跳上报并返回当前活跃人数
+-- 11. RPC：跨年页在线心跳上报（支持按需跳过 COUNT，消除高并发全范围统计与清理锁争用）
+DROP FUNCTION IF EXISTS public.heartbeat_ny_presence(TEXT, INTEGER);
+
 CREATE OR REPLACE FUNCTION public.heartbeat_ny_presence(
   p_client_id TEXT,
-  p_ttl_seconds INTEGER DEFAULT 100
+  p_ttl_seconds INTEGER DEFAULT 100,
+  p_include_count BOOLEAN DEFAULT TRUE
 )
 RETURNS TABLE (
   online_count BIGINT
@@ -480,6 +483,7 @@ DECLARE
   v_client_id TEXT;
   v_ttl INTEGER;
   v_cutoff TIMESTAMPTZ;
+  v_count BIGINT := NULL;
 BEGIN
   v_client_id := BTRIM(COALESCE(p_client_id, ''));
   IF char_length(v_client_id) < 8 OR char_length(v_client_id) > 64 THEN
@@ -489,23 +493,35 @@ BEGIN
   v_ttl := LEAST(GREATEST(COALESCE(p_ttl_seconds, 100), 30), 300);
   v_cutoff := NOW() - make_interval(secs => v_ttl);
 
+  -- 10 秒内重复上报跳过更新，减少无意义的 WAL 与死元组写入
   INSERT INTO public.ny_presence (client_id, last_seen_at)
   VALUES (v_client_id, NOW())
   ON CONFLICT (client_id) DO UPDATE
-    SET last_seen_at = NOW();
+    SET last_seen_at = NOW()
+    WHERE public.ny_presence.last_seen_at < NOW() - INTERVAL '10 seconds';
 
-  -- 抽样清理陈旧记录，避免高并发写入时每次都触发全段删除
-  IF random() < 0.05 THEN
+  -- 低频小批量非阻塞清理陈旧记录，避免高并发时争抢行锁
+  IF random() < 0.005 THEN
     DELETE FROM public.ny_presence
-    WHERE last_seen_at < NOW() - INTERVAL '5 minutes';
+    WHERE ctid IN (
+      SELECT ctid
+      FROM public.ny_presence
+      WHERE last_seen_at < NOW() - INTERVAL '5 minutes'
+      LIMIT 200
+      FOR UPDATE SKIP LOCKED
+    );
   END IF;
 
-  RETURN QUERY
-  SELECT GREATEST(COUNT(*), 1)::BIGINT
-  FROM public.ny_presence
-  WHERE last_seen_at >= v_cutoff;
+  IF COALESCE(p_include_count, TRUE) THEN
+    SELECT GREATEST(COUNT(*), 1)::BIGINT
+    INTO v_count
+    FROM public.ny_presence
+    WHERE last_seen_at >= v_cutoff;
+  END IF;
+
+  RETURN QUERY SELECT v_count;
 END;
 $$;
 
-REVOKE ALL ON FUNCTION public.heartbeat_ny_presence(TEXT, INTEGER) FROM PUBLIC, anon, authenticated;
-GRANT EXECUTE ON FUNCTION public.heartbeat_ny_presence(TEXT, INTEGER) TO service_role;
+REVOKE ALL ON FUNCTION public.heartbeat_ny_presence(TEXT, INTEGER, BOOLEAN) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.heartbeat_ny_presence(TEXT, INTEGER, BOOLEAN) TO service_role;

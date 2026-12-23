@@ -136,6 +136,38 @@ const ColonSeparator: React.FC<{ sizeClass: string }> = ({ sizeClass }) => (
   </span>
 );
 
+const PresenceRollingCount: React.FC<{ value: number }> = ({ value }) => {
+  const [state, setState] = useState<{ current: number; direction: 'up' | 'down' }>({
+    current: value,
+    direction: 'up',
+  });
+
+  if (value !== state.current) {
+    setState({
+      current: value,
+      direction: value >= state.current ? 'up' : 'down',
+    });
+  }
+
+  const chars = String(value).split('');
+
+  return (
+    <span
+      aria-label={String(value)}
+      className="font-countdown-num inline-flex items-center leading-none tracking-[-0.01em] text-[#fff3f8]"
+    >
+      {chars.map((char, idx) => (
+        <RollingDigit
+          key={`place-${chars.length - 1 - idx}`}
+          digit={char}
+          direction={state.direction}
+          textClassName="text-[#fff3f8]"
+        />
+      ))}
+    </span>
+  );
+};
+
 export const NewYearCountdownTool: React.FC = () => {
   const { isEn, t } = useLocale();
   const fireworksRef = useRef<FireworksCanvasHandle | null>(null);
@@ -162,6 +194,7 @@ export const NewYearCountdownTool: React.FC = () => {
   const { currentTrack } = useRadioPlayback();
   const diffMsRef = useRef<number>(0);
   const [previewOffsetMs, setPreviewOffsetMs] = useState<number | null>(null);
+  const [previewPresenceBase, setPreviewPresenceBase] = useState<number | null>(null);
   const [nowMs, setNowMs] = useState<number | null>(null);
   const [fireworkShowMode, setFireworkShowMode] = useState<FireworkShowMode>('none');
   const [soundEnabled, setSoundEnabled] = useState(true);
@@ -547,10 +580,14 @@ export const NewYearCountdownTool: React.FC = () => {
   const remHours = Math.floor(remainingTotalSec / 3600);
   const remMinutes = Math.floor((remainingTotalSec % 3600) / 60);
   const remSeconds = remainingTotalSec % 60;
-  // 临近零点 25 秒内及烟花秀期间暂停心跳上报，避免抢占校时与渲染资源
-  const isPresencePaused =
-    isFireworkShow || (clockReady && !isNewYear && remainingTotalSec <= 25);
-  const presenceCount = useNewYearPresence({ paused: isPresencePaused });
+  // 临近零点 25 秒内及烟花秀期间暂停心跳上报；25→10 秒内基于真实基数（预演时约 5000 人）温和递增
+  const isPresenceWindow = clockReady && !isNewYear && remainingTotalSec <= 25;
+  const isPresencePaused = isFireworkShow || isPreviewMode || isPresenceWindow;
+  const presenceCount = useNewYearPresence({
+    paused: isPresencePaused,
+    simulateDrift: isPresenceWindow && !isFinalTenSeconds,
+    previewBaseCount: isPreviewMode ? previewPresenceBase : null,
+  });
   const showPresenceLine =
     presenceCount !== null && presenceCount >= 2 && !isFinalTenSeconds && !isFireworkShow;
 
@@ -722,6 +759,8 @@ export const NewYearCountdownTool: React.FC = () => {
     const offset = TARGET_2027_MS - PREVIEW_LEAD_MS - realInternetNow;
     previewOffsetRef.current = offset;
     setPreviewOffsetMs(offset);
+    // 贴近 1000 边界起跳，便于预演时直观验证 3 位到 4 位的滚轮进位布局
+    setPreviewPresenceBase(992 + Math.floor(Math.random() * 6));
     setNowMs(TARGET_2027_MS - PREVIEW_LEAD_MS);
     rescheduleTickRef.current?.();
   }, [prepareFadeOut]);
@@ -739,6 +778,7 @@ export const NewYearCountdownTool: React.FC = () => {
     setChromeRevealed(false);
     previewOffsetRef.current = null;
     setPreviewOffsetMs(null);
+    setPreviewPresenceBase(null);
     if (shouldRestoreVol) {
       restoreVolume();
     }
@@ -896,16 +936,16 @@ export const NewYearCountdownTool: React.FC = () => {
                 }`}
               >
                 <span className="ny-presence-dot h-1.5 w-1.5 shrink-0 rounded-full bg-[#f5c2d6]" aria-hidden="true" />
-                <span>
+                <span className="inline-flex flex-wrap items-center justify-center gap-1">
                   {(isNewYear ? t.countdown.presenceAfterManyPrefix : t.countdown.presenceManyPrefix) && (
-                    <>
-                      {isNewYear ? t.countdown.presenceAfterManyPrefix : t.countdown.presenceManyPrefix}{' '}
-                    </>
+                    <span>
+                      {isNewYear ? t.countdown.presenceAfterManyPrefix : t.countdown.presenceManyPrefix}
+                    </span>
                   )}
-                  <span className="font-countdown-num font-medium tabular-nums text-[#fff3f8]">
-                    {presenceCount}
-                  </span>{' '}
-                  {isNewYear ? t.countdown.presenceAfterManySuffix : t.countdown.presenceManySuffix}
+                  <PresenceRollingCount value={presenceCount} />
+                  <span>
+                    {isNewYear ? t.countdown.presenceAfterManySuffix : t.countdown.presenceManySuffix}
+                  </span>
                 </span>
               </p>
             )}

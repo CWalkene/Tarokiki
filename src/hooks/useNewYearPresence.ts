@@ -44,11 +44,29 @@ function parsePresenceOverride(): number | null {
   return Math.min(parsed, 999_999);
 }
 
-export function useNewYearPresence(options: { paused?: boolean } = {}): number | null {
-  const { paused = false } = options;
+export interface UseNewYearPresenceOptions {
+  paused?: boolean;
+  simulateDrift?: boolean;
+  previewBaseCount?: number | null;
+}
+
+function nextDriftStep(baseCount: number): number {
+  // 留一点“停顿帧”，避免每次定时都机械 +N
+  if (Math.random() < 0.25) return 0;
+  if (baseCount <= 30) {
+    return 1;
+  }
+  const maxStep = Math.max(2, Math.min(18, Math.round(baseCount * 0.002)));
+  const minStep = maxStep >= 4 ? Math.max(1, Math.floor(maxStep * 0.35)) : 1;
+  return minStep + Math.floor(Math.random() * (maxStep - minStep + 1));
+}
+
+export function useNewYearPresence(options: UseNewYearPresenceOptions = {}): number | null {
+  const { paused = false, simulateDrift = false, previewBaseCount = null } = options;
   const presenceOverride = parsePresenceOverride();
   const [count, setCount] = useState<number | null>(presenceOverride);
   const pausedRef = useRef(paused);
+  const realCountRef = useRef<number | null>(presenceOverride);
   const clientIdRef = useRef<string | null>(null);
   const lastSentAtRef = useRef<number>(0);
 
@@ -56,6 +74,7 @@ export function useNewYearPresence(options: { paused?: boolean } = {}): number |
 
   useEffect(() => {
     if (presenceOverride !== null) {
+      realCountRef.current = presenceOverride;
       setCount(presenceOverride);
       return;
     }
@@ -120,7 +139,9 @@ export function useNewYearPresence(options: { paused?: boolean } = {}): number |
         if (disposed) return;
 
         if (data?.ready && typeof data.count === 'number' && Number.isFinite(data.count)) {
-          setCount(Math.max(1, Math.floor(data.count)));
+          const nextReal = Math.max(1, Math.floor(data.count));
+          realCountRef.current = nextReal;
+          setCount(nextReal);
           scheduleNext(nextNormalDelay());
         } else {
           scheduleNext(RETRY_AFTER_FAILURE_MS);
@@ -156,6 +177,58 @@ export function useNewYearPresence(options: { paused?: boolean } = {}): number |
       document.removeEventListener('visibilitychange', handleVisibilityChange);
     };
   }, [presenceOverride]);
+
+  // 预演模式下同步模拟人数基数，退出预演后还原真实人数
+  useEffect(() => {
+    if (presenceOverride !== null) return;
+    if (previewBaseCount !== null) {
+      setCount(previewBaseCount);
+    } else {
+      setCount(realCountRef.current);
+    }
+  }, [presenceOverride, previewBaseCount]);
+
+  // 最后 25 秒停止真实心跳后，基于当时的真实人数（或预演基数）缓慢温和地小幅递增，直到文字淡出
+  useEffect(() => {
+    if (!simulateDrift || presenceOverride !== null) return;
+    const isPreviewDrift = previewBaseCount !== null;
+    const baseCount = isPreviewDrift ? previewBaseCount : realCountRef.current;
+    if (baseCount === null || baseCount < 2) return;
+
+    const maxAdded = Math.max(3, Math.round(baseCount * 0.03));
+    let added = 0;
+    let disposed = false;
+    let firstTick = true;
+    let timerId: number | null = null;
+
+    const scheduleStep = () => {
+      if (disposed || added >= maxAdded) return;
+      const delayMs = isPreviewDrift
+        ? firstTick
+          ? 900 + Math.random() * 400
+          : 1400 + Math.random() * 500
+        : 3200 + Math.random() * 2600;
+      firstTick = false;
+      timerId = window.setTimeout(() => {
+        if (disposed) return;
+        const step = isPreviewDrift ? 6 + Math.floor(Math.random() * 7) : nextDriftStep(baseCount);
+        if (step > 0) {
+          added = Math.min(maxAdded, added + step);
+          setCount(baseCount + added);
+        }
+        scheduleStep();
+      }, delayMs);
+    };
+
+    scheduleStep();
+
+    return () => {
+      disposed = true;
+      if (timerId !== null) {
+        window.clearTimeout(timerId);
+      }
+    };
+  }, [presenceOverride, previewBaseCount, simulateDrift]);
 
   return count;
 }

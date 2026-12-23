@@ -13,22 +13,52 @@ import {
 } from './supabaseClient.js';
 
 export const PRESENCE_TTL_SECONDS = 100;
+const COUNT_CACHE_TTL_MS = 15 * 1000;
 const CLIENT_ID_RE = /^[a-zA-Z0-9_-]{8,64}$/;
 const MAX_BODY_BYTES = 512;
 
 const getRateLimiter = createSlidingWindowLimiter({
-  maxRequests: 30,
+  maxRequests: 60,
   windowMs: 60 * 1000,
+  maxEntries: 8192,
 });
 const postRateLimiter = createSlidingWindowLimiter({
-  maxRequests: 15,
+  maxRequests: 60,
   windowMs: 60 * 1000,
+  maxEntries: 8192,
 });
 
 const ALLOWED_METHODS_HEADERS = {
   Allow: 'GET, POST, OPTIONS',
   'Cache-Control': 'no-store',
 };
+
+const GET_CACHE_HEADERS = {
+  'Cache-Control': 'public, max-age=5, s-maxage=10',
+  'CDN-Cache-Control': 'max-age=10',
+};
+
+// 实例内短缓存活跃人数并合并并发 COUNT 查询，避免数千人同时心跳时反复扫索引
+const countCache = {
+  value: null,
+  fetchedAt: 0,
+  inFlight: null,
+  refreshPending: false,
+};
+
+function getFreshCachedCount(now = Date.now()) {
+  if (countCache.value !== null && now - countCache.fetchedAt < COUNT_CACHE_TTL_MS) {
+    return countCache.value;
+  }
+  return null;
+}
+
+function updateCachedCount(count) {
+  if (typeof count === 'number' && Number.isFinite(count) && count >= 0) {
+    countCache.value = Math.floor(count);
+    countCache.fetchedAt = Date.now();
+  }
+}
 
 export function isValidPresenceClientId(value) {
   return typeof value === 'string' && CLIENT_ID_RE.test(value.trim());
@@ -50,12 +80,13 @@ function parseOnlineCount(payload) {
   const raw = Array.isArray(payload)
     ? payload[0]?.online_count ?? payload[0]
     : payload?.online_count ?? payload;
+  if (raw === null || raw === undefined) return null;
   const num = Number(raw);
   if (!Number.isFinite(num) || num < 0) return null;
   return Math.floor(num);
 }
 
-async function fetchActiveCount(config) {
+async function fetchActiveCountFromDb(config) {
   const cutoffIso = new Date(Date.now() - PRESENCE_TTL_SECONDS * 1000).toISOString();
   const query =
     `/rest/v1/ny_presence` +
@@ -68,8 +99,9 @@ async function fetchActiveCount(config) {
     },
   });
   if (res.status === 416) {
-    const total = parseContentRangeTotal(res.headers.get('Content-Range'));
-    return { ready: true, count: total ?? 0 };
+    const total = parseContentRangeTotal(res.headers.get('Content-Range')) ?? 0;
+    updateCachedCount(total);
+    return { ready: true, count: total };
   }
   if (!res.ok) {
     const errBody = await readJsonSafe(res);
@@ -80,33 +112,95 @@ async function fetchActiveCount(config) {
   }
   const total = parseContentRangeTotal(res.headers.get('Content-Range'));
   if (total !== null) {
+    updateCachedCount(total);
     return { ready: true, count: total };
   }
   const rows = await readJsonSafe(res);
-  return { ready: true, count: Array.isArray(rows) ? rows.length : null };
+  const count = Array.isArray(rows) ? rows.length : null;
+  updateCachedCount(count);
+  return { ready: true, count };
 }
 
-async function sendHeartbeat(config, clientId) {
-  const res = await supabaseFetch(config, '/rest/v1/rpc/heartbeat_ny_presence', {
+async function fetchActiveCountCached(config) {
+  const cached = getFreshCachedCount();
+  if (cached !== null) {
+    return { ready: true, count: cached };
+  }
+  if (!countCache.inFlight) {
+    countCache.inFlight = fetchActiveCountFromDb(config).finally(() => {
+      countCache.inFlight = null;
+    });
+  }
+  return countCache.inFlight;
+}
+
+async function callHeartbeatRpc(config, body) {
+  return supabaseFetch(config, '/rest/v1/rpc/heartbeat_ny_presence', {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
     },
-    body: JSON.stringify({
+    body: JSON.stringify(body),
+  });
+}
+
+async function sendHeartbeat(config, clientId) {
+  const cached = getFreshCachedCount();
+  const shouldRefreshCount = cached === null && !countCache.inFlight && !countCache.refreshPending;
+  if (shouldRefreshCount) {
+    countCache.refreshPending = true;
+  }
+
+  let res;
+  try {
+    res = await callHeartbeatRpc(config, {
       p_client_id: clientId,
       p_ttl_seconds: PRESENCE_TTL_SECONDS,
-    }),
-  });
-  if (!res.ok) {
-    const errBody = await readJsonSafe(res);
-    if (isMissingTableError(res.status, errBody) || isMissingFunctionError(res.status, errBody)) {
-      return { ready: false, count: null };
+      p_include_count: shouldRefreshCount,
+    });
+    if (!res.ok) {
+      const errBody = await readJsonSafe(res);
+      // 兼容尚未更新为 3 参数签名函数的数据库实例
+      if (errBody?.code === 'PGRST202' || errBody?.code === '42883') {
+        res = await callHeartbeatRpc(config, {
+          p_client_id: clientId,
+          p_ttl_seconds: PRESENCE_TTL_SECONDS,
+        });
+        if (!res.ok) {
+          const fallbackErr = await readJsonSafe(res);
+          if (isMissingTableError(res.status, fallbackErr) || isMissingFunctionError(res.status, fallbackErr)) {
+            return { ready: false, count: null };
+          }
+          throw new Error(`Supabase heartbeat_ny_presence failed: ${res.status} ${fallbackErr?.code ?? ''}`.trim());
+        }
+      } else if (isMissingTableError(res.status, errBody) || isMissingFunctionError(res.status, errBody)) {
+        return { ready: false, count: null };
+      } else {
+        throw new Error(`Supabase heartbeat_ny_presence failed: ${res.status} ${errBody?.code ?? ''}`.trim());
+      }
     }
-    throw new Error(`Supabase heartbeat_ny_presence failed: ${res.status} ${errBody?.code ?? ''}`.trim());
+
+    const payload = await readJsonSafe(res);
+    const freshCount = parseOnlineCount(payload);
+    if (freshCount !== null) {
+      updateCachedCount(freshCount);
+      return { ready: true, count: freshCount };
+    }
+  } finally {
+    if (shouldRefreshCount) {
+      countCache.refreshPending = false;
+    }
   }
-  const payload = await readJsonSafe(res);
-  const count = parseOnlineCount(payload);
-  return { ready: count !== null, count };
+
+  if (countCache.value !== null) {
+    return { ready: true, count: countCache.value };
+  }
+
+  if (countCache.inFlight) {
+    return countCache.inFlight;
+  }
+
+  return fetchActiveCountCached(config);
 }
 
 export async function handleNyPresenceRequest(request, env, options = {}) {
@@ -145,12 +239,16 @@ export async function handleNyPresenceRequest(request, env, options = {}) {
 
   try {
     if (method === 'GET') {
-      const result = await fetchActiveCount(config);
-      return jsonResponse({
-        count: result.count,
-        ttlSeconds: PRESENCE_TTL_SECONDS,
-        ready: result.ready,
-      });
+      const result = await fetchActiveCountCached(config);
+      return jsonResponse(
+        {
+          count: result.count,
+          ttlSeconds: PRESENCE_TTL_SECONDS,
+          ready: result.ready,
+        },
+        200,
+        result.ready ? GET_CACHE_HEADERS : undefined,
+      );
     }
 
     const clientId = await readClientId(request);
