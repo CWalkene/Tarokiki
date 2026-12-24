@@ -477,6 +477,11 @@ export interface TranslationDictionary {
     title: string;
     description: string;
   };
+  toolMaintenance: {
+    eyebrow: string;
+    title: string;
+    description: string;
+  };
 }
 
 export const TRANSLATIONS: Record<Locale, TranslationDictionary> = {
@@ -982,6 +987,11 @@ export const TRANSLATIONS: Record<Locale, TranslationDictionary> = {
       eyebrow: '紧急维护中',
       title: '站点暂时封锁维护中',
       description: '当前已临时关闭对外访问，请稍后再来。',
+    },
+    toolMaintenance: {
+      eyebrow: '维护中',
+      title: '该工具正在维护中',
+      description: '当前功能正在临时维护调整，暂不对外开放，请稍后再来。',
     },
   },
 
@@ -1512,6 +1522,12 @@ export const TRANSLATIONS: Record<Locale, TranslationDictionary> = {
       eyebrow: 'Emergency Maintenance',
       title: 'Site Temporarily Locked',
       description: 'Public access is temporarily paused. Please check back later.',
+    },
+    toolMaintenance: {
+      eyebrow: 'Maintenance',
+      title: 'Tool Under Maintenance',
+      description:
+        'This tool is temporarily unavailable while we make updates. Please check back later.',
     },
   },
 };

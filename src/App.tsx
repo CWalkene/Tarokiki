@@ -8,11 +8,12 @@ import { OpeningGate } from './components/OpeningGate';
 import { PomodoroTabSync } from './components/PomodoroTabSync';
 import { RadioDock } from './components/RadioDock';
 import { SiteLockdownScreen } from './components/SiteLockdownScreen';
+import { ToolMaintenanceScreen } from './components/ToolMaintenanceScreen';
 import { RadioProvider, useRadioActions } from './context/RadioContext';
 import { type GatePhase, HomePage } from './pages/HomePage';
 import { useAdminSessionState } from './utils/adminSession';
 import { scheduleConcertBackdropPreload } from './utils/concertBackdrop';
-import { useSiteConfig } from './utils/siteConfig';
+import { type ManagedToolId, useSiteConfig, useSiteConfigLoaded } from './utils/siteConfig';
 import {
   AboutPage,
   AdminPage,
@@ -38,6 +39,7 @@ const AppShell: React.FC = () => {
   const { pathname } = useLocation();
   const { startPlayback } = useRadioActions();
   const siteConfig = useSiteConfig();
+  const siteConfigLoaded = useSiteConfigLoaded();
   const isAdminRoute = pathname === '/admin' || pathname.startsWith('/admin/');
   const { verified: isAdminVerified, checking: isAdminChecking } = useAdminSessionState({
     autoVerify: !isAdminRoute,
@@ -127,6 +129,23 @@ const AppShell: React.FC = () => {
     setGatePhase('entered');
   };
 
+  const guardTool = (toolId: ManagedToolId, element: React.ReactElement): React.ReactElement => {
+    if (import.meta.env.DEV || isAdminVerified) {
+      return element;
+    }
+    if (!siteConfigLoaded) {
+      return <div className="min-h-[60dvh]" aria-busy="true" />;
+    }
+    if (siteConfig.tools[toolId]?.maintenance) {
+      return isAdminChecking ? (
+        <div className="min-h-[60dvh]" aria-busy="true" />
+      ) : (
+        <ToolMaintenanceScreen />
+      );
+    }
+    return element;
+  };
+
   if (isAdminRoute) {
     return (
       <ErrorBoundary resetKey={pathname}>
@@ -180,13 +199,13 @@ const AppShell: React.FC = () => {
                 <Route path="/live" element={<LivePage />} />
                 <Route path="/shows" element={<Navigate to="/live" replace />} />
                 <Route path="/tools" element={<ToolsPage />} />
-                <Route path="/tools/new-year-2027" element={<NewYearCountdownPage />} />
-                <Route path="/tools/ambient-noise" element={<AmbientNoisePage />} />
-                <Route path="/tools/feiba-pomodoro" element={<FeibaPomodoroPage />} />
-                <Route path="/tools/radix-lab" element={<RadixLabPage />} />
-                <Route path="/tools/receipt-printer" element={<ReceiptPrinterPage />} />
-                <Route path="/tools/merge-tarokiki" element={<MergeTarokikiPage />} />
-                <Route path="/tools/phoebe-sweeper" element={<PhoebeSweeperPage />} />
+                <Route path="/tools/new-year-2027" element={guardTool('new-year-2027', <NewYearCountdownPage />)} />
+                <Route path="/tools/ambient-noise" element={guardTool('ambient-noise', <AmbientNoisePage />)} />
+                <Route path="/tools/feiba-pomodoro" element={guardTool('feiba-pomodoro', <FeibaPomodoroPage />)} />
+                <Route path="/tools/radix-lab" element={guardTool('radix-lab', <RadixLabPage />)} />
+                <Route path="/tools/receipt-printer" element={guardTool('receipt-printer', <ReceiptPrinterPage />)} />
+                <Route path="/tools/merge-tarokiki" element={guardTool('merge-tarokiki', <MergeTarokikiPage />)} />
+                <Route path="/tools/phoebe-sweeper" element={guardTool('phoebe-sweeper', <PhoebeSweeperPage />)} />
                 <Route path="/gallery" element={<Navigate to="/tools" replace />} />
                 <Route path="/about" element={<AboutPage />} />
                 <Route path="*" element={<Navigate to="/" replace />} />

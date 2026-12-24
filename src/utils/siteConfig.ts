@@ -130,7 +130,10 @@ async function refreshSiteConfig(): Promise<SiteConfig> {
       // 网络不可用或静态预览环境无后端时静默保持默认配置
     } finally {
       inflight = null;
-      hasFetched = true;
+      if (!hasFetched) {
+        hasFetched = true;
+        notifyListeners();
+      }
     }
     return currentConfig;
   })();
@@ -158,6 +161,10 @@ function subscribe(listener: () => void): () => void {
 
 export function getSiteConfigSnapshot(): SiteConfig {
   return currentConfig;
+}
+
+export function getSiteConfigLoadedSnapshot(): boolean {
+  return hasFetched;
 }
 
 export async function fetchNewYearShowState(signal?: AbortSignal): Promise<{
@@ -201,4 +208,8 @@ export async function fetchNewYearShowState(signal?: AbortSignal): Promise<{
 
 export function useSiteConfig(): SiteConfig {
   return useSyncExternalStore(subscribe, getSiteConfigSnapshot, () => DEFAULT_SITE_CONFIG);
+}
+
+export function useSiteConfigLoaded(): boolean {
+  return useSyncExternalStore(subscribe, getSiteConfigLoadedSnapshot, () => false);
 }
