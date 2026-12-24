@@ -395,6 +395,37 @@ export interface TranslationDictionary {
       syncNow: string;
       restoreRealTime: string;
       launchPaperPlane: string;
+      previewTicket: string;
+    };
+    ticket: {
+      openCta: string;
+      modalTitle: string;
+      closeAria: string;
+      guestLabel: string;
+      guestPlaceholder: string;
+      defaultGuest: string;
+      downloadBtn: string;
+      downloadedHint: string;
+      storeTitle: string;
+      storeSubtitle: string;
+      sessionLabel: string;
+      sessionLive: string;
+      sessionReplay: string;
+      tracksLabel: string;
+      tracksValue: string;
+      togetherTitle: string;
+      togetherMany: (count: number) => string;
+      togetherSolo: string;
+      statusLabel: string;
+      statusLive: string;
+      statusReplay: string;
+      noteNewYear: string;
+      noteAnytime: string;
+      noteKeep: string;
+      totalLabel: string;
+      totalValue: string;
+      stampText: string;
+      footerText: string;
     };
   };
   about: {
@@ -876,8 +907,8 @@ export const TRANSLATIONS: Record<Locale, TranslationDictionary> = {
       elapsedTitle: '2027年已过去',
       remainingTitle: '距离 2027 年还有',
       scheduledTitle: '特别时刻即将开启',
-      waitingTitle: '等待管理员手动触发倒计时...',
-      waitingTitleSegments: ['等待管理员', '手动触发', '倒计时...'],
+      waitingTitle: '留一片夜空，等某人到场',
+      waitingTitleSegments: ['留一片夜空', '等某人到场'],
       unitHours: '小时',
       unitMinutes: '分钟',
       unitSeconds: '秒',
@@ -901,6 +932,37 @@ export const TRANSLATIONS: Record<Locale, TranslationDictionary> = {
         syncNow: '立即校时',
         restoreRealTime: '恢复真实时间',
         launchPaperPlane: '发射纸飞机烟花',
+        previewTicket: '预览纪念票根',
+      },
+      ticket: {
+        openCta: '领取纪念票根',
+        modalTitle: '限定观演纪念票根',
+        closeAria: '关闭纪念票根',
+        guestLabel: '票根署名',
+        guestPlaceholder: '输入你的昵称（可选）',
+        defaultGuest: '匿名观演人',
+        downloadBtn: '保存高清票根',
+        downloadedHint: '已保存为 PNG，快去留念吧',
+        storeTitle: 'TAROKIKI SPECIAL NIGHT',
+        storeSubtitle: '特别时刻 · 限定观演纪念票根',
+        sessionLabel: '演出场次',
+        sessionLive: '全网同步专场',
+        sessionReplay: '珍藏夜空回放',
+        tracksLabel: '演出曲目',
+        tracksValue: '《小小奇迹》→《星炬不熄》',
+        togetherTitle: '当时一起看的人',
+        togetherMany: (count) => `共有 ${count} 人与你同望这一片夜空`,
+        togetherSolo: '这一片夜空，此刻正为你而亮',
+        statusLabel: '票面状态',
+        statusLive: '同步燃放',
+        statusReplay: '随时重温',
+        noteNewYear: '零点已至，愿 2027 一切温柔如期。',
+        noteAnytime: '哪怕不是零点，这一场也为你点亮。',
+        noteKeep: '请保存这张纸质感的星光。',
+        totalLabel: '票面价值',
+        totalValue: '无价 / PRICELESS',
+        stampText: '已观演 · 珍藏',
+        footerText: '这一片夜空 · 永远替你留着',
       },
     },
     about: {
@@ -1409,8 +1471,8 @@ export const TRANSLATIONS: Record<Locale, TranslationDictionary> = {
       elapsedTitle: 'Time Into 2027',
       remainingTitle: 'Countdown to 2027',
       scheduledTitle: 'Something Special Soon',
-      waitingTitle: 'Waiting for admin to start the countdown...',
-      waitingTitleSegments: ['Waiting for admin', 'to start the', 'countdown...'],
+      waitingTitle: 'Keeping a quiet sky, waiting for someone to arrive',
+      waitingTitleSegments: ['Keeping a quiet sky', 'waiting for someone to arrive'],
       unitHours: ' hours',
       unitMinutes: ' minutes',
       unitSeconds: ' seconds',
@@ -1434,6 +1496,37 @@ export const TRANSLATIONS: Record<Locale, TranslationDictionary> = {
         syncNow: 'Sync Clock',
         restoreRealTime: 'Restore Real Time',
         launchPaperPlane: 'Launch Paper Plane',
+        previewTicket: 'Preview Stub',
+      },
+      ticket: {
+        openCta: 'Claim Show Stub',
+        modalTitle: 'Limited Show Stub',
+        closeAria: 'Close show stub',
+        guestLabel: 'Your Name',
+        guestPlaceholder: 'Add a nickname (optional)',
+        defaultGuest: 'GUEST VIEWER',
+        downloadBtn: 'Save PNG Stub',
+        downloadedHint: 'Saved as PNG — keep it close',
+        storeTitle: 'TAROKIKI SPECIAL NIGHT',
+        storeSubtitle: 'SPECIAL MOMENT · LIMITED SHOW STUB',
+        sessionLabel: 'SESSION',
+        sessionLive: 'LIVE SYNC SHOW',
+        sessionReplay: 'ARCHIVED REPLAY',
+        tracksLabel: 'SETLIST',
+        tracksValue: 'A Small Miracle → Unwavering Startorch',
+        togetherTitle: 'WATCHING TOGETHER',
+        togetherMany: (count) => `${count} people shared this night sky with you`,
+        togetherSolo: 'This night sky was lit just for you',
+        statusLabel: 'TICKET STATUS',
+        statusLive: 'SYNCED LIVE',
+        statusReplay: 'KEEPSAKE COPY',
+        noteNewYear: 'Midnight arrived — may 2027 be gentle with you.',
+        noteAnytime: 'Even past midnight, this sky was lit for you.',
+        noteKeep: 'Save this little piece of starlight.',
+        totalLabel: 'VALUE',
+        totalValue: 'PRICELESS',
+        stampText: 'SEEN & KEPT',
+        footerText: 'THIS SKY · ALWAYS SAVED FOR YOU',
       },
     },
     about: {

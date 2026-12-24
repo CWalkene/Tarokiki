@@ -947,6 +947,21 @@ async function handleSiteConfigSave(config, body) {
     return jsonResponse({ error: 'invalid-config' }, 400);
   }
   const nextConfig = sanitizeSiteConfig(rawConfig);
+  const latest = await fetchSiteConfigFromDb(config);
+  if (latest.tableReady) {
+    const dbShow = latest.config.newYearShow;
+    if (
+      dbShow.runId === nextConfig.newYearShow.runId &&
+      dbShow.peakPresence !== null &&
+      (nextConfig.newYearShow.peakPresence === null ||
+        dbShow.peakPresence > nextConfig.newYearShow.peakPresence)
+    ) {
+      nextConfig.newYearShow = {
+        ...nextConfig.newYearShow,
+        peakPresence: dbShow.peakPresence,
+      };
+    }
+  }
   const saved = await persistSiteConfig(config, nextConfig);
   if (saved.missingTable) {
     return jsonResponse({ error: 'table-missing', table: 'site_config' }, 503);
@@ -969,6 +984,7 @@ async function handleNewYearShowAction(config, mode) {
     newYearShow: {
       triggerAtMs: nextTriggerAtMs,
       runId: nextRunId,
+      peakPresence: null,
     },
   });
   const saved = await persistSiteConfig(config, nextConfig);

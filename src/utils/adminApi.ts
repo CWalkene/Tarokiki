@@ -740,7 +740,7 @@ export async function adminTriggerNewYearShowNextMinute(
     const prevShow = readDevNewYearShowState() ?? store.siteConfig.newYearShow;
     const triggerAtMs = computeNextMinuteTriggerMs(serverNowMs);
     const nextRunId = Math.max(prevShow.runId + 1, serverNowMs);
-    const nextShow = { triggerAtMs, runId: nextRunId };
+    const nextShow = { triggerAtMs, runId: nextRunId, peakPresence: null };
     store.siteConfig = sanitizeSiteConfig({
       ...store.siteConfig,
       newYearShow: nextShow,
@@ -767,7 +767,7 @@ export async function adminResetNewYearShow(
     const serverNowMs = Date.now();
     const prevShow = readDevNewYearShowState() ?? store.siteConfig.newYearShow;
     const nextRunId = Math.max(prevShow.runId + 1, serverNowMs);
-    const nextShow = { triggerAtMs: null, runId: nextRunId };
+    const nextShow = { triggerAtMs: null, runId: nextRunId, peakPresence: null };
     store.siteConfig = sanitizeSiteConfig({
       ...store.siteConfig,
       newYearShow: nextShow,

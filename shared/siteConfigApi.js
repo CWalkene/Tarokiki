@@ -41,11 +41,23 @@ export function updateNewYearShowCache(nextShow) {
     return;
   }
   const sanitized = sanitizeSiteConfig({ newYearShow: nextShow }).newYearShow;
-  showStateCache.value = sanitized;
+  if (
+    showStateCache.value &&
+    showStateCache.value.runId === sanitized.runId &&
+    showStateCache.value.peakPresence !== null &&
+    (sanitized.peakPresence === null || showStateCache.value.peakPresence > sanitized.peakPresence)
+  ) {
+    showStateCache.value = {
+      ...sanitized,
+      peakPresence: showStateCache.value.peakPresence,
+    };
+  } else {
+    showStateCache.value = sanitized;
+  }
   showStateCache.fetchedAt = Date.now();
 }
 
-async function fetchNewYearShowCached(config) {
+export async function fetchNewYearShowCached(config) {
   const now = Date.now();
   if (showStateCache.value && now - showStateCache.fetchedAt < SHOW_STATE_CACHE_TTL_MS) {
     return showStateCache.value;

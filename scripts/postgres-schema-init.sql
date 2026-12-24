@@ -542,3 +542,68 @@ $$;
 
 REVOKE ALL ON FUNCTION public.heartbeat_ny_presence(TEXT, INTEGER, BOOLEAN) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.heartbeat_ny_presence(TEXT, INTEGER, BOOLEAN) TO service_role;
+
+-- 12. RPC：原子更新当前场次在线观看峰值人数（仅在 runId 匹配且新人数更大时递增，不覆写其他配置字段）
+CREATE OR REPLACE FUNCTION public.update_ny_show_peak_presence(
+  p_config_key TEXT,
+  p_run_id BIGINT,
+  p_count INTEGER
+)
+RETURNS TABLE (
+  peak_presence INTEGER
+)
+LANGUAGE plpgsql
+SET search_path = public
+AS $$
+DECLARE
+  v_cur_run BIGINT;
+  v_cur_peak INTEGER;
+  v_next_peak INTEGER;
+BEGIN
+  IF p_run_id IS NULL OR p_run_id <= 0 OR p_count IS NULL OR p_count < 2 OR p_count > 999999 THEN
+    RETURN QUERY SELECT NULL::INTEGER;
+    RETURN;
+  END IF;
+
+  SELECT
+    CASE
+      WHEN COALESCE(sc.value->'newYearShow'->>'runId', '') ~ '^\d+$'
+        THEN (sc.value->'newYearShow'->>'runId')::BIGINT
+      ELSE 0
+    END,
+    CASE
+      WHEN COALESCE(sc.value->'newYearShow'->>'peakPresence', '') ~ '^\d+$'
+        THEN (sc.value->'newYearShow'->>'peakPresence')::INTEGER
+      ELSE 0
+    END
+  INTO v_cur_run, v_cur_peak
+  FROM public.site_config sc
+  WHERE sc.key = p_config_key
+  FOR UPDATE;
+
+  IF NOT FOUND OR v_cur_run <> p_run_id THEN
+    RETURN QUERY SELECT NULL::INTEGER;
+    RETURN;
+  END IF;
+
+  IF p_count > v_cur_peak THEN
+    v_next_peak := p_count;
+    UPDATE public.site_config sc
+    SET
+      value = jsonb_set(
+        sc.value,
+        '{newYearShow,peakPresence}',
+        to_jsonb(v_next_peak),
+        TRUE
+      ),
+      updated_at = NOW()
+    WHERE sc.key = p_config_key;
+    RETURN QUERY SELECT v_next_peak;
+  ELSE
+    RETURN QUERY SELECT v_cur_peak;
+  END IF;
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.update_ny_show_peak_presence(TEXT, BIGINT, INTEGER) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.update_ny_show_peak_presence(TEXT, BIGINT, INTEGER) TO service_role;

@@ -1,3 +1,9 @@
+import { SITE_CONFIG_KEY, sanitizeSiteConfig } from './siteConfig.js';
+import {
+  fetchNewYearShowCached,
+  fetchSiteConfigFromDb,
+  updateNewYearShowCache,
+} from './siteConfigApi.js';
 import {
   createSlidingWindowLimiter,
   getClientIp,
@@ -14,6 +20,7 @@ import {
 
 export const PRESENCE_TTL_SECONDS = 100;
 const COUNT_CACHE_TTL_MS = 15 * 1000;
+const PEAK_RECORD_WINDOW_MS = 10 * 60 * 1000;
 const CLIENT_ID_RE = /^[a-zA-Z0-9_-]{8,64}$/;
 const MAX_BODY_BYTES = 512;
 
@@ -57,6 +64,86 @@ function updateCachedCount(count) {
   if (typeof count === 'number' && Number.isFinite(count) && count >= 0) {
     countCache.value = Math.floor(count);
     countCache.fetchedAt = Date.now();
+  }
+}
+
+function parsePeakPresence(payload) {
+  const raw = Array.isArray(payload)
+    ? payload[0]?.peak_presence ?? payload[0]
+    : payload?.peak_presence ?? payload;
+  if (raw === null || raw === undefined) return null;
+  const num = Number(raw);
+  if (!Number.isSafeInteger(num) || num < 2 || num > 999_999) return null;
+  return num;
+}
+
+async function recordPeakPresenceIfNeeded(config, count) {
+  if (!Number.isSafeInteger(count) || count < 2) return;
+  try {
+    const show = await fetchNewYearShowCached(config);
+    if (!show || show.triggerAtMs === null || show.runId <= 0) return;
+    if (Date.now() > show.triggerAtMs + PEAK_RECORD_WINDOW_MS) return;
+    if (show.peakPresence !== null && count <= show.peakPresence) return;
+
+    const rpcRes = await supabaseFetch(config, '/rest/v1/rpc/update_ny_show_peak_presence', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        p_config_key: SITE_CONFIG_KEY,
+        p_run_id: show.runId,
+        p_count: count,
+      }),
+    });
+
+    if (rpcRes.ok) {
+      const peak = parsePeakPresence(await readJsonSafe(rpcRes));
+      if (peak !== null) {
+        updateNewYearShowCache({ ...show, peakPresence: peak });
+      }
+      return;
+    }
+
+    const errBody = await readJsonSafe(rpcRes);
+    if (!isMissingFunctionError(rpcRes.status, errBody)) {
+      return;
+    }
+
+    // 兼容尚未重跑初始化脚本创建 update_ny_show_peak_presence RPC 的数据库实例
+    const latest = await fetchSiteConfigFromDb(config);
+    if (!latest.tableReady) return;
+    const latestShow = latest.config.newYearShow;
+    if (latestShow.triggerAtMs === null || latestShow.runId !== show.runId) return;
+    if (latestShow.peakPresence !== null && count <= latestShow.peakPresence) {
+      updateNewYearShowCache(latestShow);
+      return;
+    }
+    const nextConfig = sanitizeSiteConfig({
+      ...latest.config,
+      newYearShow: {
+        ...latestShow,
+        peakPresence: count,
+      },
+    });
+    const patchRes = await supabaseFetch(
+      config,
+      `/rest/v1/site_config?key=eq.${encodeURIComponent(SITE_CONFIG_KEY)}`,
+      {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          Prefer: 'return=minimal',
+        },
+        body: JSON.stringify({
+          value: nextConfig,
+          updated_at: new Date().toISOString(),
+        }),
+      },
+    );
+    if (patchRes.ok) {
+      updateNewYearShowCache(nextConfig.newYearShow);
+    }
+  } catch (err) {
+    console.error('[ny-presence] peak update failed:', err);
   }
 }
 
@@ -113,11 +200,15 @@ async function fetchActiveCountFromDb(config) {
   const total = parseContentRangeTotal(res.headers.get('Content-Range'));
   if (total !== null) {
     updateCachedCount(total);
+    await recordPeakPresenceIfNeeded(config, total);
     return { ready: true, count: total };
   }
   const rows = await readJsonSafe(res);
   const count = Array.isArray(rows) ? rows.length : null;
   updateCachedCount(count);
+  if (count !== null) {
+    await recordPeakPresenceIfNeeded(config, count);
+  }
   return { ready: true, count };
 }
 
@@ -184,6 +275,7 @@ async function sendHeartbeat(config, clientId) {
     const freshCount = parseOnlineCount(payload);
     if (freshCount !== null) {
       updateCachedCount(freshCount);
+      await recordPeakPresenceIfNeeded(config, freshCount);
       return { ready: true, count: freshCount };
     }
   } finally {

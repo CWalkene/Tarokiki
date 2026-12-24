@@ -139,7 +139,7 @@ export const AdminNewYearShowCard: React.FC<AdminNewYearShowCardProps> = ({
     idle: {
       label: '待命中',
       badgeClass: 'bg-[rgba(128,112,130,0.12)] text-[var(--color-ink-soft)]',
-      desc: '未下发触发时间，前台页面当前显示「等待管理员手动触发倒计时...」。',
+      desc: '未下发触发时间，前台页面当前显示「留一片夜空，等某人到场」。',
     },
     scheduled: {
       label: `倒数中 · ${remainingSec}s`,

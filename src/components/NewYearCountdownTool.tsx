@@ -4,12 +4,14 @@ import {
   RotateCcw,
   Send,
   Sparkles,
+  Ticket,
   Volume2,
   VolumeX,
   Wand2,
 } from 'lucide-react';
 import { useSearchParams } from 'react-router-dom';
 import { FireworksCanvas, type FireworksCanvasHandle } from './FireworksCanvas';
+import { NewYearShowTicketModal } from './NewYearShowTicketModal';
 import {
   fetchBestNetworkClockSample,
   shouldAdoptClockSample,
@@ -41,6 +43,39 @@ const INITIAL_SYNC_RETRY_MS = 10_000;
 const RECOVERY_SYNC_RETRY_MS = 2_500;
 const COUNTDOWN_START_TRACK_ID = 'a-small-miracle';
 const COUNTDOWN_NEXT_TRACK_ID = 'unwavering-startorch-cn';
+const PEAK_PRESENCE_STORAGE_KEY = 'tarokiki-ny-ticket-peak-v1';
+
+function readStoredPeakPresence(runId: number): number | null {
+  if (runId <= 0) return null;
+  try {
+    const raw = window.localStorage.getItem(PEAK_PRESENCE_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as { runId?: unknown; peak?: unknown };
+    if (parsed.runId !== runId || typeof parsed.peak !== 'number' || parsed.peak < 2) {
+      return null;
+    }
+    return Math.floor(parsed.peak);
+  } catch {
+    return null;
+  }
+}
+
+function writeStoredPeakPresence(runId: number, peak: number): void {
+  if (runId <= 0 || peak < 2) return;
+  try {
+    window.localStorage.setItem(PEAK_PRESENCE_STORAGE_KEY, JSON.stringify({ runId, peak }));
+  } catch {
+    // 忽略无痕模式下存储受限
+  }
+}
+
+function clearStoredPeakPresence(): void {
+  try {
+    window.localStorage.removeItem(PEAK_PRESENCE_STORAGE_KEY);
+  } catch {
+    // 忽略无痕模式下存储受限
+  }
+}
 
 type FireworkShowMode = 'none' | 'live' | 'replay';
 
@@ -213,6 +248,10 @@ export const NewYearCountdownTool: React.FC = () => {
   const [soundEnabled, setSoundEnabled] = useState(true);
   const [chromeRevealed, setChromeRevealed] = useState(false);
   const [clockUnavailable, setClockUnavailable] = useState(false);
+  const [ticketOpen, setTicketOpen] = useState(false);
+  const [ticketOpenedAtMs, setTicketOpenedAtMs] = useState<number>(() => Date.now());
+  const [peakPresence, setPeakPresence] = useState<number | null>(null);
+  const peakPresenceRef = useRef<number | null>(null);
   const debugMode = searchParams.get('debug') === '1';
 
   const isPreviewMode = previewOffsetMs !== null;
@@ -728,6 +767,26 @@ export const NewYearCountdownTool: React.FC = () => {
     presenceCount !== null && presenceCount >= 2 && !isFinalTenSeconds && !isFireworkShow;
 
   useEffect(() => {
+    if (isPreviewMode) return;
+    const stored = readStoredPeakPresence(remoteShow.runId);
+    if (stored !== null && (peakPresenceRef.current === null || stored > peakPresenceRef.current)) {
+      peakPresenceRef.current = stored;
+      setPeakPresence(stored);
+    }
+  }, [isPreviewMode, remoteShow.runId]);
+
+  useEffect(() => {
+    if (presenceCount === null || presenceCount < 2) return;
+    if (peakPresenceRef.current === null || presenceCount > peakPresenceRef.current) {
+      peakPresenceRef.current = presenceCount;
+      setPeakPresence(presenceCount);
+      if (!isPreviewMode && remoteShow.runId > 0) {
+        writeStoredPeakPresence(remoteShow.runId, presenceCount);
+      }
+    }
+  }, [isPreviewMode, presenceCount, remoteShow.runId]);
+
+  useEffect(() => {
     const interactionDisabled = !clockReady || isFinalTenSeconds || isFireworkShow;
     document.documentElement.classList.toggle(
       'ny-sky-interaction-disabled',
@@ -839,6 +898,10 @@ export const NewYearCountdownTool: React.FC = () => {
     finalTenTriggeredRef.current = false;
     celebrationTriggeredRef.current = false;
     enteredAfterShowRef.current = false;
+    peakPresenceRef.current = null;
+    setPeakPresence(null);
+    clearStoredPeakPresence();
+    setTicketOpen(false);
     setFireworkShowMode('none');
     setChromeRevealed(false);
     if (shouldRestoreVol) {
@@ -1031,6 +1094,26 @@ export const NewYearCountdownTool: React.FC = () => {
     fireworksRef.current?.launchPaperPlane();
   }, []);
 
+  const handleOpenTicket = useCallback(() => {
+    setTicketOpenedAtMs(Date.now());
+    setTicketOpen(true);
+    if (!isPreviewMode) {
+      void fetchNewYearShowState();
+    }
+  }, [isPreviewMode]);
+
+  const handleCloseTicket = useCallback(() => {
+    setTicketOpen(false);
+  }, []);
+
+  const ticketEventTimestampMs =
+    !isPreviewMode && remoteTriggerAtMs !== null ? remoteTriggerAtMs : ticketOpenedAtMs;
+  const ticketIsLiveEdition = isLiveShow || (!enteredAfterShowRef.current && remoteTriggerAtMs !== null && isShowReached);
+  // 真实场次优先使用服务端全场统一峰值，确保早进/晚进/事后补看印出完全一致的数字
+  const effectiveTicketPeak = isPreviewMode
+    ? peakPresence
+    : (remoteShow.peakPresence ?? peakPresence);
+
   return (
     <>
       <FireworksCanvas
@@ -1096,9 +1179,21 @@ export const NewYearCountdownTool: React.FC = () => {
               {isWaitingAdmin
                 ? t.countdown.waitingTitleSegments.map((segment, idx) => (
                     <React.Fragment key={segment}>
-                      {idx === 1 && !isEn && <br className="sm:hidden" />}
-                      {idx > 0 && isEn ? ' ' : null}
-                      <span className="inline-block whitespace-nowrap">{segment}</span>
+                      {idx > 0 && (
+                        <>
+                          <span className={`hidden ${isEn ? 'xl:inline' : 'lg:inline'}`}>
+                            {isEn ? ',' : '，'}
+                          </span>
+                          <br className={isEn ? 'xl:hidden' : 'lg:hidden'} />
+                        </>
+                      )}
+                      <span
+                        className={`inline-block ${
+                          isEn ? (idx > 0 ? 'xl:ml-[0.24em]' : '') : 'whitespace-nowrap'
+                        }`}
+                      >
+                        {segment}
+                      </span>
                     </React.Fragment>
                   ))
                 : isScheduledCounting
@@ -1175,21 +1270,36 @@ export const NewYearCountdownTool: React.FC = () => {
                 <p className="ny-sky-hint font-body text-xs tracking-wide text-[#f5eaf2]/70 [--ny-hint-lift:1rem] sm:[--ny-hint-lift:1.75rem] md:[--ny-hint-lift:2.25rem]">
                   {t.countdown.skyTapHint}
                 </p>
-                {fireworkShowMode === 'replay' && (
-                  <button
-                    type="button"
-                    onClick={handleExitReplayShow}
-                    className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-white/18 bg-white/[0.08] px-4 py-1.5 text-xs font-medium text-[var(--color-ink-soft)] backdrop-blur-md transition-all hover:border-white/30 hover:text-[var(--color-ink)] active:scale-95"
+                {((isLiveShow && chromeRevealed) || fireworkShowMode === 'replay') && (
+                  <div
+                    data-no-firework="true"
+                    className="flex flex-wrap items-center justify-center gap-2.5"
                   >
-                    <RotateCcw className="h-3.5 w-3.5" />
-                    <span>{t.countdown.backToClock}</span>
-                  </button>
+                    <button
+                      type="button"
+                      onClick={handleOpenTicket}
+                      className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-[#f5d39b]/45 bg-gradient-to-r from-[var(--color-rose)]/26 to-[var(--color-violet)]/26 px-4 py-1.5 text-xs font-medium text-[#fff4fa] shadow-[0_0_20px_-8px_rgba(239,177,201,0.55)] backdrop-blur-md transition-all hover:scale-[1.03] hover:border-[#f5d39b]/75 active:scale-95"
+                    >
+                      <Ticket className="h-3.5 w-3.5 text-[var(--color-gold)]" aria-hidden="true" />
+                      <span>{t.countdown.ticket.openCta}</span>
+                    </button>
+                    {fireworkShowMode === 'replay' && (
+                      <button
+                        type="button"
+                        onClick={handleExitReplayShow}
+                        className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-white/18 bg-white/[0.08] px-4 py-1.5 text-xs font-medium text-[var(--color-ink-soft)] backdrop-blur-md transition-all hover:border-white/30 hover:text-[var(--color-ink)] active:scale-95"
+                      >
+                        <RotateCcw className="h-3.5 w-3.5" />
+                        <span>{t.countdown.backToClock}</span>
+                      </button>
+                    )}
+                  </div>
                 )}
               </div>
             )}
 
             {canReplayShow && (
-              <div className="mt-8 flex items-center justify-center sm:mt-10">
+              <div className="mt-8 flex flex-wrap items-center justify-center gap-3 sm:mt-10">
                 <button
                   type="button"
                   onClick={handleStartReplayShow}
@@ -1197,6 +1307,14 @@ export const NewYearCountdownTool: React.FC = () => {
                 >
                   <Sparkles className="h-4 w-4 text-[var(--color-gold)]" />
                   <span>{t.countdown.replayShow}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleOpenTicket}
+                  className="inline-flex cursor-pointer items-center gap-2 rounded-full border border-white/20 bg-white/[0.08] px-5 py-2.5 text-sm font-medium text-[#fff4fa] backdrop-blur-md transition-all hover:scale-[1.03] hover:border-[#f5d39b]/60 hover:bg-white/[0.13] active:scale-95"
+                >
+                  <Ticket className="h-4 w-4 text-[var(--color-gold)]" aria-hidden="true" />
+                  <span>{t.countdown.ticket.openCta}</span>
                 </button>
               </div>
             )}
@@ -1253,11 +1371,32 @@ export const NewYearCountdownTool: React.FC = () => {
                     <span>{t.countdown.debug.restoreRealTime}</span>
                   </button>
                 )}
+
+                {!canReplayShow && (
+                  <button
+                    type="button"
+                    onClick={handleOpenTicket}
+                    className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-[#f5d39b]/35 bg-white/[0.07] px-3.5 py-2 text-xs font-medium text-[#ffeef5] backdrop-blur-md transition-all hover:border-[#f5d39b]/65 active:scale-95"
+                  >
+                    <Ticket className="h-3.5 w-3.5 text-[var(--color-gold)]" aria-hidden="true" />
+                    <span>{t.countdown.debug.previewTicket}</span>
+                  </button>
+                )}
               </div>
             )}
           </div>
         </div>
       </section>
+
+      <NewYearShowTicketModal
+        open={ticketOpen}
+        onClose={handleCloseTicket}
+        isLiveEdition={ticketIsLiveEdition}
+        runId={remoteShow.runId}
+        eventTimestampMs={ticketEventTimestampMs}
+        peakPresence={effectiveTicketPeak}
+        soundEnabled={soundEnabled}
+      />
     </>
   );
 };

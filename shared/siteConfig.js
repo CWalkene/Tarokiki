@@ -73,6 +73,7 @@ function createDefaultSiteConfig() {
     newYearShow: {
       triggerAtMs: null,
       runId: 0,
+      peakPresence: null,
     },
     toolOrder: [...MANAGED_TOOL_IDS],
     tools,
@@ -149,6 +150,12 @@ export function sanitizeSiteConfig(raw) {
     typeof rawShow.runId === 'number' && Number.isSafeInteger(rawShow.runId) && rawShow.runId >= 0
       ? rawShow.runId
       : 0;
+  const rawPeak =
+    typeof rawShow.peakPresence === 'number' && Number.isSafeInteger(rawShow.peakPresence)
+      ? rawShow.peakPresence
+      : null;
+  const peakPresence =
+    rawPeak !== null && rawPeak >= 2 && rawPeak <= 999_999 ? rawPeak : null;
 
   const rawTools = raw.tools && typeof raw.tools === 'object' ? raw.tools : {};
   const hasExplicitPinned = MANAGED_TOOL_IDS.some((id) => {
@@ -203,6 +210,7 @@ export function sanitizeSiteConfig(raw) {
     newYearShow: {
       triggerAtMs,
       runId,
+      peakPresence,
     },
     toolOrder,
     tools,

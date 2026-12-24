@@ -32,7 +32,7 @@ interface ReceiptLineItem {
 
 export interface ReceiptData {
   id: string;
-  variant: ReceiptMode;
+  variant: ReceiptMode | 'special-show';
   storeTitle: string;
   storeSubtitle: string;
   serialNo: string;
@@ -626,7 +626,8 @@ export function exportReceiptAsPng(receipt: ReceiptData): void {
   paint.forEach((draw) => draw());
 
   const link = document.createElement('a');
-  link.download = `tarokiki-receipt-${receipt.serialNo}.png`;
+  const filePrefix = receipt.variant === 'special-show' ? 'tarokiki-ticket' : 'tarokiki-receipt';
+  link.download = `${filePrefix}-${receipt.serialNo}.png`;
   link.href = canvas.toDataURL('image/png');
   link.click();
 }

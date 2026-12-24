@@ -41,7 +41,11 @@ function notifyListeners(): void {
   listeners.forEach((listener) => listener());
 }
 
-export function readDevNewYearShowState(): { triggerAtMs: number | null; runId: number } | null {
+export function readDevNewYearShowState(): {
+  triggerAtMs: number | null;
+  runId: number;
+  peakPresence: number | null;
+} | null {
   if (!import.meta.env.DEV || typeof window === 'undefined') return null;
   try {
     const raw = window.localStorage.getItem(DEV_NY_SHOW_STORAGE_KEY);
@@ -56,6 +60,7 @@ export function readDevNewYearShowState(): { triggerAtMs: number | null; runId: 
 export function writeDevNewYearShowState(nextShow: {
   triggerAtMs: number | null;
   runId: number;
+  peakPresence?: number | null;
 }): void {
   if (!import.meta.env.DEV || typeof window === 'undefined') return;
   try {
@@ -69,13 +74,15 @@ export function writeDevNewYearShowState(nextShow: {
 function applyNewYearShowIfChanged(sanitized: {
   triggerAtMs: number | null;
   runId: number;
+  peakPresence: number | null;
 }): void {
   if (sanitized.runId < currentConfig.newYearShow.runId) {
     return;
   }
   if (
     sanitized.triggerAtMs !== currentConfig.newYearShow.triggerAtMs ||
-    sanitized.runId !== currentConfig.newYearShow.runId
+    sanitized.runId !== currentConfig.newYearShow.runId ||
+    sanitized.peakPresence !== currentConfig.newYearShow.peakPresence
   ) {
     applyLocalSiteConfig({ ...currentConfig, newYearShow: sanitized });
   }
@@ -168,7 +175,7 @@ export function getSiteConfigLoadedSnapshot(): boolean {
 }
 
 export async function fetchNewYearShowState(signal?: AbortSignal): Promise<{
-  newYearShow: { triggerAtMs: number | null; runId: number };
+  newYearShow: { triggerAtMs: number | null; runId: number; peakPresence: number | null };
   serverNowMs: number | null;
 } | null> {
   try {
