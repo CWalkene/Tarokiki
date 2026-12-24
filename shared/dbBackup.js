@@ -10,8 +10,14 @@ import {
 } from './supabaseClient.js';
 
 const DEFAULT_TIMEOUT_MS = 12000;
+const HTTP_REQUEST_TIMEOUT_MS = 8000;
+const HTTP_DEADLINE_MS = 22000;
+const HTTP_MAX_RETRIES = 2;
 const PAGE_SIZE = 500;
 const UPSERT_BATCH_SIZE = 500;
+const DELETE_BATCH_MAX_ITEMS = 50;
+const DELETE_BATCH_MAX_URL_LEN = 3000;
+const DELETE_CONCURRENCY = 5;
 const MAX_RETRIES = 3;
 
 const ALLOWED_METHODS_HEADERS = {
@@ -99,32 +105,81 @@ async function readErrorSummary(res) {
   }
 }
 
-async function pgFetch(config, path, init, contextLabel, timeoutMs, onLog) {
+async function cancelBodySafe(res) {
+  try {
+    await res?.body?.cancel?.();
+  } catch {
+    // 忽略连接已关闭时的取消异常
+  }
+}
+
+function createTimeoutError(message) {
+  const err = new Error(message);
+  err.code = 'backup-timeout';
+  return err;
+}
+
+function getAttemptTimeoutMs(options, contextLabel) {
+  const baseTimeout = options.timeoutMs;
+  if (!Number.isFinite(options.deadlineAt)) {
+    return baseTimeout;
+  }
+  const remaining = options.deadlineAt - Date.now();
+  if (remaining <= 0) {
+    throw createTimeoutError(`${contextLabel} 超过总时长预算`);
+  }
+  return Math.max(1, Math.min(baseTimeout, remaining));
+}
+
+async function pgFetch(config, path, init, contextLabel, options, readMode = 'none') {
+  const maxRetries = options.maxRetries ?? MAX_RETRIES;
+  const onLog = options.onLog;
   let lastError = null;
-  for (let attempt = 1; attempt <= MAX_RETRIES; attempt += 1) {
+  for (let attempt = 1; attempt <= maxRetries; attempt += 1) {
+    const attemptTimeoutMs = getAttemptTimeoutMs(options, contextLabel);
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    const timer = setTimeout(() => controller.abort(), attemptTimeoutMs);
     try {
       const res = await fetch(`${config.url}${path}`, {
         ...init,
         headers: buildHeaders(config.secretKey, init.headers),
         signal: controller.signal,
       });
-      if (res.ok || !isRetryableStatus(res.status) || attempt === MAX_RETRIES) {
-        return res;
+      if (res.ok) {
+        const data = readMode === 'json' ? await res.json() : null;
+        if (readMode !== 'json') {
+          await cancelBodySafe(res);
+        }
+        return { ok: true, status: res.status, data, errorSummary: '' };
       }
-      const retryDelay = attempt * 1000;
+      if (!isRetryableStatus(res.status) || attempt === maxRetries) {
+        const errorSummary = await readErrorSummary(res);
+        return { ok: false, status: res.status, data: null, errorSummary };
+      }
+      await cancelBodySafe(res);
+      const retryDelay = attempt * 600;
+      if (Number.isFinite(options.deadlineAt) && options.deadlineAt - Date.now() <= retryDelay + 500) {
+        return { ok: false, status: res.status, data: null, errorSummary: '剩余时间不足，跳过重试' };
+      }
       onLog?.(
         `[backup] ${contextLabel} 返回 HTTP ${res.status}，${retryDelay}ms 后第 ${attempt + 1} 次重试`,
         'warn',
       );
       await sleep(retryDelay);
     } catch (err) {
-      lastError = err;
-      if (attempt === MAX_RETRIES) {
+      if (err?.code === 'backup-timeout') {
         throw err;
       }
-      const retryDelay = attempt * 1000;
+      lastError = err;
+      const retryDelay = attempt * 600;
+      const outOfTime =
+        Number.isFinite(options.deadlineAt) && options.deadlineAt - Date.now() <= retryDelay + 500;
+      if (attempt === maxRetries || outOfTime) {
+        if (outOfTime) {
+          throw createTimeoutError(`${contextLabel} 请求超时（${err?.name || 'Error'}）`);
+        }
+        throw err;
+      }
       onLog?.(
         `[backup] ${contextLabel} 请求异常（${err?.name || 'Error'}），${retryDelay}ms 后第 ${attempt + 1} 次重试`,
         'warn',
@@ -137,7 +192,7 @@ async function pgFetch(config, path, init, contextLabel, timeoutMs, onLog) {
   throw lastError ?? new Error(`${contextLabel} 请求失败`);
 }
 
-async function fetchAllRows(config, table, selectCols, timeoutMs, onLog) {
+async function fetchAllRows(config, table, selectCols, options) {
   const rows = [];
   const select = selectCols.join(',');
   for (let offset = 0; ; offset += PAGE_SIZE) {
@@ -147,16 +202,15 @@ async function fetchAllRows(config, table, selectCols, timeoutMs, onLog) {
       path,
       { method: 'GET' },
       `${config.label} SELECT ${table.name}`,
-      timeoutMs,
-      onLog,
+      options,
+      'json',
     );
     if (!res.ok) {
-      const detail = await readErrorSummary(res);
       throw new Error(
-        `${config.label} 读取表 ${table.name} 失败：HTTP ${res.status}${detail ? ` (${detail})` : ''}`,
+        `${config.label} 读取表 ${table.name} 失败：HTTP ${res.status}${res.errorSummary ? ` (${res.errorSummary})` : ''}`,
       );
     }
-    const batch = await res.json();
+    const batch = res.data;
     if (!Array.isArray(batch)) {
       throw new Error(`${config.label} 读取表 ${table.name} 返回非数组载荷`);
     }
@@ -197,6 +251,37 @@ function sameTimestamp(a, b) {
     return msA === msB;
   }
   return String(a ?? '') === String(b ?? '');
+}
+
+function stableJsonStringify(value) {
+  if (value === null || typeof value !== 'object') {
+    return JSON.stringify(value);
+  }
+  if (Array.isArray(value)) {
+    return `[${value.map(stableJsonStringify).join(',')}]`;
+  }
+  const keys = Object.keys(value).sort();
+  return `{${keys.map((k) => `${JSON.stringify(k)}:${stableJsonStringify(value[k])}`).join(',')}}`;
+}
+
+function rowsEqual(table, sourceRow, targetRow) {
+  for (const col of table.columns) {
+    const hasSrc = Object.prototype.hasOwnProperty.call(sourceRow, col);
+    const hasTgt = Object.prototype.hasOwnProperty.call(targetRow, col);
+    if (!hasSrc || !hasTgt) return false;
+    const srcVal = sourceRow[col];
+    const tgtVal = targetRow[col];
+    if (col === 'updated_at' || col === 'created_at') {
+      if (!sameTimestamp(srcVal, tgtVal)) return false;
+      continue;
+    }
+    if (typeof srcVal === 'object' || typeof tgtVal === 'object') {
+      if (stableJsonStringify(srcVal) !== stableJsonStringify(tgtVal)) return false;
+      continue;
+    }
+    if (srcVal !== tgtVal) return false;
+  }
+  return true;
 }
 
 function pickEarlierTimestamp(a, b) {
@@ -290,7 +375,7 @@ function mergeTableRow(tableName, sourceRow, targetRow) {
   return { next: targetRow, changed: false };
 }
 
-async function upsertRows(target, table, rows, timeoutMs, onLog) {
+async function upsertRows(target, table, rows, options) {
   if (rows.length === 0) return 0;
   const conflictTarget = table.pk.join(',');
   let upserted = 0;
@@ -311,13 +396,12 @@ async function upsertRows(target, table, rows, timeoutMs, onLog) {
         body: JSON.stringify(batch),
       },
       `${target.label} UPSERT ${table.name}`,
-      timeoutMs,
-      onLog,
+      options,
+      'none',
     );
     if (!res.ok) {
-      const detail = await readErrorSummary(res);
       throw new Error(
-        `${target.label} 写入表 ${table.name} 失败：HTTP ${res.status}${detail ? ` (${detail})` : ''}`,
+        `${target.label} 写入表 ${table.name} 失败：HTTP ${res.status}${res.errorSummary ? ` (${res.errorSummary})` : ''}`,
       );
     }
     upserted += batch.length;
@@ -325,28 +409,82 @@ async function upsertRows(target, table, rows, timeoutMs, onLog) {
   return upserted;
 }
 
-async function deleteStaleRows(target, table, staleRows, timeoutMs, onLog) {
-  let deleted = 0;
-  for (const row of staleRows) {
-    const filters = table.pk
-      .map((col) => `${encodeURIComponent(col)}=eq.${encodeURIComponent(String(row[col]))}`)
-      .join('&');
-    const path = `/rest/v1/${table.name}?${filters}`;
-    const res = await pgFetch(
-      target,
-      path,
-      { method: 'DELETE', headers: { Prefer: 'return=minimal' } },
-      `${target.label} DELETE ${table.name}`,
-      timeoutMs,
-      onLog,
-    );
-    if (!res.ok) {
-      const detail = await readErrorSummary(res);
-      throw new Error(
-        `${target.label} 清理表 ${table.name} 过期记录失败：HTTP ${res.status}${detail ? ` (${detail})` : ''}`,
-      );
+function formatPostgrestInValue(raw) {
+  const escaped = String(raw).replace(/\\/g, '\\\\').replace(/"/g, '\\"');
+  return `"${escaped}"`;
+}
+
+async function deleteStaleRows(target, table, staleRows, options) {
+  if (staleRows.length === 0) return 0;
+
+  if (table.pk.length === 1) {
+    const pkCol = table.pk[0];
+    const encodedCol = encodeURIComponent(pkCol);
+    const batches = [];
+    let current = [];
+    let currentLen = 0;
+    for (const row of staleRows) {
+      const encodedVal = encodeURIComponent(formatPostgrestInValue(row[pkCol]));
+      if (
+        current.length > 0 &&
+        (current.length >= DELETE_BATCH_MAX_ITEMS ||
+          currentLen + encodedVal.length + 1 > DELETE_BATCH_MAX_URL_LEN)
+      ) {
+        batches.push(current);
+        current = [];
+        currentLen = 0;
+      }
+      current.push(encodedVal);
+      currentLen += encodedVal.length + 1;
     }
-    deleted += 1;
+    if (current.length > 0) batches.push(current);
+
+    let deleted = 0;
+    for (const batch of batches) {
+      const path = `/rest/v1/${table.name}?${encodedCol}=in.(${batch.join(',')})`;
+      const res = await pgFetch(
+        target,
+        path,
+        { method: 'DELETE', headers: { Prefer: 'return=minimal' } },
+        `${target.label} DELETE ${table.name}`,
+        options,
+        'none',
+      );
+      if (!res.ok) {
+        throw new Error(
+          `${target.label} 清理表 ${table.name} 过期记录失败：HTTP ${res.status}${res.errorSummary ? ` (${res.errorSummary})` : ''}`,
+        );
+      }
+      deleted += batch.length;
+    }
+    return deleted;
+  }
+
+  let deleted = 0;
+  for (let i = 0; i < staleRows.length; i += DELETE_CONCURRENCY) {
+    const chunk = staleRows.slice(i, i + DELETE_CONCURRENCY);
+    await Promise.all(
+      chunk.map(async (row) => {
+        const filters = table.pk
+          .map((col) => `${encodeURIComponent(col)}=eq.${encodeURIComponent(String(row[col]))}`)
+          .join('&');
+        const path = `/rest/v1/${table.name}?${filters}`;
+        const res = await pgFetch(
+          target,
+          path,
+          { method: 'DELETE', headers: { Prefer: 'return=minimal' } },
+          `${target.label} DELETE ${table.name}`,
+          options,
+          'none',
+        );
+        if (!res.ok) {
+          throw new Error(
+            `${target.label} 清理表 ${table.name} 过期记录失败：HTTP ${res.status}${res.errorSummary ? ` (${res.errorSummary})` : ''}`,
+          );
+        }
+      }),
+    );
+    deleted += chunk.length;
   }
   return deleted;
 }
@@ -382,28 +520,39 @@ export function getBackupConfigs(env, direction = 'edgeone-to-supabase') {
 }
 
 async function mirrorTable(source, target, table, options) {
-  const { timeoutMs, onLog } = options;
-  const [sourceRows, targetKeys] = await Promise.all([
-    fetchAllRows(source, table, table.columns, timeoutMs, onLog),
-    options.noPrune
-      ? Promise.resolve([])
-      : fetchAllRows(target, table, table.pk, timeoutMs, onLog),
+  const tableStart = Date.now();
+  const { onLog } = options;
+  const [sourceRows, targetRows] = await Promise.all([
+    fetchAllRows(source, table, table.columns, options),
+    fetchAllRows(target, table, table.columns, options),
   ]);
   const sourceKeySet = new Set(sourceRows.map((row) => makeKey(row, table.pk)));
+  const targetMap = new Map(targetRows.map((row) => [makeKey(row, table.pk), row]));
+
+  const toUpsert = [];
+  let unchanged = 0;
+  for (const sourceRow of sourceRows) {
+    const targetRow = targetMap.get(makeKey(sourceRow, table.pk));
+    if (targetRow && rowsEqual(table, sourceRow, targetRow)) {
+      unchanged += 1;
+    } else {
+      toUpsert.push(sourceRow);
+    }
+  }
 
   const staleRows = options.noPrune
     ? []
-    : targetKeys.filter((row) => !sourceKeySet.has(makeKey(row, table.pk)));
+    : targetRows.filter((row) => !sourceKeySet.has(makeKey(row, table.pk)));
 
   const guardTriggered =
     !options.noPrune &&
     sourceRows.length === 0 &&
-    targetKeys.length > 0 &&
+    targetRows.length > 0 &&
     !options.allowEmptyPrune;
 
   if (guardTriggered) {
     onLog?.(
-      `[backup] 安全保护：源表 public.${table.name} 为空但目标表存在 ${targetKeys.length} 行，跳过清理`,
+      `[backup] 安全保护：源表 public.${table.name} 为空但目标表存在 ${targetRows.length} 行，跳过清理`,
       'warn',
     );
   }
@@ -413,32 +562,36 @@ async function mirrorTable(source, target, table, options) {
       name: table.name,
       sourceCount: sourceRows.length,
       upserted: 0,
+      unchanged,
       pruned: 0,
+      elapsedMs: Date.now() - tableStart,
       note: guardTriggered
-        ? `dry-run（拟更新 ${sourceRows.length}，跳过清空保护）`
-        : `dry-run（拟更新 ${sourceRows.length}，拟清理 ${staleRows.length}）`,
+        ? `dry-run（拟更新 ${toUpsert.length}，无变更 ${unchanged}，跳过清空保护）`
+        : `dry-run（拟更新 ${toUpsert.length}，无变更 ${unchanged}，拟清理 ${staleRows.length}）`,
     };
   }
 
-  const upserted = await upsertRows(target, table, sourceRows, timeoutMs, onLog);
-  const pruned = guardTriggered
-    ? 0
-    : await deleteStaleRows(target, table, staleRows, timeoutMs, onLog);
+  const [upserted, pruned] = await Promise.all([
+    upsertRows(target, table, toUpsert, options),
+    guardTriggered ? Promise.resolve(0) : deleteStaleRows(target, table, staleRows, options),
+  ]);
 
   return {
     name: table.name,
     sourceCount: sourceRows.length,
     upserted,
+    unchanged,
     pruned,
+    elapsedMs: Date.now() - tableStart,
     note: guardTriggered ? '已同步（跳过清空保护）' : '成功',
   };
 }
 
 async function mergeTable(source, target, table, options) {
-  const { timeoutMs, onLog } = options;
+  const tableStart = Date.now();
   const [sourceRows, targetRows] = await Promise.all([
-    fetchAllRows(source, table, table.columns, timeoutMs, onLog),
-    fetchAllRows(target, table, table.columns, timeoutMs, onLog),
+    fetchAllRows(source, table, table.columns, options),
+    fetchAllRows(target, table, table.columns, options),
   ]);
   const targetMap = new Map(targetRows.map((row) => [makeKey(row, table.pk), row]));
 
@@ -467,11 +620,12 @@ async function mergeTable(source, target, table, options) {
       updated: 0,
       upserted: 0,
       pruned: 0,
+      elapsedMs: Date.now() - tableStart,
       note: `dry-run（拟新增 ${toInsert.length}，拟更新 ${toUpdate.length}，不删除）`,
     };
   }
 
-  const upserted = await upsertRows(target, table, toWrite, timeoutMs, onLog);
+  const upserted = await upsertRows(target, table, toWrite, options);
   return {
     name: table.name,
     sourceCount: sourceRows.length,
@@ -480,6 +634,7 @@ async function mergeTable(source, target, table, options) {
     updated: toUpdate.length,
     upserted,
     pruned: 0,
+    elapsedMs: Date.now() - tableStart,
     note: '合并成功（不删除）',
   };
 }
@@ -519,6 +674,9 @@ export async function runEdgeOneToSupabaseBackup(env, options = {}) {
     noPrune: mode === 'merge' ? true : Boolean(options.noPrune),
     allowEmptyPrune: Boolean(options.allowEmptyPrune),
     timeoutMs: Number(options.timeoutMs) > 0 ? Number(options.timeoutMs) : DEFAULT_TIMEOUT_MS,
+    deadlineAt:
+      Number(options.deadlineMs) > 0 ? startedAt + Number(options.deadlineMs) : Number.POSITIVE_INFINITY,
+    maxRetries: Number(options.maxRetries) > 0 ? Number(options.maxRetries) : MAX_RETRIES,
     onLog: typeof options.onLog === 'function' ? options.onLog : null,
   };
 
@@ -527,20 +685,21 @@ export async function runEdgeOneToSupabaseBackup(env, options = {}) {
     'info',
   );
 
-  const tables = [];
-  for (const table of TABLES) {
-    const result =
-      mode === 'merge'
-        ? await mergeTable(cfg.source, cfg.target, table, normalizedOptions)
-        : await mirrorTable(cfg.source, cfg.target, table, normalizedOptions);
-    tables.push(result);
-    normalizedOptions.onLog?.(
-      mode === 'merge'
-        ? `[backup] public.${result.name}: source=${result.sourceCount}, target=${result.targetCount}, inserted=${result.inserted}, updated=${result.updated} (${result.note})`
-        : `[backup] public.${result.name}: source=${result.sourceCount}, upserted=${result.upserted}, pruned=${result.pruned} (${result.note})`,
-      'info',
-    );
-  }
+  const tables = await Promise.all(
+    TABLES.map(async (table) => {
+      const result =
+        mode === 'merge'
+          ? await mergeTable(cfg.source, cfg.target, table, normalizedOptions)
+          : await mirrorTable(cfg.source, cfg.target, table, normalizedOptions);
+      normalizedOptions.onLog?.(
+        mode === 'merge'
+          ? `[backup] public.${result.name}: source=${result.sourceCount}, target=${result.targetCount}, inserted=${result.inserted}, updated=${result.updated}, elapsed=${result.elapsedMs}ms (${result.note})`
+          : `[backup] public.${result.name}: source=${result.sourceCount}, upserted=${result.upserted}, unchanged=${result.unchanged}, pruned=${result.pruned}, elapsed=${result.elapsedMs}ms (${result.note})`,
+        'info',
+      );
+      return result;
+    }),
+  );
 
   const summary = {
     ok: true,
@@ -632,7 +791,9 @@ export async function handleDbBackupRequest(request, env, options = {}) {
       noPrune: reqOpts.noPrune,
       // HTTP 入口禁止通过远端参数清空备份库
       allowEmptyPrune: false,
-      timeoutMs: DEFAULT_TIMEOUT_MS,
+      timeoutMs: HTTP_REQUEST_TIMEOUT_MS,
+      deadlineMs: HTTP_DEADLINE_MS,
+      maxRetries: HTTP_MAX_RETRIES,
       onLog: (msg, level) => {
         if (level === 'warn') console.warn(msg);
       },
@@ -643,13 +804,14 @@ export async function handleDbBackupRequest(request, env, options = {}) {
     if (err?.code === 'backup-env-missing' || err?.code === 'backup-same-database') {
       return jsonResponse({ ok: false, error: err.code, message: err.message }, 503);
     }
+    const status = err?.code === 'backup-timeout' ? 504 : 502;
     return jsonResponse(
       {
         ok: false,
-        error: 'backup-failed',
+        error: err?.code === 'backup-timeout' ? 'backup-timeout' : 'backup-failed',
         message: err?.message ? String(err.message).slice(0, 240) : 'backup failed',
       },
-      502,
+      status,
     );
   }
 }
