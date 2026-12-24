@@ -31,6 +31,11 @@ export interface SiteToolConfig {
   maintenance: boolean;
 }
 
+export interface SiteNewYearShowConfig {
+  triggerAtMs: number | null;
+  runId: number;
+}
+
 export interface SiteConfig {
   lockdown: SiteLockdownConfig;
   announcement: SiteAnnouncementConfig;
@@ -42,12 +47,15 @@ export interface SiteConfig {
     noticeZh: string;
     noticeEn: string;
   };
+  newYearShow: SiteNewYearShowConfig;
   toolOrder: ManagedToolId[];
   tools: Record<ManagedToolId, SiteToolConfig>;
 }
 
 export const MANAGED_TOOL_IDS: readonly ManagedToolId[];
 export const SITE_CONFIG_KEY: string;
+export const NEW_YEAR_SHOW_MIN_LEAD_MS: number;
 export const DEFAULT_SITE_CONFIG: SiteConfig;
 
+export function computeNextMinuteTriggerMs(nowMs?: number, minLeadMs?: number): number;
 export function sanitizeSiteConfig(raw: unknown): SiteConfig;

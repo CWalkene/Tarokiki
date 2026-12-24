@@ -100,6 +100,7 @@ export class RadioPlayerController {
   private shouldBePlaying = false;
   private userPaused = true;
   private pendingStartOnLoad = false;
+  private pendingSequenceStartOffsetSec: number | null = null;
   private pendingTrackId: string | null = null;
   private pendingSeek: number | null = null;
   private targetTrackId: string | null = null;
@@ -151,7 +152,8 @@ export class RadioPlayerController {
       releaseFadeOutResources: () => this.releaseFadeOutResources(),
       fadeOutForDuration: (durationMs) => this.fadeOutForDuration(durationMs),
       restoreVolume: () => this.restoreVolume(),
-      playTrackSequence: (trackId, nextTrackId) => this.playTrackSequence(trackId, nextTrackId),
+      playTrackSequence: (trackId, nextTrackId, startOffsetSec) =>
+        this.playTrackSequence(trackId, nextTrackId, startOffsetSec),
       ensureTrackPlaying: (trackId, options) => this.ensureTrackPlaying(trackId, options),
       nextTrack: () => this.nextTrack(),
       prevTrack: () => this.prevTrack(),
@@ -631,6 +633,24 @@ export class RadioPlayerController {
         const initialIndex = pendingIdx >= 0 ? pendingIdx : this.pickInitialTrackIndex(queue);
         if (this.pendingStartOnLoad && !this.userPaused) {
           this.pendingStartOnLoad = false;
+          const pendingOffset = this.pendingSequenceStartOffsetSec;
+          this.pendingSequenceStartOffsetSec = null;
+          if (pendingId && pendingOffset !== null && pendingOffset > 0) {
+            const resolved = this.resolveSequenceTarget(
+              pendingId,
+              this.queuedNextTrackId,
+              pendingOffset,
+            );
+            if (resolved) {
+              this.queuedNextTrackId = resolved.nextTrackId;
+              void this.loadAndPlayIndex(resolved.index, {
+                skipFadeOut: true,
+                retryOnAutoplayBlock: true,
+                startOffsetSec: resolved.startOffsetSec,
+              });
+              return;
+            }
+          }
           const track = this.syncSelectedTrackState(initialIndex);
           if (track) {
             this.loadAudioSource(track, { forPlayback: true });
@@ -638,6 +658,8 @@ export class RadioPlayerController {
             void this.attemptPlayWithFadeIn(token, { retryOnAutoplayBlock: true });
           }
         } else {
+          this.pendingStartOnLoad = false;
+          this.pendingSequenceStartOffsetSec = null;
           this.prepareTrackSource(initialIndex);
         }
       }
@@ -1125,6 +1147,34 @@ export class RadioPlayerController {
     }
   }
 
+  private resolveSequenceTarget(
+    trackId: string,
+    nextTrackId: string | null,
+    startOffsetSec: number,
+  ): { index: number; nextTrackId: string | null; startOffsetSec: number } | null {
+    const list = this.state.queueTracks;
+    const firstIdx = list.findIndex((track) => track.id === trackId);
+    if (firstIdx < 0) return null;
+
+    const safeOffset = Number.isFinite(startOffsetSec) && startOffsetSec > 0 ? startOffsetSec : 0;
+    const firstDuration = list[firstIdx].duration || 0;
+    if (nextTrackId && firstDuration > 0 && safeOffset >= firstDuration) {
+      const nextIdx = list.findIndex((track) => track.id === nextTrackId);
+      if (nextIdx >= 0) {
+        const nextDuration = list[nextIdx].duration || 0;
+        const nextOffset =
+          nextDuration > 0
+            ? Math.min(safeOffset - firstDuration, Math.max(0, nextDuration - 1))
+            : safeOffset - firstDuration;
+        return { index: nextIdx, nextTrackId: null, startOffsetSec: nextOffset };
+      }
+    }
+
+    const clampedOffset =
+      firstDuration > 0 ? Math.min(safeOffset, Math.max(0, firstDuration - 1)) : safeOffset;
+    return { index: firstIdx, nextTrackId, startOffsetSec: clampedOffset };
+  }
+
   private async loadAndPlayIndex(
     index: number,
     options?: {
@@ -1132,6 +1182,7 @@ export class RadioPlayerController {
       recordHistory?: boolean;
       restart?: boolean;
       retryOnAutoplayBlock?: boolean;
+      startOffsetSec?: number;
     },
   ): Promise<void> {
     const audio = this.audio;
@@ -1169,7 +1220,33 @@ export class RadioPlayerController {
         audio.pause();
       }
 
-      if (options?.restart && isSameLoadedTrack) {
+      const rawOffset = options?.startOffsetSec;
+      const targetOffset =
+        typeof rawOffset === 'number' && Number.isFinite(rawOffset) && rawOffset > 0
+          ? rawOffset
+          : null;
+      if (targetOffset !== null) {
+        const maxDur =
+          Number.isFinite(audio.duration) && audio.duration > 0
+            ? audio.duration
+            : track.duration || 0;
+        const clamped = maxDur > 0 ? clamp(targetOffset, 0, Math.max(0, maxDur - 0.5)) : targetOffset;
+        const willReload =
+          !isSameLoadedTrack ||
+          !audio.src ||
+          audio.readyState === 0 ||
+          audio.preload === 'none' ||
+          Boolean(audio.error) ||
+          (this.preferBlobPlayback && !this.activeBlobUrl);
+        if (!willReload) {
+          audio.currentTime = clamped;
+          this.setProgress(clamped);
+          this.pendingSeek = null;
+        } else {
+          this.pendingSeek = clamped;
+          this.setProgress(clamped);
+        }
+      } else if (options?.restart && isSameLoadedTrack) {
         audio.currentTime = 0;
         this.setProgress(0);
       }
@@ -1439,10 +1516,13 @@ export class RadioPlayerController {
     void this.fadeVolume(audio.volume, this.getTargetVolume(), FADE_IN_MS);
   }
 
-  public playTrackSequence(trackId: string, nextTrackId: string): void {
+  public playTrackSequence(trackId: string, nextTrackId: string, startOffsetSec = 0): void {
     this.clearAutoplayRecovery();
     this.clearCountdownFadeState();
     this.resetFailureCircuit();
+
+    const safeOffset =
+      Number.isFinite(startOffsetSec) && startOffsetSec > 0 ? startOffsetSec : 0;
 
     if (this.state.failedTrackIds.has(trackId) || this.state.failedTrackIds.has(nextTrackId)) {
       const nextSet = new Set(this.state.failedTrackIds);
@@ -1453,19 +1533,23 @@ export class RadioPlayerController {
     if (this.state.queueTracks.length === 0) {
       this.queuedNextTrackId = nextTrackId;
       this.pendingTrackId = trackId;
+      this.pendingSequenceStartOffsetSec = safeOffset > 0 ? safeOffset : null;
       this.pendingStartOnLoad = true;
       this.userPaused = false;
       this.shouldBePlaying = true;
       return;
     }
-    const firstIdx = this.state.queueTracks.findIndex((track) => track.id === trackId);
-    if (firstIdx < 0) return;
-    this.queuedNextTrackId = nextTrackId;
-    const restart = this.audio?.getAttribute('data-track-id') === trackId;
-    void this.loadAndPlayIndex(firstIdx, {
-      restart,
+    this.pendingSequenceStartOffsetSec = null;
+    const resolved = this.resolveSequenceTarget(trackId, nextTrackId, safeOffset);
+    if (!resolved) return;
+    this.queuedNextTrackId = resolved.nextTrackId;
+    const targetTrackId = this.state.queueTracks[resolved.index]?.id;
+    const isSameTrack = this.audio?.getAttribute('data-track-id') === targetTrackId;
+    void this.loadAndPlayIndex(resolved.index, {
+      restart: resolved.startOffsetSec === 0 && isSameTrack,
       skipFadeOut: true,
       retryOnAutoplayBlock: true,
+      startOffsetSec: resolved.startOffsetSec > 0 ? resolved.startOffsetSec : undefined,
     });
   }
 

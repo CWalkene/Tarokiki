@@ -26,6 +26,7 @@ import {
 } from '../../utils/adminApi';
 import { resolveAsset } from '../../utils/assets';
 import { applyLocalSiteConfig, useSiteConfig } from '../../utils/siteConfig';
+import { AdminNewYearShowCard } from './AdminNewYearShowCard';
 import { TOOL_LABELS } from './AdminSiteConfigTab';
 
 const RECENT_BOARD_META: Record<
@@ -314,6 +315,17 @@ export const AdminOverviewTab: React.FC<AdminOverviewTabProps> = ({
           </span>
         </button>
       </section>
+
+      {/* 新年特别时刻遥控 */}
+      <AdminNewYearShowCard
+        token={token}
+        demoMode={demoMode}
+        tableReady={sc?.ready ?? true}
+        serverTimeOffsetMs={audit.timeOk ? audit.timeOffsetMs : null}
+        onNotify={onNotify}
+        onRefreshStatus={onRefreshStatus}
+        onUnauthorized={onUnauthorized}
+      />
 
       {/* 顶部工具栏 */}
       <div

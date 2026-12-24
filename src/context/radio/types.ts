@@ -23,7 +23,7 @@ export interface RadioActionsValue {
   releaseFadeOutResources: () => void;
   fadeOutForDuration: (durationMs: number) => void;
   restoreVolume: () => void;
-  playTrackSequence: (trackId: string, nextTrackId: string) => void;
+  playTrackSequence: (trackId: string, nextTrackId: string, startOffsetSec?: number) => void;
   ensureTrackPlaying: (trackId: string, options?: { onceKey?: string }) => void;
   nextTrack: () => void;
   prevTrack: () => void;

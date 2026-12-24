@@ -9,6 +9,16 @@ export const MANAGED_TOOL_IDS = [
 ];
 
 export const SITE_CONFIG_KEY = 'global';
+export const NEW_YEAR_SHOW_MIN_LEAD_MS = 30_000;
+
+const MIN_TRIGGER_EPOCH_MS = 1_700_000_000_000;
+const MAX_TRIGGER_EPOCH_MS = 4_102_444_800_000;
+
+export function computeNextMinuteTriggerMs(nowMs = Date.now(), minLeadMs = NEW_YEAR_SHOW_MIN_LEAD_MS) {
+  const safeNow = Number.isFinite(nowMs) ? nowMs : Date.now();
+  const nextMinuteMs = (Math.floor(safeNow / 60_000) + 1) * 60_000;
+  return nextMinuteMs - safeNow < minLeadMs ? nextMinuteMs + 60_000 : nextMinuteMs;
+}
 
 function normalizeToolOrder(rawOrder) {
   const validIds = new Set(MANAGED_TOOL_IDS);
@@ -59,6 +69,10 @@ function createDefaultSiteConfig() {
       mode: 'open',
       noticeZh: '',
       noticeEn: '',
+    },
+    newYearShow: {
+      triggerAtMs: null,
+      runId: 0,
     },
     toolOrder: [...MANAGED_TOOL_IDS],
     tools,
@@ -122,6 +136,20 @@ export function sanitizeSiteConfig(raw) {
       ? rawLb.mode
       : 'open';
 
+  const rawShow = raw.newYearShow && typeof raw.newYearShow === 'object' ? raw.newYearShow : {};
+  const rawTrigger =
+    typeof rawShow.triggerAtMs === 'number' && Number.isFinite(rawShow.triggerAtMs)
+      ? Math.round(rawShow.triggerAtMs)
+      : null;
+  const triggerAtMs =
+    rawTrigger !== null && rawTrigger >= MIN_TRIGGER_EPOCH_MS && rawTrigger <= MAX_TRIGGER_EPOCH_MS
+      ? rawTrigger
+      : null;
+  const runId =
+    typeof rawShow.runId === 'number' && Number.isSafeInteger(rawShow.runId) && rawShow.runId >= 0
+      ? rawShow.runId
+      : 0;
+
   const rawTools = raw.tools && typeof raw.tools === 'object' ? raw.tools : {};
   const hasExplicitPinned = MANAGED_TOOL_IDS.some((id) => {
     const entry = rawTools[id];
@@ -171,6 +199,10 @@ export function sanitizeSiteConfig(raw) {
       mode: lbMode,
       noticeZh: cleanText(rawLb.noticeZh, 120),
       noticeEn: cleanText(rawLb.noticeEn, 180),
+    },
+    newYearShow: {
+      triggerAtMs,
+      runId,
     },
     toolOrder,
     tools,

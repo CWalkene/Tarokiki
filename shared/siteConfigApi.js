@@ -21,6 +21,49 @@ const PUBLIC_CACHE_HEADERS = {
   'CDN-Cache-Control': 'max-age=30',
 };
 
+const SHOW_STATE_CACHE_HEADERS = {
+  'Cache-Control': 'public, max-age=3, s-maxage=5',
+  'CDN-Cache-Control': 'max-age=5',
+};
+
+const SHOW_STATE_CACHE_TTL_MS = 3_000;
+
+const showStateCache = {
+  value: null,
+  fetchedAt: 0,
+  inFlight: null,
+};
+
+export function updateNewYearShowCache(nextShow) {
+  if (!nextShow || typeof nextShow !== 'object') {
+    showStateCache.value = null;
+    showStateCache.fetchedAt = 0;
+    return;
+  }
+  const sanitized = sanitizeSiteConfig({ newYearShow: nextShow }).newYearShow;
+  showStateCache.value = sanitized;
+  showStateCache.fetchedAt = Date.now();
+}
+
+async function fetchNewYearShowCached(config) {
+  const now = Date.now();
+  if (showStateCache.value && now - showStateCache.fetchedAt < SHOW_STATE_CACHE_TTL_MS) {
+    return showStateCache.value;
+  }
+  if (!showStateCache.inFlight) {
+    showStateCache.inFlight = fetchSiteConfigFromDb(config)
+      .then((result) => {
+        showStateCache.value = result.config.newYearShow;
+        showStateCache.fetchedAt = Date.now();
+        return result.config.newYearShow;
+      })
+      .finally(() => {
+        showStateCache.inFlight = null;
+      });
+  }
+  return showStateCache.inFlight;
+}
+
 export async function fetchSiteConfigFromDb(config) {
   const query =
     `/rest/v1/site_config` +
@@ -64,8 +107,18 @@ export async function handleSiteConfigRequest(request, env) {
     return new Response(null, { status: 405, headers: ALLOWED_METHODS_HEADERS });
   }
 
+  const url = new URL(request.url);
+  const isShowScope = url.searchParams.get('scope') === 'ny-show';
+
   const config = getSupabaseConfig(env);
   if (!config) {
+    if (isShowScope) {
+      return jsonResponse(
+        { newYearShow: DEFAULT_SITE_CONFIG.newYearShow, serverNowMs: Date.now() },
+        200,
+        SHOW_STATE_CACHE_HEADERS,
+      );
+    }
     return jsonResponse(
       { config: DEFAULT_SITE_CONFIG, source: 'default', updatedAt: null },
       200,
@@ -74,6 +127,14 @@ export async function handleSiteConfigRequest(request, env) {
   }
 
   try {
+    if (isShowScope) {
+      const newYearShow = await fetchNewYearShowCached(config);
+      return jsonResponse(
+        { newYearShow, serverNowMs: Date.now() },
+        200,
+        SHOW_STATE_CACHE_HEADERS,
+      );
+    }
     const result = await fetchSiteConfigFromDb(config);
     return jsonResponse(
       {
@@ -86,6 +147,20 @@ export async function handleSiteConfigRequest(request, env) {
     );
   } catch (err) {
     console.error('[site-config]', err);
+    if (isShowScope) {
+      if (showStateCache.value) {
+        return jsonResponse(
+          { newYearShow: showStateCache.value, serverNowMs: Date.now() },
+          200,
+          { 'Cache-Control': 'no-store' },
+        );
+      }
+      return jsonResponse(
+        { error: 'site-config-unavailable', serverNowMs: Date.now() },
+        503,
+        { 'Cache-Control': 'no-store' },
+      );
+    }
     return jsonResponse(
       { config: DEFAULT_SITE_CONFIG, source: 'default', updatedAt: null },
       200,

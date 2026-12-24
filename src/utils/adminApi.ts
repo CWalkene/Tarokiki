@@ -13,7 +13,10 @@ import {
 import { isJsonResponse } from './http';
 import {
   DEFAULT_SITE_CONFIG,
+  computeNextMinuteTriggerMs,
+  readDevNewYearShowState,
   sanitizeSiteConfig,
+  writeDevNewYearShowState,
   type SiteConfig,
 } from './siteConfig';
 
@@ -289,7 +292,10 @@ function getDemoStore(): DevDemoStore {
         { word: '加群领', category: 'spam', exactOnly: false, createdAt: '2026-12-19T10:30:00Z' },
         { word: 'sb', category: 'profanity', exactOnly: true, createdAt: '2026-12-19T09:00:00Z' },
       ],
-      siteConfig: sanitizeSiteConfig(DEFAULT_SITE_CONFIG),
+      siteConfig: sanitizeSiteConfig({
+        ...DEFAULT_SITE_CONFIG,
+        newYearShow: readDevNewYearShowState() ?? DEFAULT_SITE_CONFIG.newYearShow,
+      }),
       siteConfigUpdatedAt: new Date().toISOString(),
     };
   }
@@ -716,4 +722,66 @@ export async function adminSaveSiteConfig(
     return { config: store.siteConfig, updatedAt: store.siteConfigUpdatedAt };
   }
   return rawAdminRequest(token, 'POST', ADMIN_API_PATH, { action: 'siteConfig.save', config });
+}
+
+export interface AdminNewYearShowActionResult {
+  config: SiteConfig;
+  updatedAt: string;
+  serverNowMs: number;
+  leadMs: number | null;
+}
+
+export async function adminTriggerNewYearShowNextMinute(
+  token: string,
+): Promise<AdminNewYearShowActionResult> {
+  if (import.meta.env.DEV && isAdminDemoActive()) {
+    const store = getDemoStore();
+    const serverNowMs = Date.now();
+    const prevShow = readDevNewYearShowState() ?? store.siteConfig.newYearShow;
+    const triggerAtMs = computeNextMinuteTriggerMs(serverNowMs);
+    const nextRunId = Math.max(prevShow.runId + 1, serverNowMs);
+    const nextShow = { triggerAtMs, runId: nextRunId };
+    store.siteConfig = sanitizeSiteConfig({
+      ...store.siteConfig,
+      newYearShow: nextShow,
+    });
+    store.siteConfigUpdatedAt = new Date(serverNowMs).toISOString();
+    writeDevNewYearShowState(nextShow);
+    return {
+      config: store.siteConfig,
+      updatedAt: store.siteConfigUpdatedAt,
+      serverNowMs,
+      leadMs: Math.max(0, triggerAtMs - serverNowMs),
+    };
+  }
+  return rawAdminRequest(token, 'POST', ADMIN_API_PATH, {
+    action: 'newYearShow.triggerNextMinute',
+  });
+}
+
+export async function adminResetNewYearShow(
+  token: string,
+): Promise<AdminNewYearShowActionResult> {
+  if (import.meta.env.DEV && isAdminDemoActive()) {
+    const store = getDemoStore();
+    const serverNowMs = Date.now();
+    const prevShow = readDevNewYearShowState() ?? store.siteConfig.newYearShow;
+    const nextRunId = Math.max(prevShow.runId + 1, serverNowMs);
+    const nextShow = { triggerAtMs: null, runId: nextRunId };
+    store.siteConfig = sanitizeSiteConfig({
+      ...store.siteConfig,
+      newYearShow: nextShow,
+    });
+    store.siteConfigUpdatedAt = new Date(serverNowMs).toISOString();
+    writeDevNewYearShowState(nextShow);
+    return {
+      config: store.siteConfig,
+      updatedAt: store.siteConfigUpdatedAt,
+      serverNowMs,
+      leadMs: null,
+    };
+  }
+  return rawAdminRequest(token, 'POST', ADMIN_API_PATH, {
+    action: 'newYearShow.reset',
+  });
 }

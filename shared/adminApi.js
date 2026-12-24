@@ -12,9 +12,10 @@ import {
 import { matchBannedWordsServer, normalizeForServerWordFilter } from './serverWordFilter.js';
 import {
   SITE_CONFIG_KEY,
+  computeNextMinuteTriggerMs,
   sanitizeSiteConfig,
 } from './siteConfig.js';
-import { fetchSiteConfigFromDb } from './siteConfigApi.js';
+import { fetchSiteConfigFromDb, updateNewYearShowCache } from './siteConfigApi.js';
 import {
   MAX_SCORE,
   createSlidingWindowLimiter,
@@ -908,12 +909,7 @@ async function handleBannedWordTest(config, body) {
   );
 }
 
-async function handleSiteConfigSave(config, body) {
-  const rawConfig = body?.config;
-  if (!rawConfig || typeof rawConfig !== 'object' || Array.isArray(rawConfig)) {
-    return jsonResponse({ error: 'invalid-config' }, 400);
-  }
-  const nextConfig = sanitizeSiteConfig(rawConfig);
+async function persistSiteConfig(config, nextConfig) {
   const updatedAt = new Date().toISOString();
   const res = await supabaseFetch(config, '/rest/v1/site_config?on_conflict=key', {
     method: 'POST',
@@ -930,16 +926,61 @@ async function handleSiteConfigSave(config, body) {
   if (!res.ok) {
     const err = await readJsonSafe(res);
     if (isMissingTableError(res.status, err)) {
-      return jsonResponse({ error: 'table-missing', table: 'site_config' }, 503);
+      return { missingTable: true };
     }
     throw new Error(`Supabase site_config save failed: ${res.status}`);
   }
   const rows = await readJsonSafe(res);
   const saved = Array.isArray(rows) ? rows[0] : null;
+  const finalConfig = saved ? sanitizeSiteConfig(saved.value) : nextConfig;
+  updateNewYearShowCache(finalConfig.newYearShow);
+  return {
+    missingTable: false,
+    config: finalConfig,
+    updatedAt: saved?.updated_at ? String(saved.updated_at) : updatedAt,
+  };
+}
+
+async function handleSiteConfigSave(config, body) {
+  const rawConfig = body?.config;
+  if (!rawConfig || typeof rawConfig !== 'object' || Array.isArray(rawConfig)) {
+    return jsonResponse({ error: 'invalid-config' }, 400);
+  }
+  const nextConfig = sanitizeSiteConfig(rawConfig);
+  const saved = await persistSiteConfig(config, nextConfig);
+  if (saved.missingTable) {
+    return jsonResponse({ error: 'table-missing', table: 'site_config' }, 503);
+  }
+  return jsonResponse({ config: saved.config, updatedAt: saved.updatedAt }, 200);
+}
+
+async function handleNewYearShowAction(config, mode) {
+  const latest = await fetchSiteConfigFromDb(config);
+  if (!latest.tableReady) {
+    return jsonResponse({ error: 'table-missing', table: 'site_config' }, 503);
+  }
+  const serverNowMs = Date.now();
+  const prevRunId = latest.config.newYearShow?.runId ?? 0;
+  const nextRunId = Math.max(prevRunId + 1, serverNowMs);
+  const nextTriggerAtMs =
+    mode === 'triggerNextMinute' ? computeNextMinuteTriggerMs(serverNowMs) : null;
+  const nextConfig = sanitizeSiteConfig({
+    ...latest.config,
+    newYearShow: {
+      triggerAtMs: nextTriggerAtMs,
+      runId: nextRunId,
+    },
+  });
+  const saved = await persistSiteConfig(config, nextConfig);
+  if (saved.missingTable) {
+    return jsonResponse({ error: 'table-missing', table: 'site_config' }, 503);
+  }
   return jsonResponse(
     {
-      config: saved ? sanitizeSiteConfig(saved.value) : nextConfig,
-      updatedAt: saved?.updated_at ? String(saved.updated_at) : updatedAt,
+      config: saved.config,
+      updatedAt: saved.updatedAt,
+      serverNowMs,
+      leadMs: nextTriggerAtMs !== null ? Math.max(0, nextTriggerAtMs - serverNowMs) : null,
     },
     200,
   );
@@ -1061,6 +1102,10 @@ export async function handleAdminRequest(request, env, options) {
         return await handleBannedWordTest(config, body);
       case 'siteConfig.save':
         return await handleSiteConfigSave(config, body);
+      case 'newYearShow.triggerNextMinute':
+        return await handleNewYearShowAction(config, 'triggerNextMinute');
+      case 'newYearShow.reset':
+        return await handleNewYearShowAction(config, 'reset');
       default:
         return jsonResponse({ error: 'unknown-action' }, 400);
     }

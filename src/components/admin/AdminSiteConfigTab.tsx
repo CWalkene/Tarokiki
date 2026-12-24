@@ -39,7 +39,7 @@ interface AdminSiteConfigTabProps {
 }
 
 export const TOOL_LABELS: Record<ManagedToolId, string> = {
-  'new-year-2027': '2027 新年倒计时',
+  'new-year-2027': '2027 · 新年',
   'ambient-noise': '氛围白噪音',
   'feiba-pomodoro': '菲八番茄钟',
   'radix-lab': '进制转换',
@@ -161,6 +161,7 @@ export const AdminSiteConfigTab: React.FC<AdminSiteConfigTabProps> = ({
           ...draft.leaderboard,
           noticeEn: latest.config.leaderboard.noticeEn,
         },
+        newYearShow: latest.config.newYearShow,
         toolOrder: draft.toolOrder,
         tools: draft.tools,
         lockdown: latest.config.lockdown,
@@ -341,6 +342,7 @@ export const AdminSiteConfigTab: React.FC<AdminSiteConfigTabProps> = ({
               setDraft({
                 ...sanitizeSiteConfig(DEFAULT_SITE_CONFIG),
                 lockdown: { enabled: getSiteConfigSnapshot().lockdown.enabled },
+                newYearShow: getSiteConfigSnapshot().newYearShow,
               })
             }
             className="glass-card inline-flex cursor-pointer items-center gap-1.5 rounded-full px-3.5 py-2 text-xs font-medium text-[var(--color-ink-soft)] hover:text-[var(--color-ink)]"

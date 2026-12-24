@@ -365,8 +365,13 @@ export interface TranslationDictionary {
     sectionAriaLabel: string;
     welcomeEyebrow: string;
     countingEyebrow: string;
+    scheduledEyebrow: string;
+    waitingEyebrow: string;
     elapsedTitle: string;
     remainingTitle: string;
+    scheduledTitle: string;
+    waitingTitle: string;
+    waitingTitleSegments: readonly string[];
     unitHours: string;
     unitMinutes: string;
     unitSeconds: string;
@@ -586,8 +591,8 @@ export const TRANSLATIONS: Record<Locale, TranslationDictionary> = {
       enterCta: '进入',
       cards: {
         newYear: {
-          title: '2027 新年倒计时',
-          subtitle: 'New Year Countdown',
+          title: '2027 · 新年',
+          subtitle: 'New Year',
         },
         ambientNoise: {
           title: '氛围白噪音',
@@ -858,11 +863,16 @@ export const TRANSLATIONS: Record<Locale, TranslationDictionary> = {
       },
     },
     countdown: {
-      sectionAriaLabel: '2027 新年倒计时',
+      sectionAriaLabel: '2027 · 新年',
       welcomeEyebrow: 'Welcome to 2027',
       countingEyebrow: 'Counting down to 2027',
+      scheduledEyebrow: 'Get Ready',
+      waitingEyebrow: 'Standby',
       elapsedTitle: '2027年已过去',
       remainingTitle: '距离 2027 年还有',
+      scheduledTitle: '特别时刻即将开启',
+      waitingTitle: '等待管理员手动触发倒计时...',
+      waitingTitleSegments: ['等待管理员', '手动触发', '倒计时...'],
       unitHours: '小时',
       unitMinutes: '分钟',
       unitSeconds: '秒',
@@ -872,7 +882,7 @@ export const TRANSLATIONS: Record<Locale, TranslationDictionary> = {
       backToClock: '返回正计时',
       replayShow: '重温烟花秀',
       presenceManyPrefix: '此刻有',
-      presenceManySuffix: '人正陪着你一起等 2027',
+      presenceManySuffix: '人正陪着你一起等待倒计时',
       presenceAfterManyPrefix: '此刻有',
       presenceAfterManySuffix: '人与你同望这片夜空',
       debug: {
@@ -1089,8 +1099,8 @@ export const TRANSLATIONS: Record<Locale, TranslationDictionary> = {
       enterCta: 'Open',
       cards: {
         newYear: {
-          title: '2027 New Year Countdown',
-          subtitle: 'Midnight Celebration',
+          title: '2027 · New Year',
+          subtitle: 'New Year',
         },
         ambientNoise: {
           title: 'Ambient Soundscape',
@@ -1381,11 +1391,16 @@ export const TRANSLATIONS: Record<Locale, TranslationDictionary> = {
       },
     },
     countdown: {
-      sectionAriaLabel: '2027 New Year Countdown',
+      sectionAriaLabel: '2027 · New Year',
       welcomeEyebrow: 'Happy New Year',
       countingEyebrow: 'New Year’s Eve',
+      scheduledEyebrow: 'Get Ready',
+      waitingEyebrow: 'Standby',
       elapsedTitle: 'Time Into 2027',
       remainingTitle: 'Countdown to 2027',
+      scheduledTitle: 'Something Special Soon',
+      waitingTitle: 'Waiting for admin to start the countdown...',
+      waitingTitleSegments: ['Waiting for admin', 'to start the', 'countdown...'],
       unitHours: ' hours',
       unitMinutes: ' minutes',
       unitSeconds: ' seconds',
@@ -1395,7 +1410,7 @@ export const TRANSLATIONS: Record<Locale, TranslationDictionary> = {
       backToClock: 'Back to Clock',
       replayShow: 'Replay Fireworks',
       presenceManyPrefix: '',
-      presenceManySuffix: 'people are waiting for 2027 with you',
+      presenceManySuffix: 'people are waiting for the countdown with you',
       presenceAfterManyPrefix: '',
       presenceAfterManySuffix: 'people are sharing this night sky with you',
       debug: {

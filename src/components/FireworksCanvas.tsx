@@ -43,9 +43,7 @@ export const FireworksCanvas = React.forwardRef<FireworksCanvasHandle, Fireworks
     onMessagesFinishedRef.current = onMessagesFinished;
 
     useEffect(() => {
-      if (active) {
-        engineRef.current?.wakeLoop();
-      }
+      engineRef.current?.wakeLoop();
     }, [active]);
 
     useEffect(() => {
