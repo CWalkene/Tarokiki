@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Loader2, Play, RotateCcw, Sparkles } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import { ExternalLink, Loader2, Play, RotateCcw, Sparkles } from 'lucide-react';
 import {
   AdminApiError,
   adminResetNewYearShow,
@@ -151,9 +152,9 @@ export const AdminNewYearShowCard: React.FC<AdminNewYearShowCardProps> = ({
       desc: `已于 ${beijingTimeFmt.format(triggerAtMs!)} 启动，随时可点击重置清空全网状态。`,
     },
     ended: {
-      label: '已结束',
+      label: '已结束 · 已停轮询',
       badgeClass: 'bg-[#eef6fb] text-[#2f6682]',
-      desc: `本轮于 ${beijingDateTimeFmt.format(triggerAtMs!)} 触发，点击完全重置即可恢复待命并再次演练。`,
+      desc: `本轮于 ${beijingDateTimeFmt.format(triggerAtMs!)} 触发，已过 5 分钟窗口，普通访客已停止轮询。重置后刷新或打开「测试入口」可继续复测。`,
     },
   }[statusKind];
 
@@ -179,7 +180,12 @@ export const AdminNewYearShowCard: React.FC<AdminNewYearShowCardProps> = ({
           `已预约全网同步触发：北京时间 ${beijingTimeFmt.format(res.config.newYearShow.triggerAtMs)}（${Math.round((res.leadMs ?? 0) / 1000)} 秒后）`,
         );
       } else {
-        onNotify('success', '已完全重置，全网将在几秒内恢复待命态');
+        onNotify(
+          'success',
+          statusKind === 'ended'
+            ? '已重置服务端状态；已停轮询的普通页面刷新后生效，测试入口可实时同步'
+            : '已完全重置，在线页面将在几秒内恢复待命态',
+        );
       }
       onRefreshStatus();
     } catch (err) {
@@ -294,6 +300,17 @@ export const AdminNewYearShowCard: React.FC<AdminNewYearShowCardProps> = ({
               取消
             </button>
           )}
+
+          <Link
+            to="/tools/new-year-2027?debug=1"
+            target="_blank"
+            rel="noreferrer"
+            title="生产测试页会持续保持轮询并显示预演/校时按钮，不影响普通访客"
+            className="inline-flex items-center gap-1.5 rounded-full border border-[var(--color-line)] bg-white/75 px-3.5 py-2 text-xs font-medium text-[var(--color-ink-soft)] transition-colors hover:border-[var(--color-rose)]/55 hover:text-[var(--color-rose-deep)]"
+          >
+            <ExternalLink className="h-3.5 w-3.5" />
+            <span>测试入口</span>
+          </Link>
         </div>
       </div>
     </section>

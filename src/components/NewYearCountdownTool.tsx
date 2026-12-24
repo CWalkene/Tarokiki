@@ -23,7 +23,9 @@ import { fetchNewYearShowState, type SiteNewYearShowConfig, useSiteConfig } from
 
 // 按访客设备所在本地时区的 2027-01-01 00:00:00 作为基础跨年时间点
 const TARGET_2027_MS = new Date(2027, 0, 1, 0, 0, 0, 0).getTime();
-const SHOW_STATE_POLL_INTERVAL_MS = 10_000;
+const SHOW_STATE_POLL_FAST_MS = 3_000;
+const SHOW_STATE_POLL_LIVE_MS = 8_000;
+const SHOW_STATE_FOCUS_MIN_GAP_MS = 1_000;
 const LATE_JOIN_WINDOW_MS = 5 * 60 * 1000;
 const PREVIEW_LEAD_MS = 15_000;
 const FINAL_SYNC_WINDOW_SEC = 120;
@@ -206,6 +208,8 @@ export const NewYearCountdownTool: React.FC = () => {
   const [previewPresenceBase, setPreviewPresenceBase] = useState<number | null>(null);
   const [nowMs, setNowMs] = useState<number | null>(null);
   const [fireworkShowMode, setFireworkShowMode] = useState<FireworkShowMode>('none');
+  const fireworkShowModeRef = useRef<FireworkShowMode>('none');
+  fireworkShowModeRef.current = fireworkShowMode;
   const [soundEnabled, setSoundEnabled] = useState(true);
   const [chromeRevealed, setChromeRevealed] = useState(false);
   const [clockUnavailable, setClockUnavailable] = useState(false);
@@ -219,11 +223,14 @@ export const NewYearCountdownTool: React.FC = () => {
   hasShowTargetRef.current = hasShowTarget;
   nowMsRef.current = nowMs;
 
-  // 轻量轮询服务端遥控指令（待命/倒数/播放/已结束全周期保持感知，支持后台随时触发或完全重置）
+  // 轻量轮询服务端遥控指令：待命/倒数/结束后 3s 同步，播放期间 8s 同步；
+  // 普通访客在触发满 5 分钟窗口后自动停止轮询，debug 模式保持轮询供生产环境联调复测
   useEffect(() => {
     let disposed = false;
+    let stopped = false;
     let timerId: number | null = null;
     let activeController: AbortController | null = null;
+    let lastPollAt = 0;
 
     const clearTimer = () => {
       if (timerId !== null) {
@@ -232,24 +239,56 @@ export const NewYearCountdownTool: React.FC = () => {
       }
     };
 
+    const stopPolling = () => {
+      stopped = true;
+      clearTimer();
+      activeController?.abort();
+      activeController = null;
+      document.removeEventListener('visibilitychange', handleResume);
+      window.removeEventListener('focus', handleResume);
+    };
+
+    const nextPollIntervalMs = () =>
+      fireworkShowModeRef.current === 'live' ? SHOW_STATE_POLL_LIVE_MS : SHOW_STATE_POLL_FAST_MS;
+
     const scheduleNext = () => {
-      if (disposed) return;
+      if (disposed || stopped) return;
       clearTimer();
       timerId = window.setTimeout(() => {
         void poll();
-      }, SHOW_STATE_POLL_INTERVAL_MS);
+      }, nextPollIntervalMs());
     };
 
-    const poll = async () => {
-      if (disposed || document.visibilityState !== 'visible' || previewOffsetRef.current !== null) {
+    const poll = async (fromFocus = false) => {
+      if (
+        disposed ||
+        stopped ||
+        document.visibilityState !== 'visible' ||
+        previewOffsetRef.current !== null
+      ) {
         scheduleNext();
         return;
       }
+      if (fromFocus && Date.now() - lastPollAt < SHOW_STATE_FOCUS_MIN_GAP_MS) {
+        scheduleNext();
+        return;
+      }
+      lastPollAt = Date.now();
       activeController?.abort();
       const controller = new AbortController();
       activeController = controller;
       try {
-        await fetchNewYearShowState(controller.signal);
+        const result = await fetchNewYearShowState(controller.signal);
+        if (!disposed && !debugMode && result?.newYearShow.triggerAtMs !== null && result) {
+          const checkNow = result.serverNowMs ?? nowMsRef.current;
+          if (
+            checkNow !== null &&
+            checkNow >= result.newYearShow.triggerAtMs + LATE_JOIN_WINDOW_MS
+          ) {
+            stopPolling();
+            return;
+          }
+        }
       } finally {
         if (activeController === controller) {
           activeController = null;
@@ -258,22 +297,21 @@ export const NewYearCountdownTool: React.FC = () => {
       }
     };
 
-    const handleVisibility = () => {
-      if (document.visibilityState === 'visible' && previewOffsetRef.current === null) {
-        void poll();
+    const handleResume = () => {
+      if (!stopped && document.visibilityState === 'visible' && previewOffsetRef.current === null) {
+        void poll(true);
       }
     };
 
     void poll();
-    document.addEventListener('visibilitychange', handleVisibility);
+    document.addEventListener('visibilitychange', handleResume);
+    window.addEventListener('focus', handleResume);
 
     return () => {
       disposed = true;
-      clearTimer();
-      activeController?.abort();
-      document.removeEventListener('visibilitychange', handleVisibility);
+      stopPolling();
     };
-  }, []);
+  }, [debugMode]);
 
   // 全时段热连接 Min-RTT 校时：零点前 2 分钟内抗噪复核，最后 21 秒锁定防跳秒，休眠唤醒自动补救
   useEffect(() => {

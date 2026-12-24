@@ -22,11 +22,11 @@ const PUBLIC_CACHE_HEADERS = {
 };
 
 const SHOW_STATE_CACHE_HEADERS = {
-  'Cache-Control': 'public, max-age=3, s-maxage=5',
-  'CDN-Cache-Control': 'max-age=5',
+  'Cache-Control': 'public, max-age=0, s-maxage=1',
+  'CDN-Cache-Control': 'max-age=1',
 };
 
-const SHOW_STATE_CACHE_TTL_MS = 3_000;
+const SHOW_STATE_CACHE_TTL_MS = 1_000;
 
 const showStateCache = {
   value: null,
