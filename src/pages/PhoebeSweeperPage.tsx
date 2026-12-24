@@ -627,7 +627,7 @@ export const PhoebeSweeperPage: React.FC = () => {
                 type="button"
                 aria-pressed={active}
                 onClick={() => startNewGame(diff.id)}
-                className={`relative z-10 cursor-pointer whitespace-nowrap rounded-full px-3.5 py-1.5 text-xs font-medium transition-colors duration-200 ${
+                className={`relative z-10 min-w-[90px] cursor-pointer whitespace-nowrap rounded-full px-3.5 py-1.5 text-xs font-medium transition-colors duration-200 ${
                   active
                     ? 'text-white'
                     : 'text-[var(--color-ink-soft)] hover:text-[var(--color-ink)]'
