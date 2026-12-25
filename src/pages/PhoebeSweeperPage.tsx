@@ -53,6 +53,7 @@ import {
 import { phoebeVoice } from '../utils/phoebeVoice';
 import { useSiteConfig } from '../utils/siteConfig';
 import { MAX_PLAYER_NAME_LENGTH } from '../utils/sweeperLeaderboard';
+import '../styles/sweeper.css';
 
 const LONG_PRESS_MS = 320;
 const MOVE_CANCEL_PX = 8;

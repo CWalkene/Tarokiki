@@ -13,6 +13,7 @@ import {
   pomodoroTimer,
 } from '../utils/pomodoroTimer';
 import { clamp } from '../utils/random';
+import '../styles/pomodoro.css';
 
 const PRESET_MINUTES = [5, 15, 25, 45] as const;
 

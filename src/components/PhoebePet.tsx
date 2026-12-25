@@ -44,6 +44,7 @@ import { computeAndApplyPeekLayer } from './phoebe/peekMask';
 import { stepActivePetPhysics } from './phoebe/physics';
 import { usePhoebeInteractions } from './phoebe/usePhoebeInteractions';
 import { usePhoebeViewportSync } from './phoebe/usePhoebeViewportSync';
+import '../styles/phoebe.css';
 
 interface PhoebePetProps {
   ready?: boolean;

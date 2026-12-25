@@ -29,6 +29,7 @@ import {
   parseRadixString,
   parseSignedBinaryString,
 } from '../utils/radixConverter';
+import '../styles/radix.css';
 
 type CardId = 'bin' | 'oct' | 'dec' | 'hex' | 'custom';
 type CopyTargetId = CardId | SignedCodeKind;
