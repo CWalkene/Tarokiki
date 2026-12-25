@@ -35,12 +35,33 @@ const loadPhoebePet = () =>
   import('./components/PhoebePet').then((m) => ({ default: m.PhoebePet }));
 const PhoebePet = lazy(loadPhoebePet);
 
+const TOOL_CONFIG_WAIT_TIMEOUT_MS = 1200;
+
+const ToolRouteLoading: React.FC = () => (
+  <div
+    role="status"
+    aria-busy="true"
+    aria-live="polite"
+    className="flex min-h-[60dvh] flex-1 items-center justify-center px-4 py-12"
+  >
+    <div className="flex flex-col items-center gap-3 text-[var(--color-ink-soft)]">
+      <span
+        className="h-7 w-7 rounded-full border-2 border-[var(--color-rose-soft)] border-t-[var(--color-rose-deep)] motion-safe:animate-spin"
+        aria-hidden="true"
+      />
+      <span className="sr-only">正在加载…</span>
+    </div>
+  </div>
+);
+
 const AppShell: React.FC = () => {
   const { pathname } = useLocation();
   const { startPlayback } = useRadioActions();
   const siteConfig = useSiteConfig();
   const siteConfigLoaded = useSiteConfigLoaded();
   const isAdminRoute = pathname === '/admin' || pathname.startsWith('/admin/');
+  const isManagedToolRoute = pathname.startsWith('/tools/');
+  const [toolConfigTimedOut, setToolConfigTimedOut] = useState(false);
   const { verified: isAdminVerified, checking: isAdminChecking } = useAdminSessionState({
     autoVerify: !isAdminRoute,
   });
@@ -129,19 +150,25 @@ const AppShell: React.FC = () => {
     setGatePhase('entered');
   };
 
+  useEffect(() => {
+    if (import.meta.env.DEV || isAdminVerified || !isManagedToolRoute || siteConfigLoaded) {
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      setToolConfigTimedOut(true);
+    }, TOOL_CONFIG_WAIT_TIMEOUT_MS);
+    return () => window.clearTimeout(timer);
+  }, [isAdminVerified, isManagedToolRoute, siteConfigLoaded]);
+
   const guardTool = (toolId: ManagedToolId, element: React.ReactElement): React.ReactElement => {
     if (import.meta.env.DEV || isAdminVerified) {
       return element;
     }
-    if (!siteConfigLoaded) {
-      return <div className="min-h-[60dvh]" aria-busy="true" />;
+    if (!siteConfigLoaded && !toolConfigTimedOut) {
+      return <ToolRouteLoading />;
     }
     if (siteConfig.tools[toolId]?.maintenance) {
-      return isAdminChecking ? (
-        <div className="min-h-[60dvh]" aria-busy="true" />
-      ) : (
-        <ToolMaintenanceScreen />
-      );
+      return isAdminChecking ? <ToolRouteLoading /> : <ToolMaintenanceScreen />;
     }
     return element;
   };
