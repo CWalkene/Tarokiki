@@ -1,3 +1,10 @@
+-- [已废弃 / DEPRECATED] 请勿在新环境或生产库继续执行本脚本！
+-- 原因：本历史迁移脚本中的 RPC 仍使用 SECURITY DEFINER，且缺少 ny_presence 表、扫雷表及新版心跳/峰值 RPC。
+-- 请改用最新的 2 分片幂等初始化脚本（索引见 scripts/postgres-schema-init.sql）：
+--   1. scripts/postgres-schema-init-01.sql
+--   2. scripts/postgres-schema-init-02.sql
+-- 保留本文件仅用于避免历史引用链接断裂。
+--
 -- Tarokiki 管理面板数据库迁移脚本（纯标准 PostgreSQL，兼容 Supabase 与腾讯云 EdgeOne Makers PostgreSQL）
 -- 在 Supabase SQL Editor 中执行即可；本脚本可重复执行（幂等），不含任何密钥或明文敏感词。
 --

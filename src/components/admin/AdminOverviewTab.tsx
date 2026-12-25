@@ -363,11 +363,19 @@ export const AdminOverviewTab: React.FC<AdminOverviewTabProps> = ({
               {status?.databaseProvider === 'supabase'
                 ? 'Supabase SQL Editor'
                 : 'EdgeOne PostgreSQL SQL 控制台'}{' '}
-              执行仓库内的{' '}
+              按序执行仓库内的{' '}
+              <code className="rounded bg-white/80 px-1.5 py-0.5 font-mono text-[11px]">
+                scripts/postgres-schema-init-01.sql
+              </code>{' '}
+              与{' '}
+              <code className="rounded bg-white/80 px-1.5 py-0.5 font-mono text-[11px]">
+                02.sql
+              </code>{' '}
+              （索引见{' '}
               <code className="rounded bg-white/80 px-1.5 py-0.5 font-mono text-[11px]">
                 scripts/postgres-schema-init.sql
               </code>
-              ，以初始化全站数据表与 RPC 函数。
+              ），以初始化全站数据表与 RPC 函数。
             </p>
           </div>
         </div>

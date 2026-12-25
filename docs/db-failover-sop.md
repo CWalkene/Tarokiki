@@ -27,7 +27,9 @@
 
 ### 1. 检查 EdgeOne 数据库状态
 - 确认 EdgeOne 实例可正常查询。
-- 若是全新/重建实例，先执行 [scripts/postgres-schema-init.sql](../scripts/postgres-schema-init.sql) 初始化全部表、RLS 与 RPC。
+- 若是全新/重建实例，因 EdgeOne SQL 控制台单次执行限制 10,000 字符，请按顺序执行 2 个幂等分片（索引见 [scripts/postgres-schema-init.sql](../scripts/postgres-schema-init.sql)）：
+  1. [scripts/postgres-schema-init-01.sql](../scripts/postgres-schema-init-01.sql)（5 张核心表、索引、RLS、权限与状态/心跳/峰值 RPC）
+  2. [scripts/postgres-schema-init-02.sql](../scripts/postgres-schema-init-02.sql)（排行榜提交与管理后台原子改名 RPC）
 
 ### 2. 执行无损合并回迁
 

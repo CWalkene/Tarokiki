@@ -367,7 +367,8 @@ export const AdminSiteConfigTab: React.FC<AdminSiteConfigTabProps> = ({
           <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-[#b5741a]" />
           <p>
             尚未检测到 <code className="font-mono">public.site_config</code> 表，请先在 EdgeOne PostgreSQL SQL
-            控制台执行 <code className="font-mono">scripts/postgres-schema-init.sql</code> 后刷新。
+            控制台按序执行 <code className="font-mono">scripts/postgres-schema-init-01.sql</code> 与{' '}
+            <code className="font-mono">02.sql</code>（建表仅需 <code className="font-mono">01.sql</code>）后刷新。
           </p>
         </div>
       )}
