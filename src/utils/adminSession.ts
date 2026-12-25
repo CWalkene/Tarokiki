@@ -1,7 +1,8 @@
 import { useSyncExternalStore } from 'react';
+import { resolveAsset } from './assets';
 import { isJsonResponse } from './http';
 
-export const ADMIN_API_PATH = '/api/admin';
+export const ADMIN_API_PATH = resolveAsset('api/admin');
 const ADMIN_TOKEN_KEY = 'tarokiki-admin-token-v1';
 const ADMIN_DEV_DEMO_KEY = 'tarokiki-admin-demo-dev';
 
