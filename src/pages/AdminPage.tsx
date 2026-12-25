@@ -325,6 +325,9 @@ export const AdminPage: React.FC = () => {
                   setPasswordInput(e.target.value);
                   if (loginError) setLoginError('');
                 }}
+                aria-label="管理口令"
+                aria-invalid={Boolean(loginError)}
+                aria-describedby={loginError ? 'admin-login-error' : undefined}
                 placeholder="输入管理口令…"
                 autoFocus
                 autoComplete="current-password"
@@ -341,7 +344,11 @@ export const AdminPage: React.FC = () => {
             </div>
 
             {loginError && (
-              <div className="space-y-2 rounded-xl bg-[#fff1f4] px-3 py-2 text-xs text-[#b53253]">
+              <div
+                id="admin-login-error"
+                role="alert"
+                className="space-y-2 rounded-xl bg-[#fff1f4] px-3 py-2 text-xs text-[#b53253]"
+              >
                 <p>{loginError}</p>
                 {!demoMode && token && (
                   <button
