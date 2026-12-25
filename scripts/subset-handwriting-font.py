@@ -7,8 +7,8 @@ from fontTools.ttLib import TTFont
 
 ROOT = Path(__file__).resolve().parent.parent
 SOURCE_FONT = ROOT / "raw" / "fonts" / "NiShiWoDeKeAiBaoBei-2.ttf"
-FOOTER_OUTPUT_FONT = ROOT / "public" / "fonts" / "footer-motto-handwriting-subset.woff"
-FIREWORK_OUTPUT_FONT = ROOT / "public" / "fonts" / "firework-handwriting-subset.woff"
+FOOTER_OUTPUT_FONT = ROOT / "public" / "fonts" / "footer-motto-handwriting-subset.woff2"
+FIREWORK_OUTPUT_FONT = ROOT / "public" / "fonts" / "firework-handwriting-subset.woff2"
 FIREWORK_MESSAGES_JSON = ROOT / "public" / "firework-messages.json"
 
 FOOTER_SUBSET_TEXT = "".join(
@@ -49,7 +49,7 @@ def collect_firework_chars() -> str:
 def build_subset(text: str, output_path: Path) -> None:
     font = TTFont(SOURCE_FONT)
     options = Options()
-    options.flavor = "woff"
+    options.flavor = "woff2"
     options.layout_features = ["*"]
     options.name_IDs = [0, 1, 2, 3, 4, 5, 6]
 

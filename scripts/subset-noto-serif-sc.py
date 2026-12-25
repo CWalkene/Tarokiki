@@ -1,4 +1,4 @@
-"""从 NotoSerifSC-VF.ttf 实例化 Medium (500) 字重并生成覆盖全站中文文案的轻量 WOFF 子集。"""
+"""从 NotoSerifSC-VF.ttf 实例化 Medium (500) 字重并生成覆盖全站中文文案的轻量 WOFF2 子集。"""
 
 import os
 import re
@@ -8,7 +8,7 @@ from fontTools.ttLib import TTFont
 from fontTools.varLib.instancer import instantiateVariableFont
 
 ROOT = Path(__file__).resolve().parent.parent
-OUTPUT_FONT = ROOT / "public" / "fonts" / "noto-serif-sc-subset.woff"
+OUTPUT_FONT = ROOT / "public" / "fonts" / "noto-serif-sc-subset.woff2"
 SOURCE_CANDIDATES = [
     ROOT / "raw" / "fonts" / "NotoSerifSC-VF.ttf",
     Path(r"C:\Windows\Fonts\NotoSerifSC-VF.ttf"),
@@ -60,7 +60,7 @@ def build_subset(source_font: Path, text: str, output_path: Path) -> None:
         font = instantiateVariableFont(font, {"wght": 500}, inplace=True)
 
     options = Options()
-    options.flavor = "woff"
+    options.flavor = "woff2"
     options.layout_features = ["*"]
     options.name_IDs = [0, 1, 2, 3, 4, 5, 6, 256, 261, 265]
 
@@ -68,7 +68,7 @@ def build_subset(source_font: Path, text: str, output_path: Path) -> None:
     subsetter.populate(text=text)
     subsetter.subset(font)
 
-    font.flavor = "woff"
+    font.flavor = "woff2"
     output_path.parent.mkdir(parents=True, exist_ok=True)
     font.save(output_path)
 
