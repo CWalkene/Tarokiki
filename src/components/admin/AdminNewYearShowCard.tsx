@@ -304,7 +304,7 @@ export const AdminNewYearShowCard: React.FC<AdminNewYearShowCardProps> = ({
           <Link
             to="/tools/new-year-2027?debug=1"
             target="_blank"
-            rel="noreferrer"
+            rel="noopener noreferrer"
             title="生产测试页会持续保持轮询并显示预演/校时按钮，不影响普通访客"
             className="inline-flex items-center gap-1.5 rounded-full border border-[var(--color-line)] bg-white/75 px-3.5 py-2 text-xs font-medium text-[var(--color-ink-soft)] transition-colors hover:border-[var(--color-rose)]/55 hover:text-[var(--color-rose-deep)]"
           >

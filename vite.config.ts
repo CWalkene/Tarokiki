@@ -179,6 +179,108 @@ function spa404BasePlugin(base: string): Plugin {
   };
 }
 
+const CSP_HASH_TARGETS = ['index.html', '404.html'] as const;
+
+function extractInlineScriptHashes(html: string): string[] {
+  const hashes: string[] = [];
+  const scriptPattern = /<script\b([^>]*)>([\s\S]*?)<\/script>/gi;
+  let match: RegExpExecArray | null;
+  while ((match = scriptPattern.exec(html)) !== null) {
+    const attrs = match[1] ?? '';
+    if (/\bsrc\s*=/i.test(attrs)) continue;
+    const typeMatch = attrs.match(/\btype\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i);
+    const scriptType = (typeMatch?.[1] ?? typeMatch?.[2] ?? typeMatch?.[3] ?? '')
+      .trim()
+      .toLowerCase();
+    if (scriptType === 'application/json' || scriptType === 'application/ld+json') continue;
+    // 遵循 HTML 规范，计算内联脚本 CSP 哈希前将 CRLF/CR 归一化为 LF
+    const body = (match[2] ?? '').replace(/\r\n?/g, '\n');
+    if (!body) continue;
+    const digest = createHash('sha256').update(body, 'utf8').digest('base64');
+    hashes.push(`sha256-${digest}`);
+  }
+  return hashes;
+}
+
+function readCspScriptSrcHashes(configPath: string): Set<string> | null {
+  if (!existsSync(configPath)) return null;
+  try {
+    const raw = JSON.parse(readFileSync(configPath, 'utf-8')) as {
+      headers?: Array<{
+        source?: string;
+        headers?: Array<{ key?: string; value?: string }>;
+      }>;
+    };
+    const rootRule = raw.headers?.find((entry) => entry.source === '/*');
+    const cspValue = rootRule?.headers?.find(
+      (header) => header.key?.toLowerCase() === 'content-security-policy',
+    )?.value;
+    if (!cspValue) return null;
+
+    const scriptSrc = cspValue
+      .split(';')
+      .map((part) => part.trim())
+      .find((part) => /^script-src\s+/i.test(part));
+    if (!scriptSrc) return null;
+
+    const allowed = new Set<string>();
+    const hashPattern = /'(sha256-[A-Za-z0-9+/=]+)'/g;
+    let match: RegExpExecArray | null;
+    while ((match = hashPattern.exec(scriptSrc)) !== null) {
+      if (match[1]) allowed.add(match[1]);
+    }
+    return allowed;
+  } catch {
+    return null;
+  }
+}
+
+function cspHashCheckPlugin(base: string): Plugin {
+  let rootDir = process.cwd();
+  let outDir = 'dist';
+  return {
+    name: 'csp-hash-check',
+    apply: 'build',
+    configResolved(config) {
+      rootDir = config.root;
+      outDir = config.build.outDir;
+    },
+    closeBundle() {
+      const edgeonePath = resolve(rootDir, 'edgeone.json');
+      const allowedHashes = readCspScriptSrcHashes(edgeonePath);
+      if (!allowedHashes) {
+        console.warn(
+          '[csp-hash-check] 未能从 edgeone.json 解析出 Content-Security-Policy 的 script-src 哈希列表，已跳过校验。',
+        );
+        return;
+      }
+
+      const mismatches: Array<{ file: string; hash: string }> = [];
+      for (const file of CSP_HASH_TARGETS) {
+        const target = resolve(rootDir, outDir, file);
+        if (!existsSync(target)) continue;
+        const html = readFileSync(target, 'utf-8');
+        for (const hash of extractInlineScriptHashes(html)) {
+          if (!allowedHashes.has(hash)) {
+            mismatches.push({ file, hash });
+          }
+        }
+      }
+
+      if (mismatches.length === 0) return;
+
+      const details = mismatches.map((item) => `  - ${item.file}: '${item.hash}'`).join('\n');
+      const reasonHint =
+        base !== '/'
+          ? `当前 VITE_BASE_PATH="${base}"（非 "/"）会改变内联脚本中的 base 路径，子路径构建产生不同哈希属正常现象，无需修改 edgeone.json。`
+          : '请检查内联脚本变更，并手动同步更新 edgeone.json 与 public/_headers 中 Content-Security-Policy 的 script-src。';
+      console.warn(
+        `[csp-hash-check] 检测到以下构建产物的内联 <script> 哈希未包含在 edgeone.json 的 script-src 中：\n${details}\n${reasonHint}`,
+      );
+    },
+  };
+}
+
 function fontHashPlugin(): Plugin {
   let outDir = 'dist';
   return {
@@ -223,6 +325,7 @@ export default defineConfig({
     tailwindcss(),
     serverTimeApiPlugin(resolvedBase),
     spa404BasePlugin(resolvedBase),
+    cspHashCheckPlugin(resolvedBase),
     fontHashPlugin(),
   ],
   build: {
