@@ -823,7 +823,11 @@ export const AdminLeaderboardTab: React.FC<AdminLeaderboardTabProps> = ({
         )}
 
       {/* 编辑记录弹窗 */}
-      <AnimatedModal value={editingRow} onClose={() => setEditingRow(null)}>
+      <AnimatedModal
+        value={editingRow}
+        onClose={() => setEditingRow(null)}
+        ariaLabel={`编辑记录 · ${boardDef.label}`}
+      >
         {(row) => (
           <form
             onSubmit={handleSaveEdit}
@@ -908,7 +912,11 @@ export const AdminLeaderboardTab: React.FC<AdminLeaderboardTabProps> = ({
       </AnimatedModal>
 
       {/* 手动补录弹窗 */}
-      <AnimatedModal value={createOpen ? true : null} onClose={() => setCreateOpen(false)}>
+      <AnimatedModal
+        value={createOpen ? true : null}
+        onClose={() => setCreateOpen(false)}
+        ariaLabel={`手动补录 · ${boardDef.label}`}
+      >
         {() => (
           <form
             onSubmit={handleCreate}

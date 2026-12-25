@@ -1,8 +1,13 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Check, Download, Ticket, X } from 'lucide-react';
 import { ReceiptSheet } from './ReceiptSheet';
 import { useLocale } from '../context/LocaleContext';
+import {
+  useAnimatedMount,
+  useModalDialogLightDismiss,
+  useModalDialogSync,
+} from '../hooks/useOverlay';
 import { exportReceiptAsPng, type ReceiptData } from '../utils/receiptGenerator';
 import {
   playPrinterStepTick,
@@ -83,22 +88,23 @@ export const NewYearShowTicketModal: React.FC<NewYearShowTicketModalProps> = ({
   const [downloaded, setDownloaded] = useState(false);
   const [revealPercent, setRevealPercent] = useState(0);
   const [printFinished, setPrintFinished] = useState(false);
+  const titleId = useId();
+  const dialogRef = useRef<HTMLDialogElement | null>(null);
   const downloadTimerRef = useRef<number | null>(null);
   const printTimerRef = useRef<number | null>(null);
   const stampTimerRef = useRef<number | null>(null);
   const soundEnabledRef = useRef(soundEnabled);
   soundEnabledRef.current = soundEnabled;
 
-  useEffect(() => {
-    if (!open) return;
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        onClose();
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [onClose, open]);
+  const reducedMotion =
+    typeof window !== 'undefined' &&
+    window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const { mounted, visible } = useAnimatedMount(open, {
+    exitMs: reducedMotion ? 120 : 260,
+    doubleRaf: true,
+  });
+  const closingByEffectRef = useModalDialogSync(dialogRef, mounted);
+  const lightDismissHandlers = useModalDialogLightDismiss(onClose);
 
   // 打开弹窗时模拟热敏打印机逐格出票，吐完后落印并显示操作区
   useEffect(() => {
@@ -111,9 +117,6 @@ export const NewYearShowTicketModal: React.FC<NewYearShowTicketModalProps> = ({
         window.clearTimeout(stampTimerRef.current);
         stampTimerRef.current = null;
       }
-      setRevealPercent(0);
-      setPrintFinished(false);
-      setDownloaded(false);
       return;
     }
 
@@ -172,6 +175,14 @@ export const NewYearShowTicketModal: React.FC<NewYearShowTicketModalProps> = ({
       }
     };
   }, [open]);
+
+  // 退场动画完全结束后再重置票据状态，避免淡出途中画面闪回
+  useEffect(() => {
+    if (mounted) return;
+    setRevealPercent(0);
+    setPrintFinished(false);
+    setDownloaded(false);
+  }, [mounted]);
 
   useEffect(
     () => () => {
@@ -255,7 +266,7 @@ export const NewYearShowTicketModal: React.FC<NewYearShowTicketModalProps> = ({
     }, 2600);
   };
 
-  if (!open || typeof document === 'undefined') return null;
+  if (!mounted || typeof document === 'undefined') return null;
 
   const isPrinting = !printFinished;
   const paperTransform =
@@ -264,99 +275,110 @@ export const NewYearShowTicketModal: React.FC<NewYearShowTicketModalProps> = ({
       : `translate3d(0, ${revealPercent - 100}%, 0)`;
 
   return createPortal(
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-label={tk.modalTitle}
+    <dialog
+      ref={dialogRef}
+      data-visible={visible ? 'true' : 'false'}
+      aria-labelledby={titleId}
       data-no-firework="true"
-      className="fixed inset-0 z-[120] flex items-center justify-center bg-[#070511]/72 px-4 py-6 backdrop-blur-md"
-      style={{ touchAction: 'pan-y' }}
-      onClick={(event) => {
-        if (event.target === event.currentTarget) {
+      {...({ closedby: 'any' } as React.DialogHTMLAttributes<HTMLDialogElement>)}
+      {...lightDismissHandlers}
+      onCancel={(event) => {
+        event.preventDefault();
+        onClose();
+      }}
+      onClose={() => {
+        if (!closingByEffectRef.current && open) {
           onClose();
         }
       }}
+      className={`site-modal-dialog site-modal-dialog--dark m-auto hidden max-h-[92dvh] w-[min(calc(100vw-2rem),380px)] flex-col items-center overflow-y-auto rounded-[1.75rem] border border-white/14 bg-[rgba(18,14,32,0.88)] px-4 pt-4 pb-5 text-inherit shadow-[0_32px_70px_-18px_rgba(0,0,0,0.75),0_0_40px_-16px_rgba(239,177,201,0.32)] open:flex sm:px-6 sm:pt-5 sm:pb-6 ${
+        open ? '' : 'pointer-events-none'
+      }`}
+      style={{ touchAction: 'pan-y' }}
     >
-      <div className="relative flex max-h-[92vh] w-full max-w-[380px] flex-col items-center overflow-y-auto rounded-[1.75rem] border border-white/14 bg-[rgba(18,14,32,0.88)] px-4 pt-4 pb-5 shadow-[0_32px_70px_-18px_rgba(0,0,0,0.75),0_0_40px_-16px_rgba(239,177,201,0.32)] sm:px-6 sm:pt-5 sm:pb-6">
-        <div className="mb-3.5 flex w-full items-center justify-between gap-3">
-          <span className="inline-flex items-center gap-1.5 text-sm font-medium tracking-wide text-[#fff4fa]">
-            <Ticket className="h-4 w-4 text-[var(--color-gold,#f5d39b)]" aria-hidden="true" />
-            <span>{tk.modalTitle}</span>
-          </span>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label={tk.closeAria}
-            className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-full border border-white/14 bg-white/[0.06] text-[#e8dce6] transition-colors hover:border-white/28 hover:bg-white/[0.12] hover:text-white"
-          >
-            <X className="h-4 w-4" aria-hidden="true" />
-          </button>
+      <div className="mb-3.5 flex w-full items-center justify-between gap-3">
+        <h2
+          id={titleId}
+          className="inline-flex items-center gap-1.5 text-sm font-medium tracking-wide text-[#fff4fa]"
+        >
+          <Ticket className="h-4 w-4 text-[var(--color-gold,#f5d39b)]" aria-hidden="true" />
+          <span>{tk.modalTitle}</span>
+        </h2>
+        <button
+          type="button"
+          autoFocus
+          onClick={onClose}
+          aria-label={tk.closeAria}
+          className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-full border border-white/14 bg-white/[0.06] text-[#e8dce6] transition-colors hover:border-white/28 hover:bg-white/[0.12] hover:text-white"
+        >
+          <X className="h-4 w-4" aria-hidden="true" />
+        </button>
+      </div>
+
+      {/* 顶部热敏出纸口 + 步进出票动画（仅裁切出纸口上方，保留锯齿与星光投影） */}
+      <div className="flex w-full max-w-[332px] flex-col items-center">
+        <div
+          className="receipt-slot relative z-10 h-3.5 w-full overflow-hidden rounded-full border border-white/10"
+          aria-hidden="true"
+        >
+          <div
+            className="receipt-thermal-glow h-full w-full"
+            style={{ opacity: isPrinting && revealPercent < 100 ? 0.92 : 0 }}
+          />
         </div>
 
-        {/* 顶部热敏出纸口 + 步进出票动画（仅裁切出纸口上方，保留锯齿与星光投影） */}
-        <div className="flex w-full max-w-[332px] flex-col items-center">
+        <div
+          className="relative -mt-1 flex w-full justify-center pt-2 pb-3"
+          style={{ clipPath: 'inset(0 -48px -48px -48px)' }}
+        >
           <div
-            className="receipt-slot relative z-10 h-3.5 w-full overflow-hidden rounded-full border border-white/10"
-            aria-hidden="true"
+            className="receipt-feed-paper items-center"
+            style={{
+              transform: paperTransform,
+            }}
           >
-            <div
-              className="receipt-thermal-glow h-full w-full"
-              style={{ opacity: isPrinting && revealPercent < 100 ? 0.92 : 0 }}
-            />
-          </div>
-
-          <div
-            className="relative -mt-1 flex w-full justify-center pt-2 pb-3"
-            style={{ clipPath: 'inset(0 -48px -48px -48px)' }}
-          >
-            <div
-              className="receipt-feed-paper items-center"
-              style={{
-                transform: paperTransform,
-              }}
-            >
-              <div className="w-full max-w-[312px] drop-shadow-[0_18px_32px_rgba(239,177,201,0.18)]">
-                <ReceiptSheet receipt={receipt} popStamp={printFinished} hideStamp={!printFinished} />
-              </div>
+            <div className="w-full max-w-[312px] drop-shadow-[0_18px_32px_rgba(239,177,201,0.18)]">
+              <ReceiptSheet receipt={receipt} popStamp={printFinished} hideStamp={!printFinished} />
             </div>
           </div>
         </div>
-
-        {/* 出票完成后柔和浮现署名输入与保存按钮 */}
-        <div
-          className={`mt-2 flex w-full max-w-[312px] flex-col gap-2.5 transition-all duration-500 ${
-            printFinished
-              ? 'translate-y-0 opacity-100'
-              : 'pointer-events-none translate-y-2 opacity-0'
-          }`}
-        >
-          <label className="flex items-center gap-2 rounded-xl border border-white/14 bg-white/[0.06] px-3 py-2 text-xs text-[#e8dce6] transition-colors focus-within:border-[var(--color-rose)]/65 focus-within:bg-white/[0.09]">
-            <span className="shrink-0 text-[#cbb9c9]">{tk.guestLabel}</span>
-            <input
-              type="text"
-              maxLength={20}
-              value={guestName}
-              onChange={handleGuestChange}
-              placeholder={tk.guestPlaceholder}
-              className="min-w-0 flex-1 bg-transparent text-xs text-[#fff8fc] placeholder:text-[#9c899b] focus:outline-none"
-            />
-          </label>
-
-          <button
-            type="button"
-            onClick={handleDownload}
-            className="inline-flex w-full cursor-pointer items-center justify-center gap-2 rounded-full bg-[linear-gradient(135deg,#e8a4bd_0%,#c97595_100%)] px-4 py-2.5 text-sm font-semibold text-white shadow-[0_10px_24px_-10px_rgba(232,164,189,0.7)] transition-all hover:brightness-105 active:scale-[0.98]"
-          >
-            {downloaded ? (
-              <Check className="h-4 w-4" aria-hidden="true" />
-            ) : (
-              <Download className="h-4 w-4" aria-hidden="true" />
-            )}
-            <span>{downloaded ? tk.downloadedHint : tk.downloadBtn}</span>
-          </button>
-        </div>
       </div>
-    </div>,
+
+      {/* 出票完成后柔和浮现署名输入与保存按钮 */}
+      <div
+        inert={!printFinished || undefined}
+        className={`mt-2 flex w-full max-w-[312px] flex-col gap-2.5 transition-all duration-500 ${
+          printFinished
+            ? 'translate-y-0 opacity-100'
+            : 'translate-y-2 opacity-0'
+        }`}
+      >
+        <label className="flex items-center gap-2 rounded-xl border border-white/14 bg-white/[0.06] px-3 py-2 text-xs text-[#e8dce6] transition-colors focus-within:border-[var(--color-rose)]/65 focus-within:bg-white/[0.09]">
+          <span className="shrink-0 text-[#cbb9c9]">{tk.guestLabel}</span>
+          <input
+            type="text"
+            maxLength={20}
+            value={guestName}
+            onChange={handleGuestChange}
+            placeholder={tk.guestPlaceholder}
+            className="min-w-0 flex-1 bg-transparent text-xs text-[#fff8fc] placeholder:text-[#9c899b] focus:outline-none"
+          />
+        </label>
+
+        <button
+          type="button"
+          onClick={handleDownload}
+          className="inline-flex w-full cursor-pointer items-center justify-center gap-2 rounded-full bg-[linear-gradient(135deg,#e8a4bd_0%,#c97595_100%)] px-4 py-2.5 text-sm font-semibold text-white shadow-[0_10px_24px_-10px_rgba(232,164,189,0.7)] transition-all hover:brightness-105 active:scale-[0.98]"
+        >
+          {downloaded ? (
+            <Check className="h-4 w-4" aria-hidden="true" />
+          ) : (
+            <Download className="h-4 w-4" aria-hidden="true" />
+          )}
+          <span>{downloaded ? tk.downloadedHint : tk.downloadBtn}</span>
+        </button>
+      </div>
+    </dialog>,
     document.body,
   );
 };

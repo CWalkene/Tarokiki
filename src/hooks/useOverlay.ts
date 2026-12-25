@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 interface AnimatedMountOptions {
   exitMs: number;
@@ -122,4 +122,66 @@ export function useDismissableLayer({
       window.removeEventListener('keydown', handleKeyDown);
     };
   }, [enabled]);
+}
+
+function isPointOutsideDialog(event: React.PointerEvent<HTMLDialogElement>): boolean {
+  const rect = event.currentTarget.getBoundingClientRect();
+  return (
+    event.clientX < rect.left ||
+    event.clientX > rect.right ||
+    event.clientY < rect.top ||
+    event.clientY > rect.bottom
+  );
+}
+
+/**
+ * 同步原生 <dialog> 的 showModal() / close() 生命周期，配合 useAnimatedMount 完成退场动画。
+ */
+export function useModalDialogSync(
+  dialogRef: React.RefObject<HTMLDialogElement | null>,
+  active: boolean,
+): React.MutableRefObject<boolean> {
+  const closingByEffectRef = useRef(false);
+
+  useLayoutEffect(() => {
+    const dialog = dialogRef.current;
+    if (!active || !dialog) return;
+    closingByEffectRef.current = false;
+    if (!dialog.open) {
+      dialog.showModal();
+    }
+    return () => {
+      if (dialog.open) {
+        closingByEffectRef.current = true;
+        dialog.close();
+      }
+    };
+  }, [active, dialogRef]);
+
+  return closingByEffectRef;
+}
+
+/**
+ * 为原生 <dialog closedby="any"> 提供 Safari 轻关闭回退（按下与抬起均在对话框外才触发关闭）。
+ */
+export function useModalDialogLightDismiss(onRequestClose: () => void) {
+  const pressedOutsideRef = useRef(false);
+
+  return {
+    onPointerDown: (event: React.PointerEvent<HTMLDialogElement>) => {
+      if ('closedBy' in HTMLDialogElement.prototype) return;
+      pressedOutsideRef.current = isPointOutsideDialog(event);
+    },
+    onPointerUp: (event: React.PointerEvent<HTMLDialogElement>) => {
+      if ('closedBy' in HTMLDialogElement.prototype) return;
+      const shouldClose = pressedOutsideRef.current && isPointOutsideDialog(event);
+      pressedOutsideRef.current = false;
+      if (shouldClose) {
+        onRequestClose();
+      }
+    },
+    onPointerCancel: () => {
+      pressedOutsideRef.current = false;
+    },
+  };
 }

@@ -1,7 +1,11 @@
-import React, { memo, useEffect, useMemo, useState } from 'react';
+import React, { memo, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Check, Crown, Loader2, Pencil, RefreshCw, Trophy, X } from 'lucide-react';
 import { useLocale } from '../context/LocaleContext';
-import { useAnimatedMount, useDismissableLayer } from '../hooks/useOverlay';
+import {
+  useAnimatedMount,
+  useModalDialogLightDismiss,
+  useModalDialogSync,
+} from '../hooks/useOverlay';
 import {
   MAX_PLAYER_NAME_LENGTH,
   formatLeaderboardRank,
@@ -66,6 +70,7 @@ const LeaderboardPanelInner: React.FC<LeaderboardPanelProps> = ({
   className = '',
 }) => {
   const { t } = useLocale();
+  const nameErrorId = useId();
   const [editing, setEditing] = useState(false);
   const [draftName, setDraftName] = useState(playerName);
   const [nameError, setNameError] = useState<PlayerNameInvalidReason | null>(null);
@@ -199,6 +204,8 @@ const LeaderboardPanelInner: React.FC<LeaderboardPanelProps> = ({
                 }}
                 placeholder={t.mergeTarokiki.leaderboard.namePlaceholder}
                 aria-label={t.mergeTarokiki.leaderboard.namePlaceholder}
+                aria-invalid={Boolean(nameErrorText)}
+                aria-describedby={nameErrorText ? nameErrorId : undefined}
                 className={`min-w-0 flex-1 rounded-full border bg-white/90 px-3 py-1 text-xs text-[var(--color-ink)] outline-none transition-colors focus:border-[var(--color-rose)] disabled:opacity-60 ${
                   nameError ? 'border-[#d94a6c]' : 'border-[var(--color-rose)]/35'
                 }`}
@@ -217,7 +224,9 @@ const LeaderboardPanelInner: React.FC<LeaderboardPanelProps> = ({
               </button>
             </div>
             {nameErrorText && (
-              <p className="px-1 text-[11px] text-[#c93f62]">{nameErrorText}</p>
+              <p id={nameErrorId} role="alert" className="px-1 text-[11px] text-[#c93f62]">
+                {nameErrorText}
+              </p>
             )}
           </form>
         ) : (
@@ -368,9 +377,6 @@ interface MergeLeaderboardModalProps {
   readOnlyNotice?: string;
 }
 
-const RISE_EASING = 'cubic-bezier(0.22, 1, 0.36, 1)';
-const OVERLAY_OPEN_DURATION_MS = 260;
-const OPEN_DURATION_MS = 380;
 const CLOSE_DURATION_MS = 260;
 
 export const MergeLeaderboardModal: React.FC<MergeLeaderboardModalProps> = ({
@@ -385,63 +391,50 @@ export const MergeLeaderboardModal: React.FC<MergeLeaderboardModalProps> = ({
   readOnlyNotice,
 }) => {
   const { t } = useLocale();
+  const dialogRef = useRef<HTMLDialogElement | null>(null);
   const reduced =
     typeof window !== 'undefined' &&
     window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   const { mounted, visible } = useAnimatedMount(open, {
-    exitMs: CLOSE_DURATION_MS,
+    exitMs: reduced ? 120 : CLOSE_DURATION_MS,
     doubleRaf: true,
-    immediate: reduced,
   });
-
-  useDismissableLayer({
-    enabled: open,
-    onEscape: onClose,
-    preventDefaultOnEscape: true,
-  });
+  const closingByEffectRef = useModalDialogSync(dialogRef, mounted);
+  const lightDismissHandlers = useModalDialogLightDismiss(onClose);
 
   if (!mounted) return null;
 
   return (
-    <div
-      className={`fixed inset-0 z-50 flex items-center justify-center bg-[rgba(74,52,56,0.28)] p-4 backdrop-blur-[4px] ${
+    <dialog
+      ref={dialogRef}
+      aria-label={t.mergeTarokiki.leaderboard.title}
+      data-visible={visible ? 'true' : 'false'}
+      {...({ closedby: 'any' } as React.DialogHTMLAttributes<HTMLDialogElement>)}
+      {...lightDismissHandlers}
+      onCancel={(e) => {
+        e.preventDefault();
+        onClose();
+      }}
+      onClose={() => {
+        if (!closingByEffectRef.current && open) {
+          onClose();
+        }
+      }}
+      className={`site-modal-dialog m-auto hidden w-[min(calc(100vw-2rem),392px)] overflow-visible border-0 bg-transparent p-0 text-inherit outline-none open:block ${
         open ? '' : 'pointer-events-none'
       }`}
-      style={{
-        opacity: visible ? 1 : 0,
-        transition: reduced
-          ? 'none'
-          : `opacity ${open ? OVERLAY_OPEN_DURATION_MS : CLOSE_DURATION_MS}ms ${RISE_EASING}`,
-      }}
-      onClick={onClose}
-      role="presentation"
     >
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-label={t.mergeTarokiki.leaderboard.title}
-        onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-[392px]"
-        style={{
-          opacity: visible ? 1 : 0,
-          translate: visible ? '0 0' : '0 14px',
-          transition: reduced
-            ? 'none'
-            : `opacity ${open ? OPEN_DURATION_MS : CLOSE_DURATION_MS}ms ${RISE_EASING}, translate ${open ? OPEN_DURATION_MS : CLOSE_DURATION_MS}ms ${RISE_EASING}`,
-        }}
-      >
-        <LeaderboardPanel
-          status={status}
-          entries={entries}
-          playerName={playerName}
-          playerStanding={playerStanding}
-          onSavePlayerName={onSavePlayerName}
-          onRefresh={onRefresh}
-          onClose={onClose}
-          readOnlyNotice={readOnlyNotice}
-          className="max-h-[min(82dvh,600px)] bg-[rgba(255,251,246,0.97)] shadow-[0_28px_64px_-24px_rgba(74,52,56,0.38)]"
-        />
-      </div>
-    </div>
+      <LeaderboardPanel
+        status={status}
+        entries={entries}
+        playerName={playerName}
+        playerStanding={playerStanding}
+        onSavePlayerName={onSavePlayerName}
+        onRefresh={onRefresh}
+        onClose={onClose}
+        readOnlyNotice={readOnlyNotice}
+        className="max-h-[min(82dvh,600px)] bg-[rgba(255,251,246,0.97)] shadow-[0_28px_64px_-24px_rgba(74,52,56,0.38)]"
+      />
+    </dialog>
   );
 };

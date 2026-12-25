@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation } from 'react-router-dom';
 import {
   ArrowDown,
@@ -17,6 +17,7 @@ import { StarSparkle } from '../components/EditorialOrnaments';
 import { useLocale } from '../context/LocaleContext';
 import { useRadioActions, useRadioPlayback } from '../context/RadioContext';
 import { getConcertPhotoWall, getConcerts } from '../data/siteData';
+import { useAnimatedMount, useModalDialogSync } from '../hooks/useOverlay';
 import { ambientNoiseEngine } from '../utils/ambientNoiseAudio';
 import { resolveAsset } from '../utils/assets';
 
@@ -108,17 +109,31 @@ export const LivePage: React.FC = () => {
   );
 
   const [lightbox, setLightbox] = useState<LightboxState>(null);
+  const lastLightboxRef = useRef<LightboxState>(null);
+  if (lightbox !== null) {
+    lastLightboxRef.current = lightbox;
+  }
   const dialogRef = useRef<HTMLDialogElement | null>(null);
   const touchStartRef = useRef<{ x: number; y: number } | null>(null);
+  const isLightboxOpen = lightbox !== null;
+  const reducedMotion =
+    typeof window !== 'undefined' &&
+    window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const { mounted: lightboxMounted, visible: lightboxVisible } = useAnimatedMount(isLightboxOpen, {
+    exitMs: reducedMotion ? 120 : 240,
+    doubleRaf: true,
+  });
+  const closingLightboxByEffectRef = useModalDialogSync(dialogRef, lightboxMounted);
+  const displayedLightbox = isLightboxOpen ? lightbox : lastLightboxRef.current;
   const activeSlides =
-    lightbox === null
+    displayedLightbox === null
       ? []
-      : lightbox.group === 'concerts'
+      : displayedLightbox.group === 'concerts'
         ? concertSlides
         : photoWallSlides;
   const totalSlides = activeSlides.length;
-  const activeSlide = lightbox !== null ? activeSlides[lightbox.index] ?? null : null;
-  const isLightboxOpen = lightbox !== null;
+  const activeSlide =
+    displayedLightbox !== null ? activeSlides[displayedLightbox.index] ?? null : null;
 
   const showPrev = useCallback(() => {
     setLightbox((prev) => {
@@ -141,19 +156,6 @@ export const LivePage: React.FC = () => {
     if (fromCountdown || ambientNoiseEngine.isPlaying()) return;
     ensureTrackPlaying(THEME_TRACK_ID, { onceKey: LIVE_THEME_ONCE_KEY });
   }, [ensureTrackPlaying, fromCountdown]);
-
-  useLayoutEffect(() => {
-    const dialog = dialogRef.current;
-    if (!isLightboxOpen || !dialog) return;
-    if (!dialog.open) {
-      dialog.showModal();
-    }
-    return () => {
-      if (dialog.open) {
-        dialog.close();
-      }
-    };
-  }, [isLightboxOpen]);
 
   const handleTouchStart = (event: React.TouchEvent<HTMLDialogElement>) => {
     if (event.touches.length !== 1) return;
@@ -331,6 +333,8 @@ export const LivePage: React.FC = () => {
                       <img
                         src={resolveAsset(concert.cover)}
                         alt={concert.title}
+                        width={960}
+                        height={640}
                         loading="lazy"
                         decoding="async"
                         className="aspect-[16/10] w-full object-cover transition-transform duration-700 ease-out group-hover:scale-105 lg:aspect-[16/11]"
@@ -521,11 +525,20 @@ export const LivePage: React.FC = () => {
       </section>
 
       {/* 巡演剧照与照片墙原图灯箱（原生 dialog 提供 Top Layer、Esc 关闭与焦点陷阱） */}
-      {activeSlide && lightbox !== null && (
+      {lightboxMounted && activeSlide && displayedLightbox !== null && (
         <dialog
           ref={dialogRef}
+          data-visible={lightboxVisible ? 'true' : 'false'}
           aria-label={t.live.lightboxOriginalAria(activeSlide.alt)}
-          onClose={() => setLightbox(null)}
+          onCancel={(e) => {
+            e.preventDefault();
+            setLightbox(null);
+          }}
+          onClose={() => {
+            if (!closingLightboxByEffectRef.current && isLightboxOpen) {
+              setLightbox(null);
+            }
+          }}
           onClick={(e) => {
             if (e.target === e.currentTarget) {
               setLightbox(null);
@@ -537,7 +550,9 @@ export const LivePage: React.FC = () => {
           }}
           onTouchStart={handleTouchStart}
           onTouchEnd={handleTouchEnd}
-          className="live-lightbox fixed inset-0 m-0 hidden h-dvh max-h-none w-screen max-w-none touch-none overscroll-none flex-col items-center justify-center border-0 bg-[#03091a]/88 pt-[calc(1rem+env(safe-area-inset-top,0px))] pr-[calc(1rem+env(safe-area-inset-right,0px))] pb-[calc(1rem+env(safe-area-inset-bottom,0px))] pl-[calc(1rem+env(safe-area-inset-left,0px))] backdrop-blur-md backdrop:bg-transparent open:flex sm:pt-[calc(2rem+env(safe-area-inset-top,0px))] sm:pr-[calc(2rem+env(safe-area-inset-right,0px))] sm:pb-[calc(2rem+env(safe-area-inset-bottom,0px))] sm:pl-[calc(2rem+env(safe-area-inset-left,0px))]"
+          className={`live-lightbox fixed inset-0 m-0 hidden h-dvh max-h-none w-screen max-w-none touch-none overscroll-none flex-col items-center justify-center border-0 bg-[#03091a]/88 pt-[calc(1rem+env(safe-area-inset-top,0px))] pr-[calc(1rem+env(safe-area-inset-right,0px))] pb-[calc(1rem+env(safe-area-inset-bottom,0px))] pl-[calc(1rem+env(safe-area-inset-left,0px))] backdrop-blur-md backdrop:bg-transparent open:flex sm:pt-[calc(2rem+env(safe-area-inset-top,0px))] sm:pr-[calc(2rem+env(safe-area-inset-right,0px))] sm:pb-[calc(2rem+env(safe-area-inset-bottom,0px))] sm:pl-[calc(2rem+env(safe-area-inset-left,0px))] ${
+            isLightboxOpen ? '' : 'pointer-events-none'
+          }`}
         >
           <button
             type="button"
@@ -570,9 +585,9 @@ export const LivePage: React.FC = () => {
             </>
           )}
 
-          <div className="relative flex max-h-[80dvh] max-w-[92vw] items-center justify-center overflow-hidden rounded-2xl border border-[#9fd4ff]/25 bg-[#040c1f] shadow-2xl sm:rounded-3xl">
+          <div className="live-lightbox-stage relative flex max-h-[80dvh] max-w-[92vw] items-center justify-center overflow-hidden rounded-2xl border border-[#9fd4ff]/25 bg-[#040c1f] shadow-2xl sm:rounded-3xl">
             <img
-              key={`${lightbox.group}-${activeSlide.id}`}
+              key={`${displayedLightbox.group}-${activeSlide.id}`}
               src={resolveAsset(activeSlide.originalSrc)}
               alt={activeSlide.alt}
               decoding="async"
@@ -580,9 +595,9 @@ export const LivePage: React.FC = () => {
             />
           </div>
 
-          <div className="mt-4 flex flex-wrap items-center justify-center gap-x-3 gap-y-1.5 rounded-full border border-[#9fd4ff]/25 bg-[#0a1d42]/82 px-4 py-1.5 text-xs text-[#d8ecff] shadow backdrop-blur-md">
+          <div className="live-lightbox-stage mt-4 flex flex-wrap items-center justify-center gap-x-3 gap-y-1.5 rounded-full border border-[#9fd4ff]/25 bg-[#0a1d42]/82 px-4 py-1.5 text-xs text-[#d8ecff] shadow backdrop-blur-md">
             <span className="font-mono text-[#8ed0ff] tabular-nums">
-              {lightbox.index + 1} / {totalSlides}
+              {displayedLightbox.index + 1} / {totalSlides}
             </span>
             <span className="text-[#5676a2]" aria-hidden="true">
               ·
