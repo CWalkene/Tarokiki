@@ -65,6 +65,10 @@ export function useNewYearPresence(options: UseNewYearPresenceOptions = {}): num
   const { paused = false, simulateDrift = false, previewBaseCount = null } = options;
   const presenceOverride = parsePresenceOverride();
   const [count, setCount] = useState<number | null>(presenceOverride);
+  // 首次拿到可漂移的真实基数（>=2）时唤醒 simulateDrift 副作用，避免开启漂移时首包未归导致永不启动
+  const [hasDriftBase, setHasDriftBase] = useState<boolean>(
+    presenceOverride !== null && presenceOverride >= 2,
+  );
   const pausedRef = useRef(paused);
   const realCountRef = useRef<number | null>(presenceOverride);
   const clientIdRef = useRef<string | null>(null);
@@ -142,6 +146,9 @@ export function useNewYearPresence(options: UseNewYearPresenceOptions = {}): num
           const nextReal = Math.max(1, Math.floor(data.count));
           realCountRef.current = nextReal;
           setCount(nextReal);
+          if (nextReal >= 2) {
+            setHasDriftBase(true);
+          }
           scheduleNext(nextNormalDelay());
         } else {
           scheduleNext(RETRY_AFTER_FAILURE_MS);
@@ -189,9 +196,10 @@ export function useNewYearPresence(options: UseNewYearPresenceOptions = {}): num
   }, [presenceOverride, previewBaseCount]);
 
   // 最后 25 秒停止真实心跳后，基于当时的真实人数（或预演基数）缓慢温和地小幅递增，直到文字淡出
+  const isPreviewDrift = previewBaseCount !== null;
+  const effectiveDriftReady = isPreviewDrift || hasDriftBase;
   useEffect(() => {
-    if (!simulateDrift || presenceOverride !== null) return;
-    const isPreviewDrift = previewBaseCount !== null;
+    if (!simulateDrift || presenceOverride !== null || !effectiveDriftReady) return;
     const baseCount = isPreviewDrift ? previewBaseCount : realCountRef.current;
     if (baseCount === null || baseCount < 2) return;
 
@@ -228,7 +236,7 @@ export function useNewYearPresence(options: UseNewYearPresenceOptions = {}): num
         window.clearTimeout(timerId);
       }
     };
-  }, [presenceOverride, previewBaseCount, simulateDrift]);
+  }, [presenceOverride, previewBaseCount, isPreviewDrift, effectiveDriftReady, simulateDrift]);
 
   return count;
 }

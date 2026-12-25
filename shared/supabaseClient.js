@@ -115,6 +115,7 @@ export function getClientIp(request, options = {}) {
   const platform = options?.platform;
   let candidates;
   if (platform === 'edgeone') {
+    // 仅信任平台覆写的真实 IP 头；缺失时保持 'unknown' 而非回退到可伪造头，确保 /api/admin 与 /api/backup 防爆破不降级
     candidates = [headers.get('EO-Connecting-IP')];
   } else if (platform === 'cloudflare') {
     candidates = [headers.get('CF-Connecting-IP')];
@@ -124,7 +125,9 @@ export function getClientIp(request, options = {}) {
   }
   for (const raw of candidates) {
     const ip = typeof raw === 'string' ? raw.trim() : '';
-    if (ip) return ip.slice(0, 64);
+    if (ip) {
+      return ip.toLowerCase() === 'unknown' ? 'unknown' : ip.slice(0, 64);
+    }
   }
   return 'unknown';
 }

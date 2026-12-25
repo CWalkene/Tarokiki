@@ -1,7 +1,6 @@
-import { SITE_CONFIG_KEY, sanitizeSiteConfig } from './siteConfig.js';
+import { SITE_CONFIG_KEY } from './siteConfig.js';
 import {
   fetchNewYearShowCached,
-  fetchSiteConfigFromDb,
   updateNewYearShowCache,
 } from './siteConfigApi.js';
 import {
@@ -21,19 +20,39 @@ import {
 export const PRESENCE_TTL_SECONDS = 100;
 const COUNT_CACHE_TTL_MS = 15 * 1000;
 const PEAK_RECORD_WINDOW_MS = 10 * 60 * 1000;
+const MISSING_PEAK_RPC_WARN_INTERVAL_MS = 10 * 60 * 1000;
 const CLIENT_ID_RE = /^[a-zA-Z0-9_-]{8,64}$/;
 const MAX_BODY_BYTES = 512;
 
+// 放宽单 IP 额度以容纳宿舍/校园网等共享 NAT 并发心跳，并对 POST 叠加按 clientId 的细粒度防刷
 const getRateLimiter = createSlidingWindowLimiter({
-  maxRequests: 60,
+  maxRequests: 300,
   windowMs: 60 * 1000,
   maxEntries: 8192,
 });
 const postRateLimiter = createSlidingWindowLimiter({
-  maxRequests: 60,
+  maxRequests: 600,
   windowMs: 60 * 1000,
   maxEntries: 8192,
 });
+// 平台未携带可信 IP 头（落入 'unknown'）时使用独立宽松共享桶，避免公开心跳接口误伤全站
+const unknownGetRateLimiter = createSlidingWindowLimiter({
+  maxRequests: 1200,
+  windowMs: 60 * 1000,
+  maxEntries: 4,
+});
+const unknownPostRateLimiter = createSlidingWindowLimiter({
+  maxRequests: 3000,
+  windowMs: 60 * 1000,
+  maxEntries: 4,
+});
+const clientPostRateLimiter = createSlidingWindowLimiter({
+  maxRequests: 12,
+  windowMs: 60 * 1000,
+  maxEntries: 8192,
+});
+
+let lastMissingPeakRpcWarnAt = 0;
 
 const ALLOWED_METHODS_HEADERS = {
   Allow: 'GET, POST, OPTIONS',
@@ -82,7 +101,8 @@ async function recordPeakPresenceIfNeeded(config, count) {
   try {
     const show = await fetchNewYearShowCached(config);
     if (!show || show.triggerAtMs === null || show.runId <= 0) return;
-    if (Date.now() > show.triggerAtMs + PEAK_RECORD_WINDOW_MS) return;
+    const now = Date.now();
+    if (now < show.triggerAtMs || now > show.triggerAtMs + PEAK_RECORD_WINDOW_MS) return;
     if (show.peakPresence !== null && count <= show.peakPresence) return;
 
     const rpcRes = await supabaseFetch(config, '/rest/v1/rpc/update_ny_show_peak_presence', {
@@ -108,39 +128,12 @@ async function recordPeakPresenceIfNeeded(config, count) {
       return;
     }
 
-    // 兼容尚未重跑初始化脚本创建 update_ny_show_peak_presence RPC 的数据库实例
-    const latest = await fetchSiteConfigFromDb(config);
-    if (!latest.tableReady) return;
-    const latestShow = latest.config.newYearShow;
-    if (latestShow.triggerAtMs === null || latestShow.runId !== show.runId) return;
-    if (latestShow.peakPresence !== null && count <= latestShow.peakPresence) {
-      updateNewYearShowCache(latestShow);
-      return;
-    }
-    const nextConfig = sanitizeSiteConfig({
-      ...latest.config,
-      newYearShow: {
-        ...latestShow,
-        peakPresence: count,
-      },
-    });
-    const patchRes = await supabaseFetch(
-      config,
-      `/rest/v1/site_config?key=eq.${encodeURIComponent(SITE_CONFIG_KEY)}`,
-      {
-        method: 'PATCH',
-        headers: {
-          'Content-Type': 'application/json',
-          Prefer: 'return=minimal',
-        },
-        body: JSON.stringify({
-          value: nextConfig,
-          updated_at: new Date().toISOString(),
-        }),
-      },
-    );
-    if (patchRes.ok) {
-      updateNewYearShowCache(nextConfig.newYearShow);
+    // PostgREST 不支持局部 jsonb_set PATCH；无原子 RPC 时跳过持久化，避免整对象覆写管理员配置
+    if (now - lastMissingPeakRpcWarnAt >= MISSING_PEAK_RPC_WARN_INTERVAL_MS) {
+      lastMissingPeakRpcWarnAt = now;
+      console.warn(
+        '[ny-presence] missing RPC update_ny_show_peak_presence; skipping peak persistence to avoid overwriting site_config. Run scripts/postgres-schema-init-01.sql to enable atomic updates.',
+      );
     }
   } catch (err) {
     console.error('[ny-presence] peak update failed:', err);
@@ -305,7 +298,10 @@ export async function handleNyPresenceRequest(request, env, options = {}) {
   }
 
   const clientIp = getClientIp(request, options);
-  const limiter = method === 'POST' ? postRateLimiter : getRateLimiter;
+  const isUnknownIp = clientIp === 'unknown';
+  const limiter = method === 'POST'
+    ? (isUnknownIp ? unknownPostRateLimiter : postRateLimiter)
+    : (isUnknownIp ? unknownGetRateLimiter : getRateLimiter);
   const limit = limiter.consume(`${method}:${clientIp}`);
   if (!limit.allowed) {
     return jsonResponse(
@@ -346,6 +342,15 @@ export async function handleNyPresenceRequest(request, env, options = {}) {
     const clientId = await readClientId(request);
     if (!clientId) {
       return jsonResponse({ error: '无效的客户端标识' }, 400);
+    }
+
+    const clientLimit = clientPostRateLimiter.consume(`CID:${clientId}`);
+    if (!clientLimit.allowed) {
+      return jsonResponse(
+        { error: '请求过于频繁，请稍后再试', count: null, ready: false },
+        429,
+        { 'Retry-After': String(clientLimit.retryAfter) },
+      );
     }
 
     const result = await sendHeartbeat(config, clientId);
