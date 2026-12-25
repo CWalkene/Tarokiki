@@ -1,5 +1,6 @@
-import { readFileSync, writeFileSync, existsSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { createHash } from 'node:crypto';
+import { existsSync, readdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
 import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
@@ -178,6 +179,41 @@ function spa404BasePlugin(base: string): Plugin {
   };
 }
 
+function fontHashPlugin(): Plugin {
+  let outDir = 'dist';
+  return {
+    name: 'font-content-hash',
+    apply: 'build',
+    configResolved(config) {
+      outDir = config.build.outDir;
+    },
+    closeBundle() {
+      const fontsDir = resolve(outDir, 'fonts');
+      const indexPath = resolve(outDir, 'index.html');
+      if (!existsSync(fontsDir) || !existsSync(indexPath)) return;
+
+      const renameMap = new Map<string, string>();
+      for (const file of readdirSync(fontsDir)) {
+        if (!file.endsWith('.woff2')) continue;
+        if (/\.[0-9a-f]{8}\.woff2$/i.test(file)) continue;
+        const fullPath = join(fontsDir, file);
+        const hash = createHash('sha256').update(readFileSync(fullPath)).digest('hex').slice(0, 8);
+        const hashedName = `${file.slice(0, -'.woff2'.length)}.${hash}.woff2`;
+        renameSync(fullPath, join(fontsDir, hashedName));
+        renameMap.set(file, hashedName);
+      }
+
+      if (renameMap.size === 0) return;
+
+      let html = readFileSync(indexPath, 'utf-8');
+      for (const [original, hashed] of renameMap) {
+        html = html.replaceAll(`fonts/${original}`, `fonts/${hashed}`);
+      }
+      writeFileSync(indexPath, html, 'utf-8');
+    },
+  };
+}
+
 const resolvedBase = normalizeBase(process.env.VITE_BASE_PATH);
 
 export default defineConfig({
@@ -187,6 +223,7 @@ export default defineConfig({
     tailwindcss(),
     serverTimeApiPlugin(resolvedBase),
     spa404BasePlugin(resolvedBase),
+    fontHashPlugin(),
   ],
   build: {
     outDir: 'dist',
