@@ -649,18 +649,13 @@ export const RadioDock: React.FC = () => {
           {/* 左侧平滑展开控制区：封面歌名 / 上一首 / 下一首 / 播放列表 */}
           <div
             data-expanded={effectiveExpanded ? 'true' : 'false'}
-            aria-hidden={!effectiveExpanded}
+            inert={!effectiveExpanded || undefined}
             className="radio-dock-expand"
           >
             <div className="min-w-0 overflow-hidden">
-              <div
-                className={`radio-dock-content flex items-center justify-end gap-0.5 pr-1 sm:gap-1 sm:pr-1.5 ${
-                  effectiveExpanded ? '' : 'pointer-events-none'
-                }`}
-              >
+              <div className="radio-dock-content flex items-center justify-end gap-0.5 pr-1 sm:gap-1 sm:pr-1.5">
                 <button
                   type="button"
-                  tabIndex={effectiveExpanded ? 0 : -1}
                   onClick={() => setDrawerOpen(!isDrawerOpen)}
                   aria-expanded={isDrawerOpen}
                   title={isDrawerOpen ? t.radio.closePlaylistTitle : t.radio.openPlaylistTitle}
@@ -718,7 +713,6 @@ export const RadioDock: React.FC = () => {
 
                 <button
                   type="button"
-                  tabIndex={effectiveExpanded ? 0 : -1}
                   onClick={prevTrack}
                   aria-label={t.radio.prevTrack}
                   className="hidden h-8 w-8 shrink-0 items-center justify-center rounded-full text-[var(--color-ink-soft)] transition-all duration-200 hover:bg-[var(--color-blush)] hover:text-[var(--color-ink)] active:scale-90 sm:flex"
@@ -728,7 +722,6 @@ export const RadioDock: React.FC = () => {
 
                 <button
                   type="button"
-                  tabIndex={effectiveExpanded ? 0 : -1}
                   onClick={nextTrack}
                   aria-label={t.radio.nextTrack}
                   className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-[var(--color-ink-soft)] transition-all duration-200 hover:bg-[var(--color-blush)] hover:text-[var(--color-ink)] active:scale-90 sm:h-8 sm:w-8"
@@ -738,7 +731,6 @@ export const RadioDock: React.FC = () => {
 
                 <button
                   type="button"
-                  tabIndex={effectiveExpanded ? 0 : -1}
                   onClick={() => setDrawerOpen(!isDrawerOpen)}
                   aria-label={isDrawerOpen ? t.radio.closePlaylistAria : t.radio.openPlaylistAria}
                   aria-expanded={isDrawerOpen}

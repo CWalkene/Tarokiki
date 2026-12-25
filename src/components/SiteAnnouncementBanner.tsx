@@ -71,7 +71,7 @@ export const SiteAnnouncementBanner: React.FC = () => {
   return (
     <div
       data-visible={visible ? 'true' : 'false'}
-      aria-hidden={!visible || undefined}
+      inert={!visible || undefined}
       className="announcement-collapse mx-auto w-full max-w-[1200px] pr-[max(1rem,env(safe-area-inset-right,0px))] pl-[max(1rem,env(safe-area-inset-left,0px))] md:pr-[max(2rem,env(safe-area-inset-right,0px))] md:pl-[max(2rem,env(safe-area-inset-left,0px))]"
     >
       <div className="announcement-collapse-inner">
