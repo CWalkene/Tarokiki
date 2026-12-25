@@ -319,6 +319,8 @@ export const AdminPage: React.FC = () => {
           <form onSubmit={handleLogin} className="mt-6 space-y-3">
             <div className="relative">
               <input
+                id="admin-token"
+                name="admin-token"
                 type={showPassword ? 'text' : 'password'}
                 value={passwordInput}
                 onChange={(e) => {

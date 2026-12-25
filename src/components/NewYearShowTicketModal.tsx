@@ -356,6 +356,8 @@ export const NewYearShowTicketModal: React.FC<NewYearShowTicketModalProps> = ({
         <label className="flex items-center gap-2 rounded-xl border border-white/14 bg-white/[0.06] px-3 py-2 text-xs text-[#e8dce6] transition-colors focus-within:border-[var(--color-rose)]/65 focus-within:bg-white/[0.09]">
           <span className="shrink-0 text-[#cbb9c9]">{tk.guestLabel}</span>
           <input
+            id="ny-ticket-guest"
+            name="ny-ticket-guest"
             type="text"
             maxLength={20}
             value={guestName}

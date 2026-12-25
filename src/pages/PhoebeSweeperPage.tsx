@@ -900,6 +900,8 @@ export const PhoebeSweeperPage: React.FC = () => {
                     <p className="text-xs font-medium text-[#8a5d1c]">{lb.promptTitle}</p>
                     <div className="flex w-full items-center gap-1.5">
                       <input
+                        id="sweeper-player-name"
+                        name="sweeper-player-name"
                         type="text"
                         value={nameInput}
                         maxLength={MAX_PLAYER_NAME_LENGTH}

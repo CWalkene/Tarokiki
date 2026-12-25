@@ -70,6 +70,7 @@ const LeaderboardPanelInner: React.FC<LeaderboardPanelProps> = ({
   className = '',
 }) => {
   const { t } = useLocale();
+  const nameInputId = useId();
   const nameErrorId = useId();
   const [editing, setEditing] = useState(false);
   const [draftName, setDraftName] = useState(playerName);
@@ -193,6 +194,8 @@ const LeaderboardPanelInner: React.FC<LeaderboardPanelProps> = ({
           <form onSubmit={handleSaveName} className="space-y-1">
             <div className="flex items-center gap-2">
               <input
+                id={nameInputId}
+                name="player-name"
                 type="text"
                 value={draftName}
                 maxLength={MAX_PLAYER_NAME_LENGTH}

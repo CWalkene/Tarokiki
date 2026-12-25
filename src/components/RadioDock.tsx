@@ -119,6 +119,8 @@ const RadioProgressBar: React.FC<{
           />
         </div>
         <input
+          id="radio-progress"
+          name="radio-progress"
           type="range"
           min={0}
           max={effectiveDuration || 1}
@@ -185,6 +187,8 @@ const RadioVolumeSlider: React.FC<{
         />
       </div>
       <input
+        id="radio-volume"
+        name="radio-volume"
         type="range"
         min={0}
         max={1}

@@ -574,6 +574,8 @@ export const ReceiptPrinterPage: React.FC = () => {
             <label className="mt-2.5 flex items-center gap-2.5 text-xs font-medium text-[#5e4d47]">
               <span className="shrink-0">{rp.nameLabel}</span>
               <input
+                id="receipt-custom-name"
+                name="receipt-custom-name"
                 type="text"
                 maxLength={20}
                 value={customName}

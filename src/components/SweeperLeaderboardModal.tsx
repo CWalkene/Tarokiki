@@ -50,6 +50,7 @@ const SweeperLeaderboardPanelInner: React.FC<SweeperLeaderboardPanelProps> = ({
   className = '',
 }) => {
   const { t } = useLocale();
+  const nameInputId = useId();
   const nameErrorId = useId();
   const lb = t.phoebeSweeper.leaderboard;
   const nameMessages = t.mergeTarokiki.leaderboard;
@@ -211,6 +212,8 @@ const SweeperLeaderboardPanelInner: React.FC<SweeperLeaderboardPanelProps> = ({
           <form onSubmit={handleSaveName} className="space-y-1">
             <div className="flex items-center gap-2">
               <input
+                id={nameInputId}
+                name="player-name"
                 type="text"
                 value={draftName}
                 maxLength={MAX_PLAYER_NAME_LENGTH}

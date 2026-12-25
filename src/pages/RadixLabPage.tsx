@@ -283,6 +283,8 @@ const RadixResultCard = memo<RadixResultCardProps>(
                   aria-hidden="true"
                 />
                 <input
+                  id="radix-custom-base"
+                  name="radix-custom-base"
                   type="range"
                   min={MIN_RADIX}
                   max={MAX_RADIX}
@@ -871,6 +873,8 @@ export const RadixLabPage: React.FC = () => {
                 {activeSourceBadge}
               </span>
               <input
+                id="radix-source-input"
+                name="radix-source-input"
                 ref={inputRef}
                 type="text"
                 value={rawInput}

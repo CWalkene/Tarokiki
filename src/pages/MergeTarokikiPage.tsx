@@ -811,6 +811,8 @@ export const MergeTarokikiPage: React.FC = () => {
                     </p>
                     <div className="flex items-center gap-1.5">
                       <input
+                        id="merge-player-name"
+                        name="merge-player-name"
                         type="text"
                         value={nameInput}
                         maxLength={MAX_PLAYER_NAME_LENGTH}
