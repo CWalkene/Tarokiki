@@ -1,37 +1,32 @@
-import { fetchAllBannedWords } from './bannedWords.js';
+import {
+  LEADERBOARD_MAX_EXACT_RANK,
+  LEADERBOARD_TOP_LIMIT,
+  checkLeaderboardMethod,
+  consumeRateLimit,
+  createLeaderboardRateLimiters,
+  createUpstreamError,
+  fetchLeaderboardMode,
+  handleLeaderboardError,
+  handleValidateName,
+  isBannedPlayerName,
+  normalizeRankForClient,
+  prepareLeaderboardPost,
+} from './leaderboardApiShared.js';
 import { normalizePlayerKey, validatePlayerName } from './playerNameGuard.js';
-import { matchBannedWordsServer, normalizeForServerWordFilter } from './serverWordFilter.js';
-import { fetchSiteConfigFromDb } from './siteConfigApi.js';
+import { normalizeForServerWordFilter } from './serverWordFilter.js';
 import {
   MAX_SCORE,
-  createSlidingWindowLimiter,
   getClientIp,
   getSupabaseConfig,
-  hasJsonContentType,
-  isAllowedOrigin,
   jsonResponse,
   readJsonSafe,
   supabaseFetch,
 } from './supabaseClient.js';
 
-const TOP_LIMIT = 100;
-const MAX_EXACT_RANK = 999;
 // 公开提交上限独立于管理端 MAX_SCORE：单次双 Lv.9 消除理论约 1200–2500 分，30000 足以覆盖超长耐力局
 const MAX_SUBMIT_SCORE = 30000;
 
-const getRateLimiter = createSlidingWindowLimiter({
-  maxRequests: 30,
-  windowMs: 60 * 1000,
-});
-const postRateLimiter = createSlidingWindowLimiter({
-  maxRequests: 10,
-  windowMs: 60 * 1000,
-});
-
-const ALLOWED_METHODS_HEADERS = {
-  Allow: 'GET, POST, OPTIONS',
-  'Cache-Control': 'no-store',
-};
+const { getRateLimiter, postRateLimiter } = createLeaderboardRateLimiters();
 
 function mapRow(row) {
   return {
@@ -47,14 +42,11 @@ async function fetchTopEntries(config) {
     `?select=display_name,score,updated_at` +
     `&is_hidden=eq.false` +
     `&order=score.desc,updated_at.asc` +
-    `&limit=${TOP_LIMIT}`;
+    `&limit=${LEADERBOARD_TOP_LIMIT}`;
   const res = await supabaseFetch(config, query);
   if (!res.ok) {
     const errBody = await readJsonSafe(res);
-    const err = new Error(`Supabase top query failed: ${res.status} ${errBody?.code ?? ''} ${errBody?.message ?? ''}`.trim());
-    err.upstreamStatus = res.status;
-    err.upstreamCode = typeof errBody?.code === 'string' ? errBody.code : undefined;
-    throw err;
+    throw createUpstreamError('Supabase top query failed', res, errBody);
   }
   const rows = await res.json();
   return Array.isArray(rows) ? rows.map(mapRow) : [];
@@ -75,13 +67,6 @@ async function fetchPlayerRow(config, nameNorm) {
   return row;
 }
 
-function normalizeRankForClient(rawRank) {
-  if (rawRank === null || rawRank === undefined) return null;
-  const num = Number(rawRank);
-  if (!Number.isFinite(num) || num <= 0) return null;
-  return Math.min(Math.floor(num), MAX_EXACT_RANK + 1);
-}
-
 async function resolvePlayerStanding(config, nameNorm, entries, prefetchedRowPromise) {
   const idx = entries.findIndex((entry) => normalizePlayerKey(entry.displayName) === nameNorm);
   if (idx >= 0) {
@@ -97,16 +82,19 @@ async function resolvePlayerStanding(config, nameNorm, entries, prefetchedRowPro
   const score = Number(row.score ?? 0);
   const updatedAt = String(row.updated_at ?? '');
   const filter = `or=(score.gt.${score},and(score.eq.${score},updated_at.lt.${encodeURIComponent(updatedAt)}))`;
-  // 最多取 MAX_EXACT_RANK 行（低于 PostgREST 默认 1000 行上限），既封顶查询开销，满额即表示 999+
+  // 最多取 LEADERBOARD_MAX_EXACT_RANK 行（低于 PostgREST 默认 1000 行上限），既封顶查询开销，满额即表示 999+
   const aheadQuery =
-    `/rest/v1/merge_leaderboard?select=name_norm&is_hidden=eq.false&${filter}&limit=${MAX_EXACT_RANK}`;
+    `/rest/v1/merge_leaderboard?select=name_norm&is_hidden=eq.false&${filter}&limit=${LEADERBOARD_MAX_EXACT_RANK}`;
   const aheadRes = await supabaseFetch(config, aheadQuery);
 
   let rank = null;
   if (aheadRes.ok) {
     const aheadRows = await readJsonSafe(aheadRes);
     if (Array.isArray(aheadRows)) {
-      rank = aheadRows.length >= MAX_EXACT_RANK ? MAX_EXACT_RANK + 1 : aheadRows.length + 1;
+      rank =
+        aheadRows.length >= LEADERBOARD_MAX_EXACT_RANK
+          ? LEADERBOARD_MAX_EXACT_RANK + 1
+          : aheadRows.length + 1;
     }
   }
   return {
@@ -117,29 +105,10 @@ async function resolvePlayerStanding(config, nameNorm, entries, prefetchedRowPro
   };
 }
 
-async function fetchLeaderboardMode(config) {
-  try {
-    const result = await fetchSiteConfigFromDb(config);
-    const mode = result.config?.leaderboard?.mode;
-    if (mode === 'readonly' || mode === 'hidden') {
-      return mode;
-    }
-  } catch {
-    // 动态配置异常时不阻断主流程
-  }
-  return 'open';
-}
-
 export async function handleMergeLeaderboardRequest(request, env, options) {
-  const method = (request?.method || 'GET').toUpperCase();
-
-  if (method === 'OPTIONS') {
-    return new Response(null, { status: 204, headers: ALLOWED_METHODS_HEADERS });
-  }
-
-  if (method !== 'GET' && method !== 'POST') {
-    return new Response(null, { status: 405, headers: ALLOWED_METHODS_HEADERS });
-  }
+  const methodCheck = checkLeaderboardMethod(request);
+  if (methodCheck.response) return methodCheck.response;
+  const { method } = methodCheck;
 
   const config = getSupabaseConfig(env);
   if (!config) {
@@ -150,14 +119,8 @@ export async function handleMergeLeaderboardRequest(request, env, options) {
     const clientIp = getClientIp(request, options);
 
     if (method === 'GET') {
-      const rate = getRateLimiter.consume(clientIp);
-      if (!rate.allowed) {
-        return jsonResponse(
-          { error: 'rate-limited', retryAfter: rate.retryAfter },
-          429,
-          { 'Retry-After': String(rate.retryAfter) },
-        );
-      }
+      const rateResponse = consumeRateLimit(getRateLimiter, clientIp);
+      if (rateResponse) return rateResponse;
 
       const mode = await fetchLeaderboardMode(config);
       if (mode === 'hidden') {
@@ -183,44 +146,12 @@ export async function handleMergeLeaderboardRequest(request, env, options) {
     }
 
     // POST：校验来源、Content-Type、速率限制、动态开关、昵称和分数后通过数据库原子 RPC 更新
-    if (!isAllowedOrigin(request, env, { requireSource: true })) {
-      return jsonResponse({ error: 'forbidden-origin' }, 403);
-    }
-
-    if (!hasJsonContentType(request)) {
-      return jsonResponse({ error: 'unsupported-media-type' }, 415);
-    }
-
-    const rate = postRateLimiter.consume(clientIp);
-    if (!rate.allowed) {
-      return jsonResponse(
-        { error: 'rate-limited', retryAfter: rate.retryAfter },
-        429,
-        { 'Retry-After': String(rate.retryAfter) },
-      );
-    }
-
-    let body;
-    try {
-      body = await request.json();
-    } catch {
-      return jsonResponse({ error: 'invalid-json' }, 400);
-    }
-
-    const nameCheck = validatePlayerName(body?.name);
-    if (!nameCheck.ok) {
-      return jsonResponse({ error: 'invalid-name', reason: nameCheck.reason }, 400);
-    }
+    const post = await prepareLeaderboardPost(request, env, postRateLimiter, clientIp);
+    if (post.response) return post.response;
+    const { body, nameCheck } = post;
 
     if (body?.action === 'validate-name') {
-      const wordsResult = await fetchAllBannedWords(config);
-      if (
-        wordsResult.tableReady &&
-        matchBannedWordsServer(nameCheck.name, wordsResult.items).length > 0
-      ) {
-        return jsonResponse({ error: 'invalid-name', reason: 'banned-word' }, 400);
-      }
-      return jsonResponse({ ok: true, name: nameCheck.name }, 200);
+      return await handleValidateName(config, nameCheck.name);
     }
 
     const mode = await fetchLeaderboardMode(config);
@@ -240,6 +171,11 @@ export async function handleMergeLeaderboardRequest(request, env, options) {
       return jsonResponse({ error: 'invalid-score' }, 400);
     }
 
+    // 数据库端 RPC 不执行 OpenCC 繁转简与词表侧去分隔符，提交前需先用服务端规则权威校验，RPC 校验仅作纵深防御
+    if (await isBannedPlayerName(config, nameCheck.name)) {
+      return jsonResponse({ error: 'invalid-name', reason: 'banned-word' }, 400);
+    }
+
     const rpcRes = await supabaseFetch(config, '/rest/v1/rpc/submit_merge_score', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -256,10 +192,7 @@ export async function handleMergeLeaderboardRequest(request, env, options) {
       if (rpcRes.status === 400 && String(errBody?.message ?? '').includes('BANNED_WORD')) {
         return jsonResponse({ error: 'invalid-name', reason: 'banned-word' }, 400);
       }
-      const err = new Error(`Supabase RPC failed: ${rpcRes.status} ${errBody?.code ?? ''} ${errBody?.message ?? ''}`.trim());
-      err.upstreamStatus = rpcRes.status;
-      err.upstreamCode = typeof errBody?.code === 'string' ? errBody.code : undefined;
-      throw err;
+      throw createUpstreamError('Supabase RPC failed', rpcRes, errBody);
     }
 
     const rpcRows = await rpcRes.json();
@@ -283,14 +216,6 @@ export async function handleMergeLeaderboardRequest(request, env, options) {
       200,
     );
   } catch (err) {
-    console.error('[merge-leaderboard]', err);
-    const payload = { error: 'upstream-error' };
-    if (err && typeof err.upstreamStatus === 'number') {
-      payload.upstreamStatus = err.upstreamStatus;
-    }
-    if (err && typeof err.upstreamCode === 'string' && err.upstreamCode) {
-      payload.upstreamCode = err.upstreamCode;
-    }
-    return jsonResponse(payload, 502);
+    return handleLeaderboardError('[merge-leaderboard]', err);
   }
 }

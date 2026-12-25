@@ -5,7 +5,17 @@ import {
   validatePlayerName,
   type PlayerNameInvalidReason,
 } from '../../shared/playerNameGuard';
-import { isJsonResponse } from './http';
+import { resolveAsset } from './assets';
+import {
+  isReadonlyErrorResponse,
+  isRecord,
+  parseCommonEntryFields,
+  parseEntriesWith,
+  parseInvalidNameReason,
+  parsePositiveRank,
+  readJsonResponse,
+  validateNameRemotely,
+} from './leaderboardShared';
 
 export {
   MAX_PLAYER_NAME_LENGTH,
@@ -16,7 +26,7 @@ export {
 };
 
 export const PLAYER_NAME_STORAGE_KEY = 'tarokiki-merge-player-name-v1';
-export const LEADERBOARD_API_PATH = '/api/merge-leaderboard';
+export const LEADERBOARD_API_PATH = resolveAsset('api/merge-leaderboard');
 export const MAX_EXACT_RANK = 999;
 
 export function formatLeaderboardRank(rank: number | null | undefined): string {
@@ -222,59 +232,30 @@ export function savePlayerName(name: string): string {
   return cleaned;
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null;
-}
-
 function parseEntry(raw: unknown): LeaderboardEntry | null {
   if (!isRecord(raw)) return null;
-  const rawName = typeof raw.displayName === 'string' ? raw.displayName : raw.display_name;
   const score = raw.score;
-  const updatedAt = typeof raw.updatedAt === 'string' ? raw.updatedAt : raw.updated_at;
-  if (typeof rawName !== 'string' || typeof score !== 'number' || !Number.isFinite(score)) {
-    return null;
-  }
-  const displayName = sanitizePlayerName(rawName);
-  if (!displayName) return null;
+  if (typeof score !== 'number' || !Number.isFinite(score)) return null;
+  const common = parseCommonEntryFields(raw);
+  if (!common) return null;
   return {
-    displayName,
+    ...common,
     score: Math.max(0, Math.floor(score)),
-    updatedAt: typeof updatedAt === 'string' ? updatedAt : '',
   };
 }
 
 function parseEntries(raw: unknown): LeaderboardEntry[] {
-  if (!Array.isArray(raw)) return [];
-  const result: LeaderboardEntry[] = [];
-  for (const item of raw) {
-    const parsed = parseEntry(item);
-    if (parsed) result.push(parsed);
-  }
-  return result;
-}
-
-async function readJsonResponse(response: Response): Promise<Record<string, unknown> | null> {
-  if (!response.ok || !isJsonResponse(response)) return null;
-  try {
-    const data: unknown = await response.json();
-    return isRecord(data) ? data : null;
-  } catch {
-    return null;
-  }
+  return parseEntriesWith(raw, parseEntry);
 }
 
 function parsePlayerStanding(raw: unknown): PlayerStanding | null {
   if (!isRecord(raw)) return null;
   const entry = parseEntry(raw);
   if (!entry) return null;
-  const rank =
-    typeof raw.rank === 'number' && Number.isFinite(raw.rank) && raw.rank > 0
-      ? Math.floor(raw.rank)
-      : null;
   return {
     displayName: entry.displayName,
     score: entry.score,
-    rank,
+    rank: parsePositiveRank(raw.rank),
   };
 }
 
@@ -333,15 +314,6 @@ export async function fetchLeaderboard(
   }
 }
 
-function isPlayerNameInvalidReason(value: unknown): value is PlayerNameInvalidReason {
-  return (
-    value === 'empty' ||
-    value === 'too-long' ||
-    value === 'banned-word' ||
-    value === 'spam-link'
-  );
-}
-
 export async function validatePlayerNameRemotely(
   rawName: string,
 ): Promise<{ ok: true; name: string } | { ok: false; reason: PlayerNameInvalidReason }> {
@@ -349,43 +321,10 @@ export async function validatePlayerNameRemotely(
   if (!check.ok) {
     return { ok: false, reason: check.reason };
   }
-  const name = check.name;
-
   if (import.meta.env.DEV && getDevLeaderboardMode() === 'mock') {
-    return { ok: true, name };
+    return { ok: true, name: check.name };
   }
-
-  try {
-    const res = await fetch(LEADERBOARD_API_PATH, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Accept: 'application/json',
-      },
-      body: JSON.stringify({ action: 'validate-name', name }),
-    });
-    if (res.status === 400) {
-      if (isJsonResponse(res)) {
-        try {
-          const errBody: unknown = await res.json();
-          if (
-            isRecord(errBody) &&
-            errBody.error === 'invalid-name' &&
-            isPlayerNameInvalidReason(errBody.reason)
-          ) {
-            return { ok: false, reason: errBody.reason };
-          }
-        } catch {
-          // 忽略异常错误体
-        }
-      }
-      // 兼容旧版后端未支持 action='validate-name' 时返回的 invalid-score，避免误拦合法昵称
-      return { ok: true, name };
-    }
-    return { ok: true, name };
-  } catch {
-    return { ok: true, name };
-  }
+  return validateNameRemotely(LEADERBOARD_API_PATH, check.name);
 }
 
 export async function submitLeaderboardScore(
@@ -413,37 +352,16 @@ export async function submitLeaderboardScore(
       body: JSON.stringify({ name, score }),
     });
     if (res.status === 403) {
-      if (isJsonResponse(res)) {
-        try {
-          const errBody: unknown = await res.json();
-          if (isRecord(errBody) && errBody.error === 'leaderboard-readonly') {
-            return { status: 'readonly' };
-          }
-        } catch {
-          // 忽略异常错误体
-        }
-      }
-      return { status: 'unavailable' };
+      return (await isReadonlyErrorResponse(res))
+        ? { status: 'readonly' }
+        : { status: 'unavailable' };
     }
     if (res.status === 429) {
       return { status: 'unavailable' };
     }
     if (res.status === 400) {
-      if (isJsonResponse(res)) {
-        try {
-          const errBody: unknown = await res.json();
-          if (
-            isRecord(errBody) &&
-            (errBody.error === undefined || errBody.error === 'invalid-name') &&
-            isPlayerNameInvalidReason(errBody.reason)
-          ) {
-            return { status: 'invalid-name', reason: errBody.reason };
-          }
-        } catch {
-          // 忽略异常错误体
-        }
-      }
-      return { status: 'unavailable' };
+      const reason = await parseInvalidNameReason(res, { allowUndefinedError: true });
+      return reason ? { status: 'invalid-name', reason } : { status: 'unavailable' };
     }
     const data = await readJsonResponse(res);
     if (!data) {
@@ -458,16 +376,12 @@ export async function submitLeaderboardScore(
       score,
       updatedAt: new Date().toISOString(),
     };
-    const rank =
-      typeof data.rank === 'number' && Number.isFinite(data.rank) && data.rank > 0
-        ? Math.floor(data.rank)
-        : null;
 
     return {
       status: 'ok',
       updated: Boolean(data.updated),
       entry,
-      rank,
+      rank: parsePositiveRank(data.rank),
       entries: parseEntries(data.entries),
     };
   } catch {

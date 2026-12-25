@@ -37,6 +37,61 @@ export function matchBannedWords(displayName, bannedWords, normalizeFn = normali
 
 const BANNED_WORDS_PAGE_SIZE = 500;
 const MAX_BANNED_WORDS = 10000;
+const BANNED_WORDS_CACHE_TTL_MS = 30 * 1000;
+
+const bannedWordsCache = {
+  key: '',
+  value: null,
+  fetchedAt: 0,
+  inFlight: null,
+  inFlightKey: '',
+  version: 0,
+};
+
+export function invalidateBannedWordsCache() {
+  bannedWordsCache.version += 1;
+  bannedWordsCache.key = '';
+  bannedWordsCache.value = null;
+  bannedWordsCache.fetchedAt = 0;
+  bannedWordsCache.inFlight = null;
+  bannedWordsCache.inFlightKey = '';
+}
+
+export async function fetchAllBannedWordsCached(config) {
+  const cacheKey = String(config?.url ?? '');
+  const now = Date.now();
+  if (
+    bannedWordsCache.value &&
+    bannedWordsCache.key === cacheKey &&
+    now - bannedWordsCache.fetchedAt < BANNED_WORDS_CACHE_TTL_MS
+  ) {
+    return bannedWordsCache.value;
+  }
+  if (bannedWordsCache.inFlight && bannedWordsCache.inFlightKey === cacheKey) {
+    return bannedWordsCache.inFlight;
+  }
+
+  const reqVersion = bannedWordsCache.version;
+  const requestPromise = fetchAllBannedWords(config)
+    .then((result) => {
+      if (bannedWordsCache.version === reqVersion) {
+        bannedWordsCache.key = cacheKey;
+        bannedWordsCache.value = result;
+        bannedWordsCache.fetchedAt = Date.now();
+      }
+      return result;
+    })
+    .finally(() => {
+      if (bannedWordsCache.inFlight === requestPromise) {
+        bannedWordsCache.inFlight = null;
+        bannedWordsCache.inFlightKey = '';
+      }
+    });
+
+  bannedWordsCache.inFlight = requestPromise;
+  bannedWordsCache.inFlightKey = cacheKey;
+  return requestPromise;
+}
 
 export async function fetchAllBannedWords(config) {
   const items = [];

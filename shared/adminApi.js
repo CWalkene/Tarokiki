@@ -1,6 +1,7 @@
 import {
   cleanWord,
   fetchAllBannedWords,
+  invalidateBannedWordsCache,
   mapBannedWordRow,
 } from './bannedWords.js';
 import { PRESENCE_TTL_SECONDS } from './nyPresenceApi.js';
@@ -827,6 +828,7 @@ async function handleBannedWordUpsert(config, body) {
   }
   const rows = await readJsonSafe(res);
   const row = Array.isArray(rows) ? rows[0] : rows;
+  invalidateBannedWordsCache();
   return jsonResponse({ item: mapBannedWordRow(row) }, 200);
 }
 
@@ -871,6 +873,7 @@ async function handleBannedWordBulkAdd(config, body) {
     }
     throw new Error(`Supabase banned word bulk upsert failed: ${res.status}`);
   }
+  invalidateBannedWordsCache();
   return jsonResponse({ ok: true, count: list.length }, 200);
 }
 
@@ -885,6 +888,7 @@ async function handleBannedWordDelete(config, body) {
   if (!res.ok) {
     throw new Error(`Supabase banned word delete failed: ${res.status}`);
   }
+  invalidateBannedWordsCache();
   return jsonResponse({ ok: true }, 200);
 }
 

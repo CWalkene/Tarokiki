@@ -1,4 +1,14 @@
-import { isJsonResponse } from './http';
+import { resolveAsset } from './assets';
+import {
+  isReadonlyErrorResponse,
+  isRecord,
+  parseCommonEntryFields,
+  parseEntriesWith,
+  parseInvalidNameReason,
+  parsePositiveRank,
+  readJsonResponse,
+  validateNameRemotely,
+} from './leaderboardShared';
 import {
   MAX_EXACT_RANK,
   MAX_PLAYER_NAME_LENGTH,
@@ -30,7 +40,7 @@ export {
   type PlayerNameInvalidReason,
 };
 
-export const SWEEPER_LEADERBOARD_API_PATH = '/api/sweeper-leaderboard';
+export const SWEEPER_LEADERBOARD_API_PATH = resolveAsset('api/sweeper-leaderboard');
 
 export interface SweeperLeaderboardEntry {
   displayName: string;
@@ -183,74 +193,32 @@ function getMockSnapshot(difficulty: SweeperDifficultyId, playerName?: string) {
   return { entries, player: null };
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null;
-}
-
 function parseEntry(raw: unknown): SweeperLeaderboardEntry | null {
   if (!isRecord(raw)) return null;
-  const rawName = typeof raw.displayName === 'string' ? raw.displayName : raw.display_name;
   const elapsedSeconds =
     typeof raw.elapsedSeconds === 'number' ? raw.elapsedSeconds : raw.elapsed_seconds;
-  const updatedAt = typeof raw.updatedAt === 'string' ? raw.updatedAt : raw.updated_at;
-  if (
-    typeof rawName !== 'string' ||
-    typeof elapsedSeconds !== 'number' ||
-    !Number.isFinite(elapsedSeconds)
-  ) {
-    return null;
-  }
-  const displayName = sanitizePlayerName(rawName);
-  if (!displayName) return null;
+  if (typeof elapsedSeconds !== 'number' || !Number.isFinite(elapsedSeconds)) return null;
+  const common = parseCommonEntryFields(raw);
+  if (!common) return null;
   return {
-    displayName,
+    ...common,
     elapsedSeconds: Math.max(0, Math.min(999, Math.floor(elapsedSeconds))),
-    updatedAt: typeof updatedAt === 'string' ? updatedAt : '',
   };
 }
 
 function parseEntries(raw: unknown): SweeperLeaderboardEntry[] {
-  if (!Array.isArray(raw)) return [];
-  const result: SweeperLeaderboardEntry[] = [];
-  for (const item of raw) {
-    const parsed = parseEntry(item);
-    if (parsed) result.push(parsed);
-  }
-  return result;
+  return parseEntriesWith(raw, parseEntry);
 }
 
 function parsePlayerStanding(raw: unknown): SweeperPlayerStanding | null {
   if (!isRecord(raw)) return null;
   const entry = parseEntry(raw);
   if (!entry) return null;
-  const rank =
-    typeof raw.rank === 'number' && Number.isFinite(raw.rank) && raw.rank > 0
-      ? Math.floor(raw.rank)
-      : null;
   return {
     displayName: entry.displayName,
     elapsedSeconds: entry.elapsedSeconds,
-    rank,
+    rank: parsePositiveRank(raw.rank),
   };
-}
-
-async function readJsonResponse(response: Response): Promise<Record<string, unknown> | null> {
-  if (!response.ok || !isJsonResponse(response)) return null;
-  try {
-    const data: unknown = await response.json();
-    return isRecord(data) ? data : null;
-  } catch {
-    return null;
-  }
-}
-
-function isPlayerNameInvalidReason(value: unknown): value is PlayerNameInvalidReason {
-  return (
-    value === 'empty' ||
-    value === 'too-long' ||
-    value === 'banned-word' ||
-    value === 'spam-link'
-  );
 }
 
 export async function fetchSweeperLeaderboard(
@@ -317,39 +285,10 @@ export async function validateSweeperPlayerNameRemotely(
   if (!check.ok) {
     return { ok: false, reason: check.reason };
   }
-  const name = check.name;
-
   if (import.meta.env.DEV && getDevLeaderboardMode() === 'mock') {
-    return { ok: true, name };
+    return { ok: true, name: check.name };
   }
-
-  try {
-    const res = await fetch(SWEEPER_LEADERBOARD_API_PATH, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Accept: 'application/json',
-      },
-      body: JSON.stringify({ action: 'validate-name', name }),
-    });
-    if (res.status === 400 && isJsonResponse(res)) {
-      try {
-        const errBody: unknown = await res.json();
-        if (
-          isRecord(errBody) &&
-          errBody.error === 'invalid-name' &&
-          isPlayerNameInvalidReason(errBody.reason)
-        ) {
-          return { ok: false, reason: errBody.reason };
-        }
-      } catch {
-        // 忽略异常错误体
-      }
-    }
-    return { ok: true, name };
-  } catch {
-    return { ok: true, name };
-  }
+  return validateNameRemotely(SWEEPER_LEADERBOARD_API_PATH, check.name);
 }
 
 function submitMockTime(
@@ -416,35 +355,16 @@ export async function submitSweeperTime(
       body: JSON.stringify({ difficulty, name, elapsedSeconds }),
     });
     if (res.status === 403) {
-      if (isJsonResponse(res)) {
-        try {
-          const errBody: unknown = await res.json();
-          if (isRecord(errBody) && errBody.error === 'leaderboard-readonly') {
-            return { status: 'readonly' };
-          }
-        } catch {
-          // 忽略异常错误体
-        }
-      }
-      return { status: 'unavailable' };
+      return (await isReadonlyErrorResponse(res))
+        ? { status: 'readonly' }
+        : { status: 'unavailable' };
     }
     if (res.status === 429) {
       return { status: 'unavailable' };
     }
-    if (res.status === 400 && isJsonResponse(res)) {
-      try {
-        const errBody: unknown = await res.json();
-        if (
-          isRecord(errBody) &&
-          (errBody.error === undefined || errBody.error === 'invalid-name') &&
-          isPlayerNameInvalidReason(errBody.reason)
-        ) {
-          return { status: 'invalid-name', reason: errBody.reason };
-        }
-      } catch {
-        // 忽略异常错误体
-      }
-      return { status: 'unavailable' };
+    if (res.status === 400) {
+      const reason = await parseInvalidNameReason(res, { allowUndefinedError: true });
+      return reason ? { status: 'invalid-name', reason } : { status: 'unavailable' };
     }
     const data = await readJsonResponse(res);
     if (!data) {
@@ -459,17 +379,13 @@ export async function submitSweeperTime(
       elapsedSeconds,
       updatedAt: new Date().toISOString(),
     };
-    const rank =
-      typeof data.rank === 'number' && Number.isFinite(data.rank) && data.rank > 0
-        ? Math.floor(data.rank)
-        : null;
 
     return {
       status: 'ok',
       difficulty,
       updated: Boolean(data.updated),
       entry,
-      rank,
+      rank: parsePositiveRank(data.rank),
       entries: parseEntries(data.entries),
     };
   } catch {
