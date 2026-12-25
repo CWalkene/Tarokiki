@@ -12,8 +12,8 @@
     linear-gradient(rgba(197, 165, 223, 0.05) 1px, transparent 1px),
     linear-gradient(90deg, rgba(197, 165, 223, 0.05) 1px, transparent 1px);
   background-size: 36px 36px;
-  mask-image: radial-gradient(ellipse 88% 72% at 50% 24%, #000 32%, transparent 100%);
   -webkit-mask-image: radial-gradient(ellipse 88% 72% at 50% 24%, #000 32%, transparent 100%);
+  mask-image: radial-gradient(ellipse 88% 72% at 50% 24%, #000 32%, transparent 100%);
 }
 
 .radix-card {

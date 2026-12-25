@@ -376,14 +376,14 @@ html.ny-countdown-chrome-hidden [data-phoebe-pet="true"] {
   @media (max-width: 767px) {
     .theme-tools main .glass-card {
       background: rgba(16, 12, 28, 0.78);
-      backdrop-filter: blur(6px);
       -webkit-backdrop-filter: blur(6px);
+      backdrop-filter: blur(6px);
     }
 
     .theme-tools main .glass-card-warm {
       background: linear-gradient(145deg, rgba(19, 14, 34, 0.86), rgba(10, 8, 20, 0.92));
-      backdrop-filter: blur(6px);
       -webkit-backdrop-filter: blur(6px);
+      backdrop-filter: blur(6px);
     }
   }
 }
