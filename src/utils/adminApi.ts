@@ -84,7 +84,7 @@ export const ADMIN_LEADERBOARD_BOARDS: readonly AdminLeaderboardBoardDef[] = [
   },
   {
     id: 'pinball',
-    label: '菲比弹球',
+    label: 'ki维弹球',
     tableName: 'public.pinball_leaderboard',
     metricLabel: '分数',
     sortLabel: '按分数降序',

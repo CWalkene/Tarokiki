@@ -705,8 +705,8 @@ export const TRANSLATIONS: Record<Locale, TranslationDictionary> = {
           subtitle: 'Phoebe Sweeper',
         },
         phoebePinball: {
-          title: '菲比弹球',
-          subtitle: 'Phoebe Pinball',
+          title: 'ki维弹球',
+          subtitle: 'Ki-D Pinball',
         },
       },
     },
@@ -769,8 +769,8 @@ export const TRANSLATIONS: Record<Locale, TranslationDictionary> = {
       },
     },
     phoebePinball: {
-      eyebrow: 'Phoebe Pinball',
-      title: '菲比弹球',
+      eyebrow: 'Ki-D Pinball',
+      title: 'ki维弹球',
       subtitle: '弹一下菲比比，撞亮芋圆子开启双球狂欢',
       scoreLabel: '得分',
       bestLabel: '我的最高分',
@@ -1301,7 +1301,7 @@ export const TRANSLATIONS: Record<Locale, TranslationDictionary> = {
           subtitle: 'Watch Out for Phoebe',
         },
         phoebePinball: {
-          title: 'Phoebe Pinball',
+          title: 'Ki-D Pinball',
           subtitle: 'Chibi Arcade Table',
         },
       },
@@ -1366,8 +1366,8 @@ export const TRANSLATIONS: Record<Locale, TranslationDictionary> = {
       },
     },
     phoebePinball: {
-      eyebrow: 'Phoebe Pinball',
-      title: 'Phoebe Pinball',
+      eyebrow: 'Ki-D Pinball',
+      title: 'Ki-D Pinball',
       subtitle: 'Launch Phoebe, hit taro bumpers, and unlock multiball',
       scoreLabel: 'Score',
       bestLabel: 'My Best',

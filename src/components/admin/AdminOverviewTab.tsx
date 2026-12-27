@@ -54,7 +54,7 @@ const RECENT_BOARD_META: Record<
     isSweeper: true,
   },
   pinball: {
-    label: '菲比弹球',
+    label: 'ki维弹球',
     badgeClass: 'bg-[#fef6e4] text-[#9a6318]',
     isSweeper: false,
   },
