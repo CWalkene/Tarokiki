@@ -53,6 +53,11 @@ const RECENT_BOARD_META: Record<
     badgeClass: 'bg-[#fff4ea] text-[#9b5b22]',
     isSweeper: true,
   },
+  pinball: {
+    label: '菲比弹球',
+    badgeClass: 'bg-[#fef6e4] text-[#9a6318]',
+    isSweeper: false,
+  },
 };
 
 function formatRelativeTime(iso: string): string {
@@ -209,13 +214,14 @@ export const AdminOverviewTab: React.FC<AdminOverviewTabProps> = ({
 
   const lb = status?.tables.leaderboard;
   const slb = status?.tables.sweeperLeaderboard;
+  const plb = status?.tables.pinballLeaderboard;
   const bw = status?.tables.bannedWords;
   const sc = status?.tables.siteConfig;
   const np = status?.tables.nyPresence;
 
   const totalLeaderboardRows =
-    (lb?.ready ? lb.total : 0) + (slb?.ready ? slb.total : 0);
-  const hasAnyLeaderboardReady = Boolean(lb?.ready || slb?.ready);
+    (lb?.ready ? lb.total : 0) + (slb?.ready ? slb.total : 0) + (plb?.ready ? plb.total : 0);
+  const hasAnyLeaderboardReady = Boolean(lb?.ready || slb?.ready || plb?.ready);
 
   const missingMigration = Boolean(
     status?.supabaseConfigured && (!sc?.ready || !bw?.ready || (np !== undefined && !np.ready)),
@@ -398,7 +404,7 @@ export const AdminOverviewTab: React.FC<AdminOverviewTabProps> = ({
           <p className="mt-1 text-[11px] text-[var(--color-ink-soft)]">
             {hasAnyLeaderboardReady
               ? slb?.ready
-                ? `芋圆子 ${lb?.ready ? lb.total : '—'} · 扫雷 ${slb.total}`
+                ? `芋圆子 ${lb?.ready ? lb.total : '—'} · 扫雷 ${slb.total}${plb?.ready ? ` · 弹球 ${plb.total}` : ''}`
                 : `展示 ${lb?.visible ?? 0} · 隐藏 ${lb?.hidden ?? 0} · 最高 ${lb?.topScore ?? 0}`
               : '未连接或未建表'}
           </p>
@@ -478,6 +484,12 @@ export const AdminOverviewTab: React.FC<AdminOverviewTabProps> = ({
                 label: <span className="font-mono text-[11px]">public.sweeper_leaderboard</span>,
                 ok: Boolean(slb?.ready),
                 hint: slb?.ready ? `正常（${slb.total} 行）` : '未就绪',
+              },
+              {
+                key: 'pinball_leaderboard',
+                label: <span className="font-mono text-[11px]">public.pinball_leaderboard</span>,
+                ok: Boolean(plb?.ready),
+                hint: plb?.ready ? `正常（${plb.total} 行）` : '未就绪',
               },
               {
                 key: 'merge_banned_words',

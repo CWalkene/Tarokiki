@@ -23,6 +23,7 @@ import {
   MergeTarokikiPage,
   MusicPage,
   NewYearCountdownPage,
+  PhoebePinballPage,
   PhoebeSweeperPage,
   RadixLabPage,
   ReceiptPrinterPage,
@@ -233,6 +234,7 @@ const AppShell: React.FC = () => {
                 <Route path="/tools/receipt-printer" element={guardTool('receipt-printer', <ReceiptPrinterPage />)} />
                 <Route path="/tools/merge-tarokiki" element={guardTool('merge-tarokiki', <MergeTarokikiPage />)} />
                 <Route path="/tools/phoebe-sweeper" element={guardTool('phoebe-sweeper', <PhoebeSweeperPage />)} />
+                <Route path="/tools/phoebe-pinball" element={guardTool('phoebe-pinball', <PhoebePinballPage />)} />
                 <Route path="/gallery" element={<Navigate to="/tools" replace />} />
                 <Route path="/about" element={<AboutPage />} />
                 <Route path="*" element={<Navigate to="/" replace />} />

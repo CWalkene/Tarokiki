@@ -54,6 +54,12 @@ const TABLES = [
     order: 'difficulty.asc,name_norm.asc',
   },
   {
+    name: 'pinball_leaderboard',
+    pk: ['name_norm'],
+    columns: ['name_norm', 'display_name', 'score', 'is_hidden', 'updated_at'],
+    order: 'name_norm.asc',
+  },
+  {
     name: 'merge_banned_words',
     pk: ['word'],
     columns: ['word', 'category', 'exact_only', 'created_at'],
@@ -295,7 +301,7 @@ function pickEarlierTimestamp(a, b) {
 }
 
 function mergeTableRow(tableName, sourceRow, targetRow) {
-  if (tableName === 'merge_leaderboard') {
+  if (tableName === 'merge_leaderboard' || tableName === 'pinball_leaderboard') {
     const srcScore = Number(sourceRow.score ?? 0);
     const tgtScore = Number(targetRow.score ?? 0);
     const isHidden = Boolean(targetRow.is_hidden || sourceRow.is_hidden);

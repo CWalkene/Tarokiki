@@ -46,6 +46,7 @@ export const TOOL_LABELS: Record<ManagedToolId, string> = {
   'receipt-printer': '热敏小票机',
   'merge-tarokiki': '合成芋圆子',
   'phoebe-sweeper': '菲比扫雷',
+  'phoebe-pinball': '菲比弹球',
 };
 
 export const AdminSiteConfigTab: React.FC<AdminSiteConfigTabProps> = ({

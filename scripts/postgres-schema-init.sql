@@ -5,13 +5,13 @@
 -- 请在数据库控制台按顺序逐个粘贴执行：
 --
 --   1. scripts/postgres-schema-init-01.sql
---      全部 5 张核心表、索引、RLS 与权限（原第 1–4、10 节）及管理状态/在线心跳/峰值 RPC（原第 9、11、12 节）：
---      merge_leaderboard、sweeper_leaderboard、merge_banned_words、site_config、ny_presence、
---      admin_get_status、heartbeat_ny_presence、update_ny_show_peak_presence
+--      基础 5 张表、索引、RLS 与权限及管理状态/在线心跳/峰值 RPC
 --
 --   2. scripts/postgres-schema-init-02.sql
---      排行榜成绩提交与管理后台原子改名 RPC（原第 5–8 节，依赖 01）：
---      submit_merge_score、submit_sweeper_time、admin_rename_merge_player、admin_rename_sweeper_player
+--      合成芋圆子与菲比扫雷排行榜提交及改名 RPC（依赖 01）
+--
+--   3. scripts/pinball-migration.sql
+--      菲比弹球排行榜表、提交/改名 RPC 及升级版 admin_get_status（依赖 01，存量库也可直接单独执行）
 --
 -- EdgeOne Makers PostgreSQL 绑定项目时推荐变量前缀：TAROKIKI_PG
 -- 平台会自动注入：TAROKIKI_PG_URL、TAROKIKI_PG_PUBLISHABLE_KEY、TAROKIKI_PG_SECRET_KEY

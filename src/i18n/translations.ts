@@ -138,6 +138,10 @@ export interface TranslationDictionary {
         title: string;
         subtitle: string;
       };
+      phoebePinball: {
+        title: string;
+        subtitle: string;
+      };
     };
   };
   phoebeSweeper: {
@@ -191,6 +195,52 @@ export interface TranslationDictionary {
       submitting: string;
       submittedUpdated: (rank: number | null) => string;
       submittedKept: (bestSeconds: number) => string;
+      submitUnavailable: string;
+    };
+  };
+  phoebePinball: {
+    eyebrow: string;
+    title: string;
+    subtitle: string;
+    scoreLabel: string;
+    bestLabel: string;
+    topLabel: string;
+    ballsLabel: string;
+    restart: string;
+    playAgain: string;
+    mute: string;
+    unmute: string;
+    multiballBadge: string;
+    comboBadge: (combo: number) => string;
+    pullHint: string;
+    gameOverEyebrow: string;
+    gameOverTitle: string;
+    newRecord: string;
+    statsSummary: (maxCombo: number, clearedSets: number) => string;
+    tipText: string;
+    controls: {
+      leftFlipper: string;
+      rightFlipper: string;
+      launch: string;
+      nudge: string;
+    };
+    banners: {
+      ballSave: string;
+      multiball: string;
+      multiplierUp: (mult: number) => string;
+      targetsCleared: string;
+      tilt: string;
+    };
+    leaderboard: {
+      button: string;
+      title: string;
+      empty: string;
+      ruleNote: string;
+      promptTitle: string;
+      promptSubmit: string;
+      submitting: string;
+      submittedUpdated: (rank: number | null) => string;
+      submittedKept: (bestScore: number) => string;
       submitUnavailable: string;
     };
   };
@@ -654,6 +704,10 @@ export const TRANSLATIONS: Record<Locale, TranslationDictionary> = {
           title: '菲比扫雷',
           subtitle: 'Phoebe Sweeper',
         },
+        phoebePinball: {
+          title: '菲比弹球',
+          subtitle: 'Phoebe Pinball',
+        },
       },
     },
     phoebeSweeper: {
@@ -712,6 +766,54 @@ export const TRANSLATIONS: Record<Locale, TranslationDictionary> = {
           rank ? `已刷新榜单纪录 · 当前第 ${formatLeaderboardRank(rank)} 名` : '已刷新榜单纪录',
         submittedKept: (bestSeconds) => `已保留更快纪录（${bestSeconds}s）`,
         submitUnavailable: '云端暂未连接，本局用时已保存在本地',
+      },
+    },
+    phoebePinball: {
+      eyebrow: 'Phoebe Pinball',
+      title: '菲比弹球',
+      subtitle: '弹一下菲比比，撞亮芋圆子开启双球狂欢',
+      scoreLabel: '得分',
+      bestLabel: '我的最高分',
+      topLabel: '榜首',
+      ballsLabel: '剩余球数',
+      restart: '重开',
+      playAgain: '再来一局',
+      mute: '静音',
+      unmute: '开启音效',
+      multiballBadge: '双球狂欢',
+      comboBadge: (combo) => `${combo} 连击`,
+      pullHint: '长按发球 · SPACE',
+      gameOverEyebrow: 'GAME OVER',
+      gameOverTitle: '本局结算',
+      newRecord: '刷新本地纪录',
+      statsSummary: (maxCombo, clearedSets) =>
+        `最高 ${maxCombo} 连击 · 集齐 ${clearedSets} 套芋圆子`,
+      tipText: 'Z / ← 左挡板 · C / → 右挡板 · Space 蓄力发球 · X / ↑ 轻推救球（挡板按键可移灯）',
+      controls: {
+        leftFlipper: '左挡板',
+        rightFlipper: '右挡板',
+        launch: '蓄力发球',
+        nudge: '轻推',
+      },
+      banners: {
+        ballSave: 'BALL SAVE · 免费重发',
+        multiball: '✦ 双球狂欢 MULTIBALL!',
+        multiplierUp: (mult) => `倍率提升 ×${mult}!`,
+        targetsCleared: '★ 芋圆全亮奖励!',
+        tilt: 'TILT · 摇太狠啦',
+      },
+      leaderboard: {
+        button: '排行榜',
+        title: '全网弹球榜',
+        empty: '还没有人上榜，来打出第一颗高分球吧！',
+        ruleNote: '每个昵称仅保留最高得分，低分不覆盖纪录',
+        promptTitle: '留下昵称，将本局分数记入全网排行榜',
+        promptSubmit: '提交上榜',
+        submitting: '正在同步成绩…',
+        submittedUpdated: (rank) =>
+          rank ? `已刷新榜单纪录 · 当前第 ${formatLeaderboardRank(rank)} 名` : '已刷新榜单纪录',
+        submittedKept: (bestScore) => `已保留更高纪录（${bestScore} 分）`,
+        submitUnavailable: '云端暂未连接，本局分数已保存在本地',
       },
     },
     mergeTarokiki: {
@@ -1198,6 +1300,10 @@ export const TRANSLATIONS: Record<Locale, TranslationDictionary> = {
           title: 'Phoebe Sweeper',
           subtitle: 'Watch Out for Phoebe',
         },
+        phoebePinball: {
+          title: 'Phoebe Pinball',
+          subtitle: 'Chibi Arcade Table',
+        },
       },
     },
     phoebeSweeper: {
@@ -1257,6 +1363,54 @@ export const TRANSLATIONS: Record<Locale, TranslationDictionary> = {
           rank ? `New board record · Rank #${formatLeaderboardRank(rank)}` : 'New board record!',
         submittedKept: (bestSeconds) => `Faster record kept (${bestSeconds}s)`,
         submitUnavailable: 'Cloud offline — time saved locally',
+      },
+    },
+    phoebePinball: {
+      eyebrow: 'Phoebe Pinball',
+      title: 'Phoebe Pinball',
+      subtitle: 'Launch Phoebe, hit taro bumpers, and unlock multiball',
+      scoreLabel: 'Score',
+      bestLabel: 'My Best',
+      topLabel: 'Top',
+      ballsLabel: 'Balls',
+      restart: 'Restart',
+      playAgain: 'Play Again',
+      mute: 'Mute',
+      unmute: 'Unmute',
+      multiballBadge: 'Multiball',
+      comboBadge: (combo) => `${combo} Combo`,
+      pullHint: 'HOLD TO LAUNCH · SPACE',
+      gameOverEyebrow: 'GAME OVER',
+      gameOverTitle: 'Round Summary',
+      newRecord: 'New Local Best',
+      statsSummary: (maxCombo, clearedSets) =>
+        `Max ${maxCombo} combo · ${clearedSets} target sets cleared`,
+      tipText: 'Z / ← Left flipper · C / → Right flipper · Space Plunge · X / ↑ Nudge (flippers shift lanes)',
+      controls: {
+        leftFlipper: 'Left',
+        rightFlipper: 'Right',
+        launch: 'Launch',
+        nudge: 'Nudge',
+      },
+      banners: {
+        ballSave: 'BALL SAVE · FREE RELAUNCH',
+        multiball: '✦ MULTIBALL!',
+        multiplierUp: (mult) => `Multiplier ×${mult}!`,
+        targetsCleared: '★ Target Bonus!',
+        tilt: 'TILT · Easy there!',
+      },
+      leaderboard: {
+        button: 'Board',
+        title: 'Pinball Leaderboard',
+        empty: 'No scores yet. Launch the first high score!',
+        ruleNote: 'Highest score per nickname is kept.',
+        promptTitle: 'Enter a nickname to post your score',
+        promptSubmit: 'Submit',
+        submitting: 'Submitting…',
+        submittedUpdated: (rank) =>
+          rank ? `New board record · Rank #${formatLeaderboardRank(rank)}` : 'New board record!',
+        submittedKept: (bestScore) => `Higher record kept (${bestScore})`,
+        submitUnavailable: 'Cloud offline — score saved locally',
       },
     },
     mergeTarokiki: {

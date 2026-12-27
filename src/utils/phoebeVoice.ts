@@ -33,9 +33,10 @@ interface ClipQueue {
   lastIndex: number;
 }
 
-const VOICE_CACHE_NAME = 'phoebe-voice-v1';
+const VOICE_CACHE_NAME = 'phoebe-voice-v3';
 const VOICE_SESSION_OWNER = 'phoebe-voice';
 const PRELOAD_CONCURRENCY = 4;
+const MAX_PARALLEL_VOICES = 8;
 
 export interface PlayVoiceOptions {
   cooldownMs?: number;
@@ -55,6 +56,9 @@ class PhoebeVoicePlayer {
   private activeSource: AudioBufferSourceNode | null = null;
   private fallbackAudioCache = new Map<string, HTMLAudioElement>();
   private activeFallbackAudio: HTMLAudioElement | null = null;
+  private parallelSources = new Set<AudioBufferSourceNode>();
+  private parallelFallbackAudios = new Set<HTMLAudioElement>();
+  private parallelGainNode: GainNode | null = null;
   private speakingCb: ((speaking: boolean) => void) | null = null;
   private isSpeaking = false;
   private playToken = 0;
@@ -79,16 +83,45 @@ class PhoebeVoicePlayer {
 
   private detachGraph(): void {
     this.stopActiveSource();
-    if (this.isSpeaking && !this.activeFallbackAudio) {
+    this.stopParallelSources();
+    if (this.isSpeaking && !this.activeFallbackAudio && this.parallelFallbackAudios.size === 0) {
       this.playToken += 1;
       this.isSpeaking = false;
       this.speakingCb?.(false);
     }
     safeStopAndDisconnect(this.gainNode);
+    safeStopAndDisconnect(this.parallelGainNode);
     this.boundCtx = null;
     this.gainNode = null;
+    this.parallelGainNode = null;
     this.bufferCache.clear();
     this.loadingPromises.clear();
+  }
+
+  private stopParallelSources(): void {
+    for (const src of this.parallelSources) {
+      src.onended = null;
+      safeStopAndDisconnect(src);
+    }
+    this.parallelSources.clear();
+  }
+
+  private stopParallelFallbackAudios(): void {
+    for (const audio of this.parallelFallbackAudios) {
+      audio.onended = null;
+      audio.onerror = null;
+      audio.pause();
+      audio.currentTime = 0;
+    }
+    this.parallelFallbackAudios.clear();
+  }
+
+  private notifySpeakingState(cb?: ((speaking: boolean) => void) | null): void {
+    const callback = cb ?? this.speakingCb;
+    if (!callback) return;
+    const active =
+      this.isSpeaking || this.parallelSources.size > 0 || this.parallelFallbackAudios.size > 0;
+    callback(active);
   }
 
   private bindContext(ctx: AudioContext): GainNode | null {
@@ -100,8 +133,12 @@ class PhoebeVoicePlayer {
       const gain = ctx.createGain();
       gain.gain.value = 1;
       gain.connect(ctx.destination);
+      const parallelGain = ctx.createGain();
+      parallelGain.gain.value = 0.8;
+      parallelGain.connect(ctx.destination);
       this.boundCtx = ctx;
       this.gainNode = gain;
+      this.parallelGainNode = parallelGain;
       this.decodePreloadedBytes(ctx);
       return gain;
     } catch {
@@ -332,6 +369,94 @@ class PhoebeVoicePlayer {
     this.playPath(this.pickNextClip(this.randomBag), options);
   }
 
+  public playRandomParallel(options?: Pick<PlayVoiceOptions, 'fromUserGesture' | 'onSpeakingChange'>): void {
+    if (typeof window === 'undefined') return;
+    if (this.parallelSources.size + this.parallelFallbackAudios.size >= MAX_PARALLEL_VOICES) {
+      return;
+    }
+
+    const cb = options?.onSpeakingChange ?? this.speakingCb;
+    this.speakingCb = cb;
+    const url = resolveAsset(this.pickNextClip(this.randomBag));
+    const fromUserGesture = options?.fromUserGesture ?? false;
+    const ctx = fromUserGesture
+      ? sharedAudio.ensureContext({ fromUserGesture: true, sessionOwner: VOICE_SESSION_OWNER })
+      : sharedAudio.getContext();
+    if (ctx) this.bindContext(ctx);
+
+    const playFallback = () => {
+      const audio = new Audio(url);
+      audio.volume = 0.85;
+      const done = () => {
+        audio.onended = null;
+        audio.onerror = null;
+        this.parallelFallbackAudios.delete(audio);
+        this.notifySpeakingState(cb);
+      };
+      audio.onended = done;
+      audio.onerror = done;
+      this.parallelFallbackAudios.add(audio);
+      this.notifySpeakingState(cb);
+      try {
+        const p = audio.play();
+        if (p && typeof p.catch === 'function') p.catch(done);
+      } catch {
+        done();
+      }
+    };
+
+    if (!ctx || !this.parallelGainNode) {
+      playFallback();
+      return;
+    }
+
+    const startBuffer = async (buffer: AudioBuffer) => {
+      const running = await sharedAudio.resume(ctx);
+      if (!running || this.boundCtx !== ctx || !this.parallelGainNode) {
+        playFallback();
+        return;
+      }
+      if (this.parallelSources.size + this.parallelFallbackAudios.size >= MAX_PARALLEL_VOICES) {
+        return;
+      }
+      const source = ctx.createBufferSource();
+      source.buffer = buffer;
+      source.connect(this.parallelGainNode);
+      source.onended = () => {
+        try {
+          source.disconnect();
+        } catch {
+          // 忽略已断开节点
+        }
+        this.parallelSources.delete(source);
+        this.notifySpeakingState(cb);
+      };
+      this.parallelSources.add(source);
+      this.notifySpeakingState(cb);
+      try {
+        source.start(0);
+      } catch {
+        source.onended = null;
+        safeStopAndDisconnect(source);
+        this.parallelSources.delete(source);
+        this.notifySpeakingState(cb);
+      }
+    };
+
+    const cached = this.bufferCache.get(url);
+    if (cached) {
+      void startBuffer(cached);
+      return;
+    }
+    void this.loadBuffer(ctx, url).then((decoded) => {
+      if (decoded) {
+        void startBuffer(decoded);
+      } else {
+        playFallback();
+      }
+    });
+  }
+
   public preloadIntro(): void {
     if (typeof window === 'undefined') return;
     const url = resolveAsset(INTRO_CLIP);
@@ -378,6 +503,8 @@ class PhoebeVoicePlayer {
   public stop(): void {
     this.playToken += 1;
     this.stopActiveNodes();
+    this.stopParallelSources();
+    this.stopParallelFallbackAudios();
     this.isSpeaking = false;
     this.speakingCb?.(false);
   }

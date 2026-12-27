@@ -27,7 +27,8 @@ export type AdminLeaderboardBoardId =
   | 'merge'
   | 'sweeper:easy'
   | 'sweeper:medium'
-  | 'sweeper:hard';
+  | 'sweeper:hard'
+  | 'pinball';
 
 export interface AdminLeaderboardBoardDef {
   id: AdminLeaderboardBoardId;
@@ -81,6 +82,16 @@ export const ADMIN_LEADERBOARD_BOARDS: readonly AdminLeaderboardBoardDef[] = [
     unit: 's',
     ascending: true,
   },
+  {
+    id: 'pinball',
+    label: '菲比弹球',
+    tableName: 'public.pinball_leaderboard',
+    metricLabel: '分数',
+    sortLabel: '按分数降序',
+    maxValue: MAX_SCORE,
+    unit: '',
+    ascending: false,
+  },
 ] as const;
 
 export function getAdminLeaderboardBoard(id: AdminLeaderboardBoardId): AdminLeaderboardBoardDef {
@@ -100,6 +111,13 @@ export interface AdminTableSummary {
     total: number;
     visible: number;
     hidden: number;
+  };
+  pinballLeaderboard?: {
+    ready: boolean;
+    total: number;
+    visible: number;
+    hidden: number;
+    topScore: number;
   };
   bannedWords: {
     ready: boolean;
@@ -286,6 +304,10 @@ function getDemoStore(): DevDemoStore {
         'sweeper:hard': [
           { nameNorm: '黑海岸指挥官', displayName: '黑海岸指挥官', score: 88, isHidden: false, updatedAt: '2026-12-20T05:05:00Z' },
         ],
+        pinball: [
+          { nameNorm: '菲八弹珠王', displayName: '菲八弹珠王', score: 28650, isHidden: false, updatedAt: '2026-12-26T15:12:00Z' },
+          { nameNorm: '芋圆头号粉丝', displayName: '芋圆头号粉丝', score: 21400, isHidden: false, updatedAt: '2026-12-26T14:40:00Z' },
+        ],
       },
       bannedWords: [
         { word: '示例敏感', category: 'general', exactOnly: false, createdAt: '2026-12-19T12:00:00Z' },
@@ -315,7 +337,7 @@ function buildDemoStatus(): AdminStatus {
   ];
   const sweeperHidden = sweeperRows.filter((r) => r.isHidden).length;
   const recentEntries: AdminRecentEntry[] = (
-    ['merge', 'sweeper:easy', 'sweeper:medium', 'sweeper:hard'] as const
+    ['merge', 'sweeper:easy', 'sweeper:medium', 'sweeper:hard', 'pinball'] as const
   )
     .flatMap((board) =>
       store.leaderboards[board].map((row) => ({
@@ -345,6 +367,15 @@ function buildDemoStatus(): AdminStatus {
         total: sweeperRows.length,
         visible: sweeperRows.length - sweeperHidden,
         hidden: sweeperHidden,
+      },
+      pinballLeaderboard: {
+        ready: true,
+        total: store.leaderboards.pinball.length,
+        visible: store.leaderboards.pinball.filter((r) => !r.isHidden).length,
+        hidden: store.leaderboards.pinball.filter((r) => r.isHidden).length,
+        topScore: store.leaderboards.pinball
+          .filter((r) => !r.isHidden)
+          .reduce((max, r) => Math.max(max, r.score), 0),
       },
       bannedWords: {
         ready: true,

@@ -83,6 +83,17 @@ const LEADERBOARD_BOARDS = {
     updatedOrder: 'updated_at.desc,elapsed_seconds.asc',
     renameRpc: 'admin_rename_sweeper_player',
   },
+  pinball: {
+    id: 'pinball',
+    kind: 'pinball',
+    table: 'pinball_leaderboard',
+    valueCol: 'score',
+    difficulty: null,
+    maxValue: MAX_SCORE,
+    defaultOrder: 'score.desc,updated_at.asc',
+    updatedOrder: 'updated_at.desc,score.desc',
+    renameRpc: 'admin_rename_pinball_player',
+  },
 };
 
 function resolveBoardSpec(rawBoard) {
@@ -216,6 +227,9 @@ function mapAdminStatusRpcPayload(payload) {
   const slb = payload.sweeperLeaderboard;
   const slbTotal = slb ? Math.max(0, Number(slb.total ?? 0) || 0) : 0;
   const slbHidden = slb ? Math.max(0, Number(slb.hidden ?? 0) || 0) : 0;
+  const plb = payload.pinballLeaderboard;
+  const plbTotal = plb ? Math.max(0, Number(plb.total ?? 0) || 0) : 0;
+  const plbHidden = plb ? Math.max(0, Number(plb.hidden ?? 0) || 0) : 0;
   const np = payload.nyPresence;
   return {
     leaderboard: {
@@ -238,6 +252,15 @@ function mapAdminStatusRpcPayload(payload) {
           hidden: 0,
           visible: 0,
         },
+    pinballLeaderboard: plb
+      ? {
+          ready: Boolean(plb.ready),
+          total: plbTotal,
+          hidden: plbHidden,
+          visible: Math.max(0, Number(plb.visible ?? plbTotal - plbHidden) || 0),
+          topScore: Math.max(0, Number(plb.topScore ?? 0) || 0),
+        }
+      : null,
     bannedWords: {
       ready: Boolean(bw.ready),
       total: Math.max(0, Number(bw.total ?? 0) || 0),
@@ -269,7 +292,7 @@ function mapRecentLeaderboardRow(row, boardKey, valueCol) {
   };
 }
 
-async function fetchRecentLeaderboardEntries(config, { mergeReady, sweeperReady }) {
+async function fetchRecentLeaderboardEntries(config, { mergeReady, sweeperReady, pinballReady }) {
   const tasks = [];
   if (mergeReady) {
     tasks.push(
@@ -281,6 +304,20 @@ async function fetchRecentLeaderboardEntries(config, { mergeReady, sweeperReady 
         const rows = await readJsonSafe(res);
         return Array.isArray(rows)
           ? rows.map((r) => mapRecentLeaderboardRow(r, 'merge', 'score'))
+          : [];
+      }),
+    );
+  }
+  if (pinballReady) {
+    tasks.push(
+      supabaseFetch(
+        config,
+        `/rest/v1/pinball_leaderboard?select=name_norm,display_name,score,is_hidden,updated_at&order=updated_at.desc&limit=${MAX_RECENT_ENTRIES}`,
+      ).then(async (res) => {
+        if (!res.ok) throw new Error(`recent pinball_leaderboard failed: ${res.status}`);
+        const rows = await readJsonSafe(res);
+        return Array.isArray(rows)
+          ? rows.map((r) => mapRecentLeaderboardRow(r, 'pinball', 'score'))
           : [];
       }),
     );
@@ -328,6 +365,37 @@ async function fetchRecentLeaderboardEntries(config, { mergeReady, sweeperReady 
   return combined.slice(0, MAX_RECENT_ENTRIES);
 }
 
+async function fetchPinballLeaderboardSummary(config) {
+  const [totalRes, hiddenRes, topRes] = await Promise.allSettled([
+    countTableRows(config, 'pinball_leaderboard', '', 'name_norm'),
+    countTableRows(config, 'pinball_leaderboard', 'is_hidden=eq.true', 'name_norm'),
+    supabaseFetch(
+      config,
+      '/rest/v1/pinball_leaderboard?select=score&is_hidden=eq.false&order=score.desc&limit=1',
+    ),
+  ]);
+  if (totalRes.status !== 'fulfilled' || !totalRes.value.ready) {
+    return { ready: false, total: 0, visible: 0, hidden: 0, topScore: 0 };
+  }
+  const total = totalRes.value.count;
+  const hidden =
+    hiddenRes.status === 'fulfilled' && hiddenRes.value.ready ? hiddenRes.value.count : 0;
+  let topScore = 0;
+  if (topRes.status === 'fulfilled' && topRes.value.ok) {
+    const rows = await readJsonSafe(topRes.value);
+    if (Array.isArray(rows) && rows[0]) {
+      topScore = Number(rows[0].score ?? 0);
+    }
+  }
+  return {
+    ready: true,
+    total,
+    hidden,
+    visible: Math.max(0, total - hidden),
+    topScore,
+  };
+}
+
 async function fetchAdminStatus(config) {
   const status = {
     supabaseConfigured: Boolean(config),
@@ -335,6 +403,7 @@ async function fetchAdminStatus(config) {
     tables: {
       leaderboard: { ready: false, total: 0, visible: 0, hidden: 0, topScore: 0 },
       sweeperLeaderboard: { ready: false, total: 0, visible: 0, hidden: 0 },
+      pinballLeaderboard: { ready: false, total: 0, visible: 0, hidden: 0, topScore: 0 },
       bannedWords: { ready: false, total: 0 },
       siteConfig: { ready: false, updatedAt: null },
       nyPresence: { ready: false, total: 0, active: 0 },
@@ -361,10 +430,19 @@ async function fetchAdminStatus(config) {
           mapped.nyPresence = { ready: false, total: 0, active: 0 };
         }
       }
+      if (!mapped.pinballLeaderboard) {
+        try {
+          mapped.pinballLeaderboard = await fetchPinballLeaderboardSummary(config);
+        } catch (err) {
+          console.error('[admin/status] pinball_leaderboard failed:', err);
+          mapped.pinballLeaderboard = { ready: false, total: 0, visible: 0, hidden: 0, topScore: 0 };
+        }
+      }
       status.tables = mapped;
       status.recentEntries = await fetchRecentLeaderboardEntries(config, {
         mergeReady: mapped.leaderboard.ready,
         sweeperReady: mapped.sweeperLeaderboard.ready,
+        pinballReady: mapped.pinballLeaderboard.ready,
       });
       return status;
     }
@@ -386,12 +464,13 @@ async function fetchAdminStatus(config) {
       '/rest/v1/merge_leaderboard?select=score&is_hidden=eq.false&order=score.desc&limit=1',
     ),
   ]);
-  const [wordsCount, cfgResult, slbTotal, slbHidden, npResult] = await Promise.allSettled([
+  const [wordsCount, cfgResult, slbTotal, slbHidden, npResult, plbResult] = await Promise.allSettled([
     countTableRows(config, 'merge_banned_words', '', 'word'),
     fetchSiteConfigFromDb(config),
     countTableRows(config, 'sweeper_leaderboard', '', 'name_norm'),
     countTableRows(config, 'sweeper_leaderboard', 'is_hidden=eq.true', 'name_norm'),
     fetchNyPresenceSummary(config),
+    fetchPinballLeaderboardSummary(config),
   ]);
 
   if (lbTotal.status === 'rejected') {
@@ -456,9 +535,14 @@ async function fetchAdminStatus(config) {
     status.tables.nyPresence = npResult.value;
   }
 
+  if (plbResult.status === 'fulfilled') {
+    status.tables.pinballLeaderboard = plbResult.value;
+  }
+
   status.recentEntries = await fetchRecentLeaderboardEntries(config, {
     mergeReady: status.tables.leaderboard.ready,
     sweeperReady: status.tables.sweeperLeaderboard.ready,
+    pinballReady: status.tables.pinballLeaderboard.ready,
   });
 
   return status;

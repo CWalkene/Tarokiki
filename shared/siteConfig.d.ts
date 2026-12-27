@@ -5,7 +5,8 @@ export type ManagedToolId =
   | 'radix-lab'
   | 'receipt-printer'
   | 'merge-tarokiki'
-  | 'phoebe-sweeper';
+  | 'phoebe-sweeper'
+  | 'phoebe-pinball';
 
 export type AnnouncementTone = 'rose' | 'gold' | 'sky';
 export type HolidayOverrideMode = 'auto' | 'on' | 'off';
