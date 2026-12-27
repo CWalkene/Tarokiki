@@ -55,6 +55,7 @@ import {
 import { MAX_PLAYER_NAME_LENGTH } from '../utils/pinballLeaderboard';
 import { phoebeVoice } from '../utils/phoebeVoice';
 import { useSiteConfig } from '../utils/siteConfig';
+import { getViewportSize } from '../utils/viewport';
 
 interface HudSnapshot {
   score: number;
@@ -121,6 +122,7 @@ export const PhoebePinballPage: React.FC = () => {
   );
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const controlsRef = useRef<HTMLDivElement | null>(null);
   const worldRef = useRef<PinballWorldState>(createInitialPinballWorld());
   const assetsRef = useRef<PinballAssets>({
     tiers: Array.from({ length: 10 }, () => null),
@@ -132,6 +134,13 @@ export const PhoebePinballPage: React.FC = () => {
     rightFlipper: false,
     plungerHeld: false,
   });
+  const leftKeyRef = useRef(false);
+  const rightKeyRef = useRef(false);
+  const plungerKeyRef = useRef(false);
+  const leftPointersRef = useRef<Set<number>>(new Set());
+  const rightPointersRef = useRef<Set<number>>(new Set());
+  const plungerPointersRef = useRef<Set<number>>(new Set());
+  const canvasPointerRoleRef = useRef<Map<number, 'left' | 'right' | 'plunger'>>(new Map());
   const mutedRef = useRef(false);
   const bestScoreRef = useRef(0);
   const isNewRecordRef = useRef(false);
@@ -145,6 +154,7 @@ export const PhoebePinballPage: React.FC = () => {
   const [leftActiveUi, setLeftActiveUi] = useState(false);
   const [rightActiveUi, setRightActiveUi] = useState(false);
   const [plungerActiveUi, setPlungerActiveUi] = useState(false);
+  const [mobileCanvasMaxH, setMobileCanvasMaxH] = useState<number | null>(null);
 
   const [hud, setHud] = useState<HudSnapshot>(() => {
     const best = loadPinballBestScore();
@@ -267,50 +277,150 @@ export const PhoebePinballPage: React.FC = () => {
     }
   }, [setDucking]);
 
+  const syncInputState = useCallback(() => {
+    const left = leftKeyRef.current || leftPointersRef.current.size > 0;
+    const right = rightKeyRef.current || rightPointersRef.current.size > 0;
+    const plunger = plungerKeyRef.current || plungerPointersRef.current.size > 0;
+    inputRef.current.leftFlipper = left;
+    inputRef.current.rightFlipper = right;
+    inputRef.current.plungerHeld = plunger;
+    setLeftActiveUi(left);
+    setRightActiveUi(right);
+    setPlungerActiveUi(plunger);
+  }, []);
+
+  const clearAllInputs = useCallback(() => {
+    leftKeyRef.current = false;
+    rightKeyRef.current = false;
+    plungerKeyRef.current = false;
+    leftPointersRef.current.clear();
+    rightPointersRef.current.clear();
+    plungerPointersRef.current.clear();
+    canvasPointerRoleRef.current.clear();
+    syncInputState();
+  }, [syncInputState]);
+
   const handleRestart = useCallback(() => {
     worldRef.current = createInitialPinballWorld();
-    inputRef.current = { leftFlipper: false, rightFlipper: false, plungerHeld: false };
-    setLeftActiveUi(false);
-    setRightActiveUi(false);
-    setPlungerActiveUi(false);
+    clearAllInputs();
     isNewRecordRef.current = false;
     roundEndedReportedRef.current = false;
     resetForNewRound();
     setHud(makeHudSnapshot(worldRef.current, bestScoreRef.current, false));
-  }, [resetForNewRound]);
+  }, [clearAllInputs, resetForNewRound]);
 
-  const handleSetLeft = useCallback((pressed: boolean) => {
-    if (pressed && !mutedRef.current) {
-      warmUpPinballAudio();
-    }
-    inputRef.current.leftFlipper = pressed;
-    setLeftActiveUi(pressed);
-  }, []);
+  const handleSetLeft = useCallback(
+    (pressed: boolean, pointerId?: number) => {
+      if (pressed && !mutedRef.current) {
+        warmUpPinballAudio();
+      }
+      if (pointerId !== undefined) {
+        if (pressed) leftPointersRef.current.add(pointerId);
+        else leftPointersRef.current.delete(pointerId);
+      } else {
+        leftKeyRef.current = pressed;
+      }
+      syncInputState();
+    },
+    [syncInputState],
+  );
 
-  const handleSetRight = useCallback((pressed: boolean) => {
-    if (pressed && !mutedRef.current) {
-      warmUpPinballAudio();
-    }
-    inputRef.current.rightFlipper = pressed;
-    setRightActiveUi(pressed);
-  }, []);
+  const handleSetRight = useCallback(
+    (pressed: boolean, pointerId?: number) => {
+      if (pressed && !mutedRef.current) {
+        warmUpPinballAudio();
+      }
+      if (pointerId !== undefined) {
+        if (pressed) rightPointersRef.current.add(pointerId);
+        else rightPointersRef.current.delete(pointerId);
+      } else {
+        rightKeyRef.current = pressed;
+      }
+      syncInputState();
+    },
+    [syncInputState],
+  );
 
-  const handlePlungerDown = useCallback(() => {
-    if (!mutedRef.current) {
-      warmUpPinballAudio();
-      phoebeVoice.warmUpFromUserGesture();
-    }
-    inputRef.current.plungerHeld = true;
-    setPlungerActiveUi(true);
-  }, []);
+  const handlePlungerDown = useCallback(
+    (pointerId?: number) => {
+      if (!mutedRef.current) {
+        warmUpPinballAudio();
+        phoebeVoice.warmUpFromUserGesture();
+      }
+      if (pointerId !== undefined) {
+        plungerPointersRef.current.add(pointerId);
+      } else {
+        plungerKeyRef.current = true;
+      }
+      syncInputState();
+    },
+    [syncInputState],
+  );
 
-  const handlePlungerUp = useCallback(() => {
-    if (!inputRef.current.plungerHeld) return;
-    inputRef.current.plungerHeld = false;
-    setPlungerActiveUi(false);
-    const ev = launchPlunger(worldRef.current);
-    triggerEffectsRef.current(ev);
-  }, []);
+  const handlePlungerUp = useCallback(
+    (pointerId?: number) => {
+      const wasHeld = inputRef.current.plungerHeld;
+      if (pointerId !== undefined) {
+        plungerPointersRef.current.delete(pointerId);
+      } else {
+        plungerKeyRef.current = false;
+      }
+      const stillHeld = plungerKeyRef.current || plungerPointersRef.current.size > 0;
+      syncInputState();
+      if (wasHeld && !stillHeld) {
+        const ev = launchPlunger(worldRef.current);
+        triggerEffectsRef.current(ev);
+      }
+    },
+    [syncInputState],
+  );
+
+  const handleCanvasPointerDown = useCallback(
+    (e: React.PointerEvent<HTMLCanvasElement>) => {
+      if (worldRef.current.gameOver || leaderboardOpen) return;
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+      const rect = e.currentTarget.getBoundingClientRect();
+      if (rect.width <= 0) return;
+      const relX = (e.clientX - rect.left) / rect.width;
+      const canLaunch = hasBallReadyToLaunch(worldRef.current);
+      const role: 'left' | 'right' | 'plunger' =
+        canLaunch && relX >= 0.78 ? 'plunger' : relX < 0.5 ? 'left' : 'right';
+
+      canvasPointerRoleRef.current.set(e.pointerId, role);
+      try {
+        e.currentTarget.setPointerCapture(e.pointerId);
+      } catch {
+        // 部分旧版 WebView 不支持显式捕获指针时忽略
+      }
+
+      if (role === 'plunger') handlePlungerDown(e.pointerId);
+      else if (role === 'left') handleSetLeft(true, e.pointerId);
+      else handleSetRight(true, e.pointerId);
+    },
+    [handlePlungerDown, handleSetLeft, handleSetRight, leaderboardOpen],
+  );
+
+  const handleCanvasPointerRelease = useCallback(
+    (e: React.PointerEvent<HTMLCanvasElement>, cancel = false) => {
+      const role = canvasPointerRoleRef.current.get(e.pointerId);
+      if (!role) return;
+      canvasPointerRoleRef.current.delete(e.pointerId);
+
+      if (role === 'plunger') {
+        if (cancel) {
+          plungerPointersRef.current.delete(e.pointerId);
+          syncInputState();
+        } else {
+          handlePlungerUp(e.pointerId);
+        }
+      } else if (role === 'left') {
+        handleSetLeft(false, e.pointerId);
+      } else {
+        handleSetRight(false, e.pointerId);
+      }
+    },
+    [handlePlungerUp, handleSetLeft, handleSetRight, syncInputState],
+  );
 
   const handleNudge = useCallback((dir: 'left' | 'right' | 'up') => {
     if (!mutedRef.current) {
@@ -362,10 +472,7 @@ export const PhoebePinballPage: React.FC = () => {
     };
 
     const onBlur = () => {
-      inputRef.current = { leftFlipper: false, rightFlipper: false, plungerHeld: false };
-      setLeftActiveUi(false);
-      setRightActiveUi(false);
-      setPlungerActiveUi(false);
+      clearAllInputs();
     };
 
     window.addEventListener('keydown', onKeyDown);
@@ -376,7 +483,41 @@ export const PhoebePinballPage: React.FC = () => {
       window.removeEventListener('keyup', onKeyUp);
       window.removeEventListener('blur', onBlur);
     };
-  }, [handleNudge, handlePlungerDown, handlePlungerUp, handleRestart, handleSetLeft, handleSetRight, leaderboardOpen]);
+  }, [clearAllInputs, handleNudge, handlePlungerDown, handlePlungerUp, handleRestart, handleSetLeft, handleSetRight, leaderboardOpen]);
+
+  const hasComboBadge = hud.combo >= 2;
+
+  // 移动端按 visualViewport 与真实元素位置动态测算球桌高度，兼容第三方浏览器工具栏显隐与底部悬浮电台
+  useEffect(() => {
+    const updateMobileFit = () => {
+      const { vw, vh } = getViewportSize();
+      if (vw >= 640) {
+        setMobileCanvasMaxH(null);
+        return;
+      }
+      const canvas = canvasRef.current;
+      if (!canvas) return;
+      const canvasDocTop = Math.max(0, canvas.getBoundingClientRect().top + window.scrollY);
+      const controlsH = controlsRef.current?.offsetHeight ?? 56;
+      // 预留按钮与球桌间距(8px) + 站内底部 RadioDock 及浏览器底栏缓冲(80px)
+      const bottomReserve = 88;
+      const available = Math.floor(vh - canvasDocTop - controlsH - bottomReserve);
+      setMobileCanvasMaxH(Math.max(240, available));
+    };
+
+    updateMobileFit();
+    const rafId = window.requestAnimationFrame(updateMobileFit);
+    const vv = window.visualViewport;
+    window.addEventListener('resize', updateMobileFit);
+    window.addEventListener('orientationchange', updateMobileFit);
+    vv?.addEventListener('resize', updateMobileFit);
+    return () => {
+      window.cancelAnimationFrame(rafId);
+      window.removeEventListener('resize', updateMobileFit);
+      window.removeEventListener('orientationchange', updateMobileFit);
+      vv?.removeEventListener('resize', updateMobileFit);
+    };
+  }, [leaderboardHidden, hasComboBadge, hud.multiballActive]);
 
   // Canvas 尺寸与渲染主循环
   useEffect(() => {
@@ -448,28 +589,30 @@ export const PhoebePinballPage: React.FC = () => {
   const nameErrorText = getPlayerNameErrorText(nameError, commonLb);
 
   return (
-    <div className="mt-6 md:mt-10">
-      {/* 顶部返回与标题栏 */}
-      <div className="page-rise flex flex-wrap items-center justify-between gap-3">
+    <div className="mt-2 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:mt-4 md:mt-8">
+      {/* 顶部返回与标题栏（移动端更紧凑，尽量让球桌与挡板同屏呈现） */}
+      <div className="page-rise flex items-center justify-between gap-2 sm:flex-wrap sm:gap-3">
         <div className="min-w-0">
           <Link
             to="/tools"
-            className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--color-ink-soft)] transition-colors hover:text-[var(--color-rose-deep)]"
+            className="inline-flex items-center gap-1 text-xs font-medium text-[var(--color-ink-soft)] transition-colors hover:text-[var(--color-rose-deep)]"
           >
             <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
             <span>{t.tools.title}</span>
           </Link>
-          <div className="mt-1.5 flex items-center gap-2.5">
-            <h1 className="font-display text-2xl font-medium text-[var(--color-ink)] sm:text-3xl md:text-4xl">
+          <div className="mt-0.5 flex items-center gap-2 sm:mt-1.5 sm:gap-2.5">
+            <h1 className="font-display truncate text-xl font-medium text-[var(--color-ink)] sm:text-3xl md:text-4xl">
               {pb.title}
             </h1>
-            <StarSparkle size={14} className="text-[var(--color-rose)]" />
+            <StarSparkle size={13} className="shrink-0 text-[var(--color-rose)]" />
           </div>
-          <p className="mt-1 text-xs text-[var(--color-ink-soft)] sm:text-sm">{pb.subtitle}</p>
+          <p className="mt-1 hidden text-xs text-[var(--color-ink-soft)] sm:block sm:text-sm">
+            {pb.subtitle}
+          </p>
         </div>
 
         {/* 右侧操作栏 */}
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
           <button
             type="button"
             onClick={handleToggleMute}
@@ -505,8 +648,15 @@ export const PhoebePinballPage: React.FC = () => {
       </div>
 
       {/* 主体：桌面左台右榜 */}
-      <div className="mt-5 grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_360px]">
-        <div className="flex flex-col items-center gap-3">
+      <div className="mt-2.5 grid items-start gap-3 sm:mt-4 sm:gap-5 xl:grid-cols-[minmax(0,1fr)_360px]">
+        <div
+          className="flex flex-col items-center gap-2 sm:gap-3 [-webkit-touch-callout:none] [&_input]:select-text"
+          onContextMenu={(e) => {
+            if ((e.target as HTMLElement).tagName !== 'INPUT') {
+              e.preventDefault();
+            }
+          }}
+        >
           {/* 常驻全网榜首横条：沿用合成芋圆子/菲比扫雷样式，完整展示冠军昵称与分数 */}
           {!leaderboardHidden && (
             <button
@@ -548,27 +698,27 @@ export const PhoebePinballPage: React.FC = () => {
             </button>
           )}
 
-          {/* 紧凑状态条：得分 / 本地最高 / 剩余球数 */}
-          <div className="grid w-full max-w-[440px] grid-cols-3 gap-2 sm:gap-2.5">
-            <div className="glass-card rounded-2xl px-3 py-2 text-center">
+          {/* 紧凑状态条：得分 / 我的最高分 / 剩余球数 */}
+          <div className="grid w-full max-w-[440px] grid-cols-3 gap-1.5 sm:gap-2.5">
+            <div className="glass-card rounded-2xl px-2.5 py-1.5 text-center sm:px-3 sm:py-2">
               <p className="text-[10px] font-medium tracking-wide text-[var(--color-ink-soft)]">
                 {pb.scoreLabel}
               </p>
-              <p className="font-countdown-num mt-0.5 text-lg font-semibold tabular-nums text-[var(--color-ink)] sm:text-xl">
+              <p className="font-countdown-num mt-0.5 text-base font-semibold tabular-nums text-[var(--color-ink)] sm:text-xl">
                 {hud.score}
               </p>
             </div>
 
-            <div className="glass-card rounded-2xl px-3 py-2 text-center">
+            <div className="glass-card rounded-2xl px-2.5 py-1.5 text-center sm:px-3 sm:py-2">
               <p className="text-[10px] font-medium tracking-wide text-[var(--color-ink-soft)]">
                 {pb.bestLabel}
               </p>
-              <p className="font-countdown-num mt-0.5 text-lg font-semibold tabular-nums text-[var(--color-rose-deep)] sm:text-xl">
+              <p className="font-countdown-num mt-0.5 text-base font-semibold tabular-nums text-[var(--color-rose-deep)] sm:text-xl">
                 {hud.bestScore}
               </p>
             </div>
 
-            <div className="glass-card flex flex-col items-center justify-center rounded-2xl px-3 py-2 text-center">
+            <div className="glass-card flex flex-col items-center justify-center rounded-2xl px-2.5 py-1.5 text-center sm:px-3 sm:py-2">
               <p className="text-[10px] font-medium tracking-wide text-[var(--color-ink-soft)]">
                 {pb.ballsLabel}
               </p>
@@ -578,7 +728,7 @@ export const PhoebePinballPage: React.FC = () => {
                     key={idx}
                     src={phoebeSrc}
                     alt=""
-                    className={`h-5 w-5 rounded-full border object-cover transition-all ${
+                    className={`h-4 w-4 rounded-full border object-cover transition-all sm:h-5 sm:w-5 ${
                       idx < hud.ballsRemaining
                         ? 'border-[var(--color-rose)] opacity-100 shadow-sm'
                         : 'border-transparent opacity-20 grayscale'
@@ -589,29 +739,39 @@ export const PhoebePinballPage: React.FC = () => {
             </div>
           </div>
 
-          {/* 倍率 / 连击 / 多球微胶囊 */}
-          <div className="flex w-full max-w-[440px] flex-wrap items-center justify-end gap-2 px-1 text-xs">
-            {hud.multiballActive && (
-              <span className="inline-flex items-center gap-1 rounded-full bg-[#fff2cf] px-2 py-0.5 text-[11px] font-semibold text-[#9c6215]">
-                <Sparkles className="h-3 w-3" aria-hidden="true" />
-                {pb.multiballBadge}
-              </span>
-            )}
-            {hud.combo >= 2 && (
-              <span className="rounded-full bg-[var(--color-rose)]/20 px-2 py-0.5 text-[11px] font-semibold text-[var(--color-rose-deep)]">
-                {pb.comboBadge(hud.combo)}
-              </span>
-            )}
-            <span className="rounded-full border border-[var(--color-rose)]/35 bg-white/75 px-2.5 py-0.5 text-[11px] font-semibold text-[var(--color-ink)]">
-              ×{hud.multiplier}
+          {/* 倍率 / 连击 / 多球微胶囊（仅占据紧凑单行） */}
+          <div className="flex w-full max-w-[440px] flex-wrap items-center justify-between gap-2 px-1 text-xs">
+            <span className="truncate text-[10px] text-[var(--color-ink-soft)] sm:hidden">
+              {isEn ? 'Tap table halves or buttons below' : '点按球桌左右或下方按钮控挡板'}
             </span>
+            <div className="ml-auto flex items-center gap-1.5 sm:gap-2">
+              {hud.multiballActive && (
+                <span className="inline-flex items-center gap-1 rounded-full bg-[#fff2cf] px-2 py-0.5 text-[11px] font-semibold text-[#9c6215]">
+                  <Sparkles className="h-3 w-3" aria-hidden="true" />
+                  {pb.multiballBadge}
+                </span>
+              )}
+              {hasComboBadge && (
+                <span className="rounded-full bg-[var(--color-rose)]/20 px-2 py-0.5 text-[11px] font-semibold text-[var(--color-rose-deep)]">
+                  {pb.comboBadge(hud.combo)}
+                </span>
+              )}
+              <span className="rounded-full border border-[var(--color-rose)]/35 bg-white/75 px-2.5 py-0.5 text-[11px] font-semibold text-[var(--color-ink)]">
+                ×{hud.multiplier}
+              </span>
+            </div>
           </div>
 
-          {/* Canvas 球桌 */}
-          <div className="relative w-full max-w-[440px] select-none">
+          {/* Canvas 球桌：手机端按可视高度自动等比缩放，确保球桌与底部按键尽量同屏呈现 */}
+          <div className="relative flex w-full max-w-[440px] justify-center select-none">
             <canvas
               ref={canvasRef}
-              className="block aspect-[440/720] w-full touch-none rounded-[2rem] shadow-[0_24px_56px_-24px_rgba(148,96,118,0.42)]"
+              onPointerDown={handleCanvasPointerDown}
+              onPointerUp={(e) => handleCanvasPointerRelease(e)}
+              onPointerCancel={(e) => handleCanvasPointerRelease(e, true)}
+              onLostPointerCapture={(e) => handleCanvasPointerRelease(e, true)}
+              style={mobileCanvasMaxH ? { maxHeight: `${mobileCanvasMaxH}px` } : undefined}
+              className="block aspect-[440/720] max-h-[min(calc(100svh-22rem),calc(100vh-22rem))] min-h-[240px] w-auto max-w-full touch-none rounded-[2rem] shadow-[0_24px_56px_-24px_rgba(148,96,118,0.42)] [-webkit-touch-callout:none] sm:max-h-none sm:min-h-0 sm:w-full"
               aria-label={pb.title}
             />
 
@@ -715,26 +875,36 @@ export const PhoebePinballPage: React.FC = () => {
             )}
           </div>
 
-          {/* 触控/快捷操作区（手机大拇指 & 鼠标点按友好） */}
-          <div className="grid w-full max-w-[440px] grid-cols-[1fr_auto_1fr] gap-2.5 select-none">
+          {/* 触控/快捷操作区（支持多指并发按压，避免滑移误释放） */}
+          <div
+            ref={controlsRef}
+            className="grid w-full max-w-[440px] grid-cols-[1fr_auto_1fr] gap-2 select-none sm:gap-2.5"
+          >
             <button
               type="button"
               onPointerDown={(e) => {
-                e.currentTarget.setPointerCapture?.(e.pointerId);
-                handleSetLeft(true);
+                try {
+                  e.currentTarget.setPointerCapture(e.pointerId);
+                } catch {
+                  // 忽略部分旧版 WebView 捕获异常
+                }
+                handleSetLeft(true, e.pointerId);
               }}
-              onPointerUp={() => handleSetLeft(false)}
-              onPointerCancel={() => handleSetLeft(false)}
-              onPointerLeave={() => handleSetLeft(false)}
-              style={{ touchAction: 'manipulation' }}
-              className={`inline-flex h-14 cursor-pointer flex-col items-center justify-center rounded-2xl border text-sm font-semibold transition-all ${
+              onPointerUp={(e) => handleSetLeft(false, e.pointerId)}
+              onPointerCancel={(e) => handleSetLeft(false, e.pointerId)}
+              onLostPointerCapture={(e) => handleSetLeft(false, e.pointerId)}
+              className={`inline-flex h-14 cursor-pointer touch-none flex-col items-center justify-center rounded-2xl border text-sm font-semibold transition-all [-webkit-touch-callout:none] ${
                 leftActiveUi
                   ? 'translate-y-0.5 border-[var(--color-rose-deep)] bg-[linear-gradient(135deg,#e8a4bd_0%,#c97595_100%)] text-white shadow-inner'
                   : 'border-[var(--color-rose)]/40 bg-white/85 text-[var(--color-ink)] shadow-sm hover:bg-white'
               }`}
             >
               <span>{pb.controls.leftFlipper}</span>
-              <span className={`text-[10px] font-normal ${leftActiveUi ? 'text-white/80' : 'text-[var(--color-ink-soft)]'}`}>
+              <span
+                className={`hidden text-[10px] font-normal md:inline ${
+                  leftActiveUi ? 'text-white/80' : 'text-[var(--color-ink-soft)]'
+                }`}
+              >
                 Z / ←
               </span>
             </button>
@@ -743,20 +913,34 @@ export const PhoebePinballPage: React.FC = () => {
               <button
                 type="button"
                 onPointerDown={(e) => {
-                  e.currentTarget.setPointerCapture?.(e.pointerId);
-                  handlePlungerDown();
+                  try {
+                    e.currentTarget.setPointerCapture(e.pointerId);
+                  } catch {
+                    // 忽略部分旧版 WebView 捕获异常
+                  }
+                  handlePlungerDown(e.pointerId);
                 }}
-                onPointerUp={handlePlungerUp}
-                onPointerCancel={handlePlungerUp}
-                style={{ touchAction: 'manipulation' }}
-                className={`inline-flex h-14 min-w-[96px] cursor-pointer flex-col items-center justify-center rounded-2xl border px-3 text-sm font-semibold transition-all ${
+                onPointerUp={(e) => handlePlungerUp(e.pointerId)}
+                onPointerCancel={(e) => {
+                  plungerPointersRef.current.delete(e.pointerId);
+                  syncInputState();
+                }}
+                onLostPointerCapture={(e) => {
+                  plungerPointersRef.current.delete(e.pointerId);
+                  syncInputState();
+                }}
+                className={`inline-flex h-14 min-w-[96px] cursor-pointer touch-none flex-col items-center justify-center rounded-2xl border px-3 text-sm font-semibold transition-all [-webkit-touch-callout:none] ${
                   plungerActiveUi
                     ? 'scale-95 border-[#c98e38] bg-[linear-gradient(135deg,#f6d288_0%,#d49a42_100%)] text-white shadow-inner'
                     : 'border-[#e6be73] bg-[#fff7e2] text-[#9a6318] shadow-sm hover:bg-[#ffefc8]'
                 }`}
               >
                 <span>{pb.controls.launch}</span>
-                <span className={`text-[10px] font-normal ${plungerActiveUi ? 'text-white/85' : 'text-[#9a6318]/75'}`}>
+                <span
+                  className={`hidden text-[10px] font-normal md:inline ${
+                    plungerActiveUi ? 'text-white/85' : 'text-[#9a6318]/75'
+                  }`}
+                >
                   Space
                 </span>
               </button>
@@ -765,42 +949,48 @@ export const PhoebePinballPage: React.FC = () => {
                 type="button"
                 onClick={() => handleNudge('up')}
                 disabled={hud.tilted}
-                style={{ touchAction: 'manipulation' }}
-                className={`inline-flex h-14 min-w-[96px] cursor-pointer flex-col items-center justify-center rounded-2xl border px-3 text-sm font-semibold transition-all disabled:opacity-50 ${
+                className={`inline-flex h-14 min-w-[96px] cursor-pointer touch-manipulation flex-col items-center justify-center rounded-2xl border px-3 text-sm font-semibold transition-all disabled:opacity-50 [-webkit-touch-callout:none] ${
                   hud.tilted
                     ? 'border-[#d96b88] bg-[#ffeef2] text-[#c43e61]'
                     : 'border-[var(--color-violet)]/45 bg-[rgba(247,238,245,0.9)] text-[var(--color-ink-soft)] shadow-sm hover:bg-white'
                 }`}
               >
                 <span>{hud.tilted ? 'TILT' : pb.controls.nudge}</span>
-                <span className="text-[10px] font-normal opacity-75">X / ↑</span>
+                <span className="hidden text-[10px] font-normal opacity-75 md:inline">X / ↑</span>
               </button>
             )}
 
             <button
               type="button"
               onPointerDown={(e) => {
-                e.currentTarget.setPointerCapture?.(e.pointerId);
-                handleSetRight(true);
+                try {
+                  e.currentTarget.setPointerCapture(e.pointerId);
+                } catch {
+                  // 忽略部分旧版 WebView 捕获异常
+                }
+                handleSetRight(true, e.pointerId);
               }}
-              onPointerUp={() => handleSetRight(false)}
-              onPointerCancel={() => handleSetRight(false)}
-              onPointerLeave={() => handleSetRight(false)}
-              style={{ touchAction: 'manipulation' }}
-              className={`inline-flex h-14 cursor-pointer flex-col items-center justify-center rounded-2xl border text-sm font-semibold transition-all ${
+              onPointerUp={(e) => handleSetRight(false, e.pointerId)}
+              onPointerCancel={(e) => handleSetRight(false, e.pointerId)}
+              onLostPointerCapture={(e) => handleSetRight(false, e.pointerId)}
+              className={`inline-flex h-14 cursor-pointer touch-none flex-col items-center justify-center rounded-2xl border text-sm font-semibold transition-all [-webkit-touch-callout:none] ${
                 rightActiveUi
                   ? 'translate-y-0.5 border-[var(--color-rose-deep)] bg-[linear-gradient(135deg,#e8a4bd_0%,#c97595_100%)] text-white shadow-inner'
                   : 'border-[var(--color-rose)]/40 bg-white/85 text-[var(--color-ink)] shadow-sm hover:bg-white'
               }`}
             >
               <span>{pb.controls.rightFlipper}</span>
-              <span className={`text-[10px] font-normal ${rightActiveUi ? 'text-white/80' : 'text-[var(--color-ink-soft)]'}`}>
+              <span
+                className={`hidden text-[10px] font-normal md:inline ${
+                  rightActiveUi ? 'text-white/80' : 'text-[var(--color-ink-soft)]'
+                }`}
+              >
                 C / →
               </span>
             </button>
           </div>
 
-          <p className="max-w-[420px] text-center text-[11px] leading-relaxed text-[var(--color-ink-soft)]">
+          <p className="hidden max-w-[420px] text-center text-[11px] leading-relaxed text-[var(--color-ink-soft)] md:block">
             {pb.tipText}
           </p>
         </div>
