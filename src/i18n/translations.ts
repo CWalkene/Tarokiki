@@ -788,7 +788,7 @@ export const TRANSLATIONS: Record<Locale, TranslationDictionary> = {
       newRecord: '刷新本地纪录',
       statsSummary: (maxCombo, clearedSets) =>
         `最高 ${maxCombo} 连击 · 集齐 ${clearedSets} 套芋圆子`,
-      tipText: 'Z / ← 左挡板 · C / → 右挡板 · Space 蓄力发球 · X / ↑ 脱离卡死（挡板按键可移灯）',
+      tipText: 'Z / ← 左挡板 · C / → 右挡板 · Space 蓄力发球 · X / ↑ 脱离卡死',
       controls: {
         leftFlipper: '左挡板',
         rightFlipper: '右挡板',
@@ -1385,7 +1385,7 @@ export const TRANSLATIONS: Record<Locale, TranslationDictionary> = {
       newRecord: 'New Local Best',
       statsSummary: (maxCombo, clearedSets) =>
         `Max ${maxCombo} combo · ${clearedSets} target sets cleared`,
-      tipText: 'Z / ← Left flipper · C / → Right flipper · Space Plunge · X / ↑ Unstuck (flippers shift lanes)',
+      tipText: 'Z / ← Left flipper · C / → Right flipper · Space Plunge · X / ↑ Unstuck',
       controls: {
         leftFlipper: 'Left',
         rightFlipper: 'Right',
