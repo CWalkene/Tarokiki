@@ -566,12 +566,66 @@ export const PhoebePinballPage: React.FC = () => {
 
   const topEntry = leaderboardEntries[0] ?? null;
   const nameErrorText = getPlayerNameErrorText(nameError, commonLb);
+  // 按各断点扣除顶栏/标题/HUD/底部提示高度后的球桌最大宽度，确保各端均无需下滑
+  const canvasMaxWidthClass = leaderboardHidden
+    ? 'max-w-[min(420px,calc((100svh-212px-env(safe-area-inset-top,0px)-env(safe-area-inset-bottom,0px))*440/720))] sm:max-w-[min(440px,calc((100dvh-218px)*440/720))] md:max-w-[min(440px,calc((100dvh-252px)*440/720))] lg:max-w-none'
+    : 'max-w-[min(420px,calc((100svh-252px-env(safe-area-inset-top,0px)-env(safe-area-inset-bottom,0px))*440/720))] sm:max-w-[min(440px,calc((100dvh-258px)*440/720))] md:max-w-[min(440px,calc((100dvh-292px)*440/720))] lg:max-w-none';
+  // lg+ 直接把显式宽度加在左栏上，避免 w-auto flex 容器下 aspect-ratio canvas 出现浏览器差异
+  const desktopLeftColWidthClass = leaderboardHidden
+    ? 'lg:w-[min(440px,calc((100dvh-186px)*440/720))]'
+    : 'lg:w-[min(440px,calc((100dvh-248px)*440/720))]';
+  // 榜首横条与窄屏状态条跟随球桌宽度对齐（超矮屏保留 268px 最小可读宽度，避免三格文字挤压）
+  const hudAlignedWidthClass = leaderboardHidden
+    ? 'max-w-[max(268px,min(420px,calc((100svh-212px-env(safe-area-inset-top,0px)-env(safe-area-inset-bottom,0px))*440/720)))] sm:max-w-[min(440px,calc((100dvh-218px)*440/720))] md:max-w-[min(440px,calc((100dvh-252px)*440/720))] lg:max-w-none'
+    : 'max-w-[max(268px,min(420px,calc((100svh-252px-env(safe-area-inset-top,0px)-env(safe-area-inset-bottom,0px))*440/720)))] sm:max-w-[min(440px,calc((100dvh-258px)*440/720))] md:max-w-[min(440px,calc((100dvh-292px)*440/720))] lg:max-w-none';
+
+  const statusCardsContent = (
+    <>
+      <div className="glass-card flex flex-col items-center justify-center rounded-2xl px-2 py-1 text-center sm:px-3 sm:py-1.5 lg:h-[52px] lg:py-0">
+        <p className="text-[10px] font-medium leading-tight tracking-wide text-[var(--color-ink-soft)]">
+          {pb.scoreLabel}
+        </p>
+        <p className="font-countdown-num mt-0.5 text-base font-semibold leading-none tabular-nums text-[var(--color-ink)] sm:text-lg">
+          {hud.score}
+        </p>
+      </div>
+
+      <div className="glass-card flex flex-col items-center justify-center rounded-2xl px-2 py-1 text-center sm:px-3 sm:py-1.5 lg:h-[52px] lg:py-0">
+        <p className="text-[10px] font-medium leading-tight tracking-wide text-[var(--color-ink-soft)]">
+          {pb.bestLabel}
+        </p>
+        <p className="font-countdown-num mt-0.5 text-base font-semibold leading-none tabular-nums text-[var(--color-rose-deep)] sm:text-lg">
+          {hud.bestScore}
+        </p>
+      </div>
+
+      <div className="glass-card flex flex-col items-center justify-center rounded-2xl px-2 py-1 text-center sm:px-3 sm:py-1.5 lg:h-[52px] lg:py-0">
+        <p className="text-[10px] font-medium leading-tight tracking-wide text-[var(--color-ink-soft)]">
+          {pb.ballsLabel}
+        </p>
+        <div className="mt-0.5 flex items-center justify-center gap-1">
+          {Array.from({ length: INITIAL_BALLS }).map((_, idx) => (
+            <img
+              key={idx}
+              src={phoebeSrc}
+              alt=""
+              className={`h-4 w-4 rounded-full border object-cover transition-all sm:h-[18px] sm:w-[18px] ${
+                idx < hud.ballsRemaining
+                  ? 'border-[var(--color-rose)] opacity-100 shadow-sm'
+                  : 'border-transparent opacity-20 grayscale'
+              }`}
+            />
+          ))}
+        </div>
+      </div>
+    </>
+  );
 
   return (
-    <div className="mt-1.5 pb-[max(0.5rem,env(safe-area-inset-bottom))] sm:mt-4 md:mt-8">
-      {/* 顶部返回与标题栏（移动端合并为单行，腾出更多垂直空间给球桌） */}
-      <div className="page-rise flex items-center justify-between gap-2 sm:flex-wrap sm:gap-3">
-        <div className="flex min-w-0 items-center gap-2 sm:block">
+    <div className="mt-1.5 pb-[max(0.5rem,env(safe-area-inset-bottom))] sm:mt-2.5 md:mt-3 md:pb-3">
+      {/* 顶部返回与标题栏（全端紧凑单行，最大限度把垂直高度留给球桌） */}
+      <div className="page-rise flex items-center justify-between gap-2 sm:gap-3">
+        <div className="flex min-w-0 items-center gap-2 sm:gap-3">
           <Link
             to="/tools"
             aria-label={t.tools.title}
@@ -580,15 +634,19 @@ export const PhoebePinballPage: React.FC = () => {
             <ArrowLeft className="h-4 w-4 sm:h-3.5 sm:w-3.5" aria-hidden="true" />
             <span className="hidden sm:inline">{t.tools.title}</span>
           </Link>
-          <div className="flex min-w-0 items-center gap-1.5 sm:mt-1.5 sm:gap-2.5">
-            <h1 className="font-display truncate text-xl font-medium text-[var(--color-ink)] sm:text-3xl md:text-4xl">
+          <span
+            aria-hidden="true"
+            className="hidden h-4 w-px shrink-0 bg-[var(--color-line)] sm:inline-block"
+          />
+          <div className="flex min-w-0 items-center gap-1.5 sm:gap-2">
+            <h1 className="font-display shrink-0 text-xl font-medium text-[var(--color-ink)] sm:text-2xl md:text-[26px]">
               {pb.title}
             </h1>
             <StarSparkle size={13} className="shrink-0 text-[var(--color-rose)]" />
+            <p className="hidden truncate pl-1 text-xs text-[var(--color-ink-soft)] lg:block">
+              {pb.subtitle}
+            </p>
           </div>
-          <p className="mt-1 hidden text-xs text-[var(--color-ink-soft)] sm:block sm:text-sm">
-            {pb.subtitle}
-          </p>
         </div>
 
         {/* 右侧操作栏 */}
@@ -627,30 +685,31 @@ export const PhoebePinballPage: React.FC = () => {
         </div>
       </div>
 
-      {/* 主体：桌面左台右榜 */}
-      <div className="mt-1.5 grid items-start gap-3 sm:mt-4 sm:gap-5 xl:grid-cols-[minmax(0,1fr)_360px]">
+      {/* 主体：窄屏单列等宽居中；lg 双栏居中；xl+ 游戏区严格居中、右栏贴容器右沿（与合成芋圆子一致）且三线齐平 */}
+      <div className="mt-1.5 flex flex-col items-center gap-1.5 sm:mt-2 sm:gap-2 md:mt-3 lg:flex-row lg:items-stretch lg:justify-center lg:gap-6 xl:relative xl:block">
+        {/* 左栏：榜首横条 + 弹球桌（决定 lg+ 双栏基准高度，xl+ 严格居中） */}
         <div
-          className="flex flex-col items-center gap-1.5 sm:gap-3 [-webkit-touch-callout:none] [&_input]:select-text"
+          className={`flex w-full shrink-0 flex-col items-center gap-1.5 sm:gap-2 lg:gap-2.5 xl:mx-auto [-webkit-touch-callout:none] [&_input]:select-text ${desktopLeftColWidthClass}`}
           onContextMenu={(e) => {
             if ((e.target as HTMLElement).tagName !== 'INPUT') {
               e.preventDefault();
             }
           }}
         >
-          {/* 常驻全网榜首横条：沿用合成芋圆子/菲比扫雷样式，完整展示冠军昵称与分数 */}
+          {/* 常驻全网榜首横条：lg+ 统一 52px 高与 rounded-2xl，与右栏状态条齐平呼应 */}
           {!leaderboardHidden && (
             <button
               type="button"
               onClick={handleTopCardClick}
               aria-label={pb.leaderboard.title}
-              className="page-rise group flex w-full max-w-[440px] cursor-pointer items-center justify-between gap-2.5 rounded-full border border-[#e6be73]/45 bg-[linear-gradient(90deg,rgba(255,248,232,0.88)_0%,rgba(255,252,246,0.84)_100%)] px-3.5 py-1.5 text-left shadow-[0_6px_18px_-12px_rgba(181,116,26,0.35)] backdrop-blur-sm transition-colors [--page-rise-delay:95ms] hover:border-[#d49a42]/70"
+              className={`page-rise group mx-auto flex min-h-[36px] w-full cursor-pointer items-center justify-between gap-2.5 rounded-full border border-[#e6be73]/45 bg-[linear-gradient(90deg,rgba(255,248,232,0.88)_0%,rgba(255,252,246,0.84)_100%)] px-3.5 py-1.5 text-left shadow-[0_6px_18px_-12px_rgba(181,116,26,0.35)] backdrop-blur-sm transition-colors [--page-rise-delay:95ms] hover:border-[#d49a42]/70 lg:mx-0 lg:h-[52px] lg:rounded-2xl lg:px-4 ${hudAlignedWidthClass}`}
             >
               <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[#fff1cc]/90 px-2 py-0.5 text-[11px] font-semibold tracking-wide text-[#b5741a]">
                 <Crown className="h-3 w-3 shrink-0" aria-hidden="true" />
                 <span>{pb.topLabel}</span>
               </span>
 
-              <bdi className="min-w-0 flex-1 truncate text-xs font-medium text-[var(--color-ink)]">
+              <bdi className="min-w-0 flex-1 truncate text-xs font-medium text-[var(--color-ink)] lg:text-[13px]">
                 {topEntry ? (
                   topEntry.displayName
                 ) : (
@@ -666,7 +725,7 @@ export const PhoebePinballPage: React.FC = () => {
 
               <span className="inline-flex shrink-0 items-center gap-1">
                 {topEntry && (
-                  <span className="font-countdown-num text-sm font-semibold leading-none tabular-nums text-[#b5741a] sm:text-[15px]">
+                  <span className="font-countdown-num text-sm font-semibold leading-none tabular-nums text-[#b5741a] sm:text-[15px] lg:text-base">
                     {topEntry.score}
                   </span>
                 )}
@@ -678,55 +737,14 @@ export const PhoebePinballPage: React.FC = () => {
             </button>
           )}
 
-          {/* 紧凑状态条：得分 / 我的最高分 / 剩余球数 */}
-          <div className="page-rise grid w-full max-w-[380px] grid-cols-3 gap-1.5 [--page-rise-delay:120ms] sm:max-w-[440px] sm:gap-2.5">
-            <div className="glass-card rounded-2xl px-2 py-1 text-center sm:px-3 sm:py-2">
-              <p className="text-[10px] font-medium tracking-wide text-[var(--color-ink-soft)]">
-                {pb.scoreLabel}
-              </p>
-              <p className="font-countdown-num mt-0.5 text-base font-semibold tabular-nums text-[var(--color-ink)] sm:text-xl">
-                {hud.score}
-              </p>
-            </div>
-
-            <div className="glass-card rounded-2xl px-2 py-1 text-center sm:px-3 sm:py-2">
-              <p className="text-[10px] font-medium tracking-wide text-[var(--color-ink-soft)]">
-                {pb.bestLabel}
-              </p>
-              <p className="font-countdown-num mt-0.5 text-base font-semibold tabular-nums text-[var(--color-rose-deep)] sm:text-xl">
-                {hud.bestScore}
-              </p>
-            </div>
-
-            <div className="glass-card flex flex-col items-center justify-center rounded-2xl px-2 py-1 text-center sm:px-3 sm:py-2">
-              <p className="text-[10px] font-medium tracking-wide text-[var(--color-ink-soft)]">
-                {pb.ballsLabel}
-              </p>
-              <div className="mt-0.5 flex items-center justify-center gap-1 sm:mt-1">
-                {Array.from({ length: INITIAL_BALLS }).map((_, idx) => (
-                  <img
-                    key={idx}
-                    src={phoebeSrc}
-                    alt=""
-                    className={`h-4 w-4 rounded-full border object-cover transition-all sm:h-5 sm:w-5 ${
-                      idx < hud.ballsRemaining
-                        ? 'border-[var(--color-rose)] opacity-100 shadow-sm'
-                        : 'border-transparent opacity-20 grayscale'
-                    }`}
-                  />
-                ))}
-              </div>
-            </div>
+          {/* 窄屏状态条：位于榜首横条与球桌之间，与上下元素同宽 */}
+          <div
+            className={`page-rise mx-auto grid w-full grid-cols-3 gap-1.5 [--page-rise-delay:120ms] sm:gap-2 lg:hidden ${hudAlignedWidthClass}`}
+          >
+            {statusCardsContent}
           </div>
 
-          {/* Canvas 球桌：移动端扣除顶部胶囊/页内栏与提示文案后按 svh 等比缩放，确保首屏完整可见 */}
-          <div
-            className={`page-rise relative mx-auto w-full select-none [--page-rise-delay:160ms] sm:max-w-[440px] ${
-              leaderboardHidden
-                ? 'max-w-[min(420px,calc((100svh-186px-env(safe-area-inset-top,0px)-env(safe-area-inset-bottom,0px))*440/720))]'
-                : 'max-w-[min(420px,calc((100svh-224px-env(safe-area-inset-top,0px)-env(safe-area-inset-bottom,0px))*440/720))]'
-            }`}
-          >
+          <div className={`page-rise relative mx-auto w-full select-none [--page-rise-delay:160ms] lg:mx-0 ${canvasMaxWidthClass}`}>
             {/* 左上角：倍率 / 连击 / 多球微胶囊 */}
             <div className="pointer-events-none absolute top-2.5 left-2.5 z-10 flex flex-wrap items-center gap-1.5 text-xs">
               <span className="rounded-full border border-[var(--color-rose)]/40 bg-white/85 px-2 py-0.5 text-[11px] font-semibold text-[var(--color-ink)] shadow-sm backdrop-blur-xs">
@@ -891,28 +909,36 @@ export const PhoebePinballPage: React.FC = () => {
                 ? 'Tap left / right half for flippers'
                 : '按住左 / 右半边控制挡板'}
           </p>
-
-          <p className="page-rise hidden max-w-[420px] text-center text-[11px] leading-relaxed text-[var(--color-ink-soft)] [--page-rise-delay:190ms] md:block">
-            {pb.tipText}
-          </p>
         </div>
 
-        {/* 桌面右栏：全网排行榜 */}
-        {!leaderboardHidden && (
-          <aside className="page-rise hidden [--page-rise-delay:190ms] xl:sticky xl:top-24 xl:block">
-            <PinballLeaderboardPanel
-              status={leaderboardStatus}
-              entries={leaderboardEntries}
-              playerName={playerName}
-              playerStanding={playerStanding}
-              onSavePlayerName={handleSavePlayerName}
-              onRefresh={() => refreshLeaderboard()}
-              readOnlyNotice={leaderboardReadOnlyNotice}
-              className="max-h-[calc(100dvh-7.5rem)]"
-            />
-          </aside>
-        )}
+        {/* 右栏（lg+）：xl+ 贴容器右沿并与顶部操作栏对齐，顶边/中缝/底边均与左栏严丝合缝 */}
+        <aside className="relative hidden shrink-0 lg:block lg:w-[288px] xl:absolute xl:inset-y-0 xl:right-0 xl:w-[316px]">
+          <div className="flex flex-col gap-2.5 lg:absolute lg:inset-0">
+            <div className="page-rise grid shrink-0 grid-cols-3 gap-2 [--page-rise-delay:120ms]">
+              {statusCardsContent}
+            </div>
+            {!leaderboardHidden && (
+              <div className="page-rise hidden min-h-0 flex-1 [--page-rise-delay:190ms] xl:flex xl:flex-col">
+                <PinballLeaderboardPanel
+                  status={leaderboardStatus}
+                  entries={leaderboardEntries}
+                  playerName={playerName}
+                  playerStanding={playerStanding}
+                  onSavePlayerName={handleSavePlayerName}
+                  onRefresh={() => refreshLeaderboard()}
+                  readOnlyNotice={leaderboardReadOnlyNotice}
+                  className="min-h-0 flex-1"
+                />
+              </div>
+            )}
+          </div>
+        </aside>
       </div>
+
+      {/* 底部轻盈操作提示（平板与桌面端通栏居中，不破坏双栏顶底齐平） */}
+      <p className="page-rise mt-2 hidden text-center text-[11px] leading-relaxed text-[var(--color-ink-soft)] [--page-rise-delay:210ms] md:block lg:mt-2.5">
+        {pb.tipText}
+      </p>
 
       {/* 窄屏弹窗排行榜 */}
       {!leaderboardHidden && (
