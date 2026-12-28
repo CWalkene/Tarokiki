@@ -596,32 +596,44 @@ export const MergeTarokikiPage: React.FC = () => {
   const highestCfg = getTierConfig(hud.highestTier);
   const topEntry = leaderboardEntries[0] ?? null;
   const gameOverNameErrorText = getPlayerNameErrorText(nameError, t.mergeTarokiki.leaderboard);
+  // 按各断点扣除刊头/顶栏/HUD 高度后保持榜首/计分条/罐子等宽对齐（超矮屏保留 296px 可读宽度）
+  const mergeCanvasWidthClass = leaderboardHidden
+    ? 'max-w-[min(400px,calc((100svh-238px-env(safe-area-inset-top,0px)-env(safe-area-inset-bottom,0px))*400/560))] sm:max-w-[min(400px,calc((100dvh-250px)*400/560))] md:max-w-[min(400px,calc((100dvh-230px)*400/560))]'
+    : 'max-w-[min(400px,calc((100svh-280px-env(safe-area-inset-top,0px)-env(safe-area-inset-bottom,0px))*400/560))] sm:max-w-[min(400px,calc((100dvh-292px)*400/560))] md:max-w-[min(400px,calc((100dvh-272px)*400/560))]';
+  const mergeHudWidthClass = leaderboardHidden
+    ? 'max-w-[max(296px,min(400px,calc((100svh-238px-env(safe-area-inset-top,0px)-env(safe-area-inset-bottom,0px))*400/560)))] sm:max-w-[min(400px,calc((100dvh-250px)*400/560))] md:max-w-[min(400px,calc((100dvh-230px)*400/560))]'
+    : 'max-w-[max(296px,min(400px,calc((100svh-280px-env(safe-area-inset-top,0px)-env(safe-area-inset-bottom,0px))*400/560)))] sm:max-w-[min(400px,calc((100dvh-292px)*400/560))] md:max-w-[min(400px,calc((100dvh-272px)*400/560))]';
 
   return (
-    <div className="relative z-10 flex flex-1 flex-col pt-3 pb-[calc(5.25rem+env(safe-area-inset-bottom,0px))] md:pt-7 md:pb-12">
-      {/* 顶部返回与快捷控制 */}
-      <div className="page-rise flex select-none items-center justify-between gap-2 [-webkit-touch-callout:none] [-webkit-user-select:none] [&_*]:select-none [&_*]:[-webkit-touch-callout:none] [&_*]:[-webkit-user-select:none]">
-        <Link
-          to="/tools"
-          className="glass-card inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-3.5 py-2 text-xs font-medium text-[var(--color-ink-soft)] transition-all hover:-translate-x-0.5 hover:text-[var(--color-ink)] sm:px-4 sm:text-[13px]"
-        >
-          <ArrowLeft className="h-3.5 w-3.5 shrink-0 text-[var(--color-rose-deep)]" />
-          <span>{t.common.backToTools}</span>
-        </Link>
+    <div className="relative z-10 flex flex-1 flex-col pt-1.5 pb-[max(0.75rem,env(safe-area-inset-bottom,0px))] sm:pt-2.5 md:pt-3 md:pb-4">
+      {/* 顶部返回与标题栏（移动端左靠紧致单行；sm+ 三列等分实现「左返回 / 中标题 / 右控制」严格对称） */}
+      <div className="page-rise flex select-none items-center justify-between gap-2 sm:grid sm:grid-cols-[1fr_auto_1fr] sm:gap-3 [-webkit-touch-callout:none] [-webkit-user-select:none] [&_*]:select-none [&_*]:[-webkit-touch-callout:none] [&_*]:[-webkit-user-select:none]">
+        <div className="flex min-w-0 items-center gap-2 sm:justify-self-start">
+          <Link
+            to="/tools"
+            aria-label={t.common.backToTools}
+            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-[var(--color-ink-soft)] transition-colors hover:bg-[var(--color-rose)]/12 hover:text-[var(--color-rose-deep)] sm:h-auto sm:w-auto sm:justify-start sm:gap-1 sm:rounded-none sm:text-xs sm:font-medium sm:hover:bg-transparent"
+          >
+            <ArrowLeft className="h-4 w-4 sm:h-3.5 sm:w-3.5" aria-hidden="true" />
+            <span className="hidden sm:inline">{t.common.backToTools}</span>
+          </Link>
+          <div className="flex min-w-0 items-center gap-1.5 sm:hidden">
+            <h1 className="font-display shrink-0 text-xl font-medium text-[var(--color-ink)]">
+              {t.mergeTarokiki.title}
+            </h1>
+            <StarSparkle size={13} className="shrink-0 text-[var(--color-rose)]" />
+          </div>
+        </div>
 
-        <div className="flex items-center gap-2">
-          {!leaderboardHidden && (
-            <button
-              type="button"
-              onClick={handleOpenLeaderboard}
-              aria-label={t.mergeTarokiki.leaderboard.title}
-              title={t.mergeTarokiki.leaderboard.title}
-              className="glass-card inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-full px-3 text-xs font-medium text-[var(--color-ink-soft)] transition-all hover:text-[var(--color-rose-deep)] sm:px-3.5 xl:hidden"
-            >
-              <Trophy className="h-3.5 w-3.5 text-[#d49a42]" />
-              <span className="hidden sm:inline">{t.mergeTarokiki.leaderboard.button}</span>
-            </button>
-          )}
+        <div className="hidden items-center gap-2 sm:flex sm:justify-self-center">
+          <StarSparkle size={13} className="shrink-0 text-[var(--color-rose)]" />
+          <h1 className="font-display whitespace-nowrap text-2xl font-medium text-[var(--color-ink)] md:text-[26px]">
+            {t.mergeTarokiki.title}
+          </h1>
+          <StarSparkle size={13} className="shrink-0 text-[var(--color-rose)]" />
+        </div>
+
+        <div className="flex shrink-0 items-center gap-1.5 sm:gap-2 sm:justify-self-end">
           <button
             type="button"
             onClick={toggleMute}
@@ -634,38 +646,42 @@ export const MergeTarokikiPage: React.FC = () => {
           <button
             type="button"
             onClick={handleRestart}
-            className="glass-card inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-full px-3.5 text-xs font-medium text-[var(--color-ink-soft)] transition-all hover:text-[var(--color-rose-deep)] sm:px-4"
+            aria-label={t.mergeTarokiki.restart}
+            title={t.mergeTarokiki.restart}
+            className="glass-card inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-full px-3 text-xs font-medium text-[var(--color-ink-soft)] transition-all hover:text-[var(--color-rose-deep)] sm:px-3.5"
           >
             <RotateCcw className="h-3.5 w-3.5" />
-            <span>{t.mergeTarokiki.restart}</span>
+            <span className="hidden sm:inline">{t.mergeTarokiki.restart}</span>
           </button>
+          {!leaderboardHidden && (
+            <button
+              type="button"
+              onClick={handleOpenLeaderboard}
+              aria-label={t.mergeTarokiki.leaderboard.title}
+              title={t.mergeTarokiki.leaderboard.title}
+              className="glass-card inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-full px-3 text-xs font-medium text-[var(--color-rose-deep)] transition-all hover:bg-white/90 sm:px-3.5 xl:hidden"
+            >
+              <Trophy className="h-3.5 w-3.5 text-[#d49a42]" />
+              <span className="hidden sm:inline">{t.mergeTarokiki.leaderboard.button}</span>
+            </button>
+          )}
         </div>
       </div>
 
-      {/* 游戏主体始终保持页面正中；宽屏时排行榜贴右侧对齐页眉右沿 */}
+      {/* 游戏主体始终保持页面正中；宽屏时排行榜贴右侧并与左侧顶底齐平 */}
       <section
         aria-label={t.mergeTarokiki.title}
-        className="mx-auto mt-2.5 flex w-full flex-1 flex-col items-center sm:mt-4 md:mt-5"
+        className="mx-auto mt-2 flex w-full flex-1 flex-col items-center sm:mt-2.5 md:mt-3"
       >
-        <header className="page-rise select-none text-center [-webkit-touch-callout:none] [-webkit-user-select:none] [--page-rise-delay:60ms] [&_*]:select-none [&_*]:[-webkit-touch-callout:none] [&_*]:[-webkit-user-select:none]">
-          <p className="eyebrow inline-flex items-center gap-2">
-            <StarSparkle size={12} className="text-[var(--color-rose)]" />
-            <span>{t.mergeTarokiki.eyebrow}</span>
-          </p>
-          <h1 className="font-display page-title mt-0.5 text-[26px] font-medium text-[var(--color-ink)] sm:mt-1 sm:text-4xl">
-            {t.mergeTarokiki.title}
-          </h1>
-        </header>
-
-        <div className="relative mt-2.5 flex w-full justify-center sm:mt-3.5 xl:mt-4">
-          <div className="flex w-full max-w-[400px] select-none flex-col items-center [-webkit-touch-callout:none] [-webkit-user-select:none] [&_*]:select-none [&_*]:[-webkit-touch-callout:none] [&_*]:[-webkit-user-select:none] [&_input]:select-text [&_input]:[-webkit-touch-callout:default] [&_input]:[-webkit-user-select:text]">
-            {/* 常驻全网榜首横条：完整展示冠军昵称与分数，不挤压下方计分卡 */}
+        <div className="relative flex w-full justify-center">
+          <div className="flex w-full select-none flex-col items-center [-webkit-touch-callout:none] [-webkit-user-select:none] [&_*]:select-none [&_*]:[-webkit-touch-callout:none] [&_*]:[-webkit-user-select:none] [&_input]:select-text [&_input]:[-webkit-touch-callout:default] [&_input]:[-webkit-user-select:text]">
+            {/* 常驻全网榜首横条：与计分条、罐子等宽对齐 */}
             {!leaderboardHidden && (
             <button
               type="button"
               onClick={handleTopCardClick}
               aria-label={t.mergeTarokiki.leaderboard.title}
-              className="page-rise group mb-2 flex w-full cursor-pointer items-center justify-between gap-2.5 rounded-full border border-[#e6be73]/45 bg-[linear-gradient(90deg,rgba(255,248,232,0.88)_0%,rgba(255,252,246,0.84)_100%)] px-3.5 py-1.5 text-left shadow-[0_6px_18px_-12px_rgba(181,116,26,0.35)] backdrop-blur-sm transition-colors [--page-rise-delay:95ms] hover:border-[#d49a42]/70"
+              className={`page-rise group mb-2 flex w-full cursor-pointer items-center justify-between gap-2.5 rounded-full border border-[#e6be73]/45 bg-[linear-gradient(90deg,rgba(255,248,232,0.88)_0%,rgba(255,252,246,0.84)_100%)] px-3.5 py-1.5 text-left shadow-[0_6px_18px_-12px_rgba(181,116,26,0.35)] backdrop-blur-sm transition-colors [--page-rise-delay:95ms] hover:border-[#d49a42]/70 ${mergeHudWidthClass}`}
             >
               <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[#fff1cc]/90 px-2 py-0.5 text-[11px] font-semibold tracking-wide text-[#b5741a]">
                 <Crown className="h-3 w-3 shrink-0" aria-hidden="true" />
@@ -701,7 +717,7 @@ export const MergeTarokikiPage: React.FC = () => {
             )}
 
             {/* 得分、我的最高分与下一个预告（恢复清爽三卡排版） */}
-            <div className="page-rise grid w-full grid-cols-[1fr_1fr_auto] items-stretch gap-2 [--page-rise-delay:120ms] sm:gap-2.5">
+            <div className={`page-rise grid w-full grid-cols-[1fr_1fr_auto] items-stretch gap-2 [--page-rise-delay:120ms] sm:gap-2.5 ${mergeHudWidthClass}`}>
               <div className="glass-card flex flex-col justify-center rounded-2xl px-3 py-1.5 text-center sm:px-3.5 sm:py-2">
                 <p className="whitespace-nowrap text-[11px] font-medium leading-tight tracking-wider text-[var(--color-ink-soft)]">
                   {t.mergeTarokiki.scoreLabel}
@@ -739,7 +755,7 @@ export const MergeTarokikiPage: React.FC = () => {
             </div>
 
         {/* 暖奶油玻璃罐主画布 */}
-        <div className="page-rise relative mt-2.5 w-full max-w-[308px] [--page-rise-delay:160ms] sm:mt-3 sm:max-w-[400px]">
+        <div className={`page-rise relative mt-2 w-full [--page-rise-delay:160ms] sm:mt-3 ${mergeCanvasWidthClass}`}>
           <div className="relative overflow-hidden rounded-[1.75rem] border-[3px] border-[#e8b8c8]/85 bg-[rgba(255,252,246,0.82)] shadow-[0_22px_50px_-24px_rgba(148,96,118,0.45),inset_0_2px_10px_rgba(255,255,255,0.85)]">
             <canvas
               ref={canvasRef}
@@ -895,11 +911,11 @@ export const MergeTarokikiPage: React.FC = () => {
         </div>
           </div>
 
-          {/* 宽屏桌面端贴右侧常驻排行榜（不影响中间游戏区严格居中） */}
+          {/* 宽屏桌面端贴右侧常驻排行榜（顶底随左侧内容严格齐平，不影响中间游戏区居中） */}
           {!leaderboardHidden && (
           <aside
             aria-label={t.mergeTarokiki.leaderboard.title}
-            className="page-rise hidden w-[304px] shrink-0 [--page-rise-delay:190ms] xl:absolute xl:top-0 xl:right-0 xl:block"
+            className="page-rise hidden w-[304px] shrink-0 [--page-rise-delay:190ms] xl:absolute xl:inset-y-0 xl:right-0 xl:block"
           >
             <LeaderboardPanel
               status={leaderboardStatus}
@@ -909,7 +925,7 @@ export const MergeTarokikiPage: React.FC = () => {
               onSavePlayerName={handleSavePlayerName}
               onRefresh={handleManualRefresh}
               readOnlyNotice={leaderboardReadOnlyNotice}
-              className="h-[686px]"
+              className="h-full min-h-0"
             />
           </aside>
           )}

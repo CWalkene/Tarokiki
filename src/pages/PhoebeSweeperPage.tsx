@@ -543,30 +543,35 @@ export const PhoebeSweeperPage: React.FC = () => {
           : t.phoebeSweeper.statusIdle;
 
   return (
-    <div className="relative z-10 flex flex-1 flex-col pt-3 pb-[calc(5.25rem+env(safe-area-inset-bottom,0px))] md:pt-7 md:pb-12">
-      {/* 顶部返回与快捷控制 */}
-      <div className="page-rise flex select-none items-center justify-between gap-2">
-        <Link
-          to="/tools"
-          className="glass-card inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-3.5 py-2 text-xs font-medium text-[var(--color-ink-soft)] transition-all hover:-translate-x-0.5 hover:text-[var(--color-ink)] sm:px-4 sm:text-[13px]"
-        >
-          <ArrowLeft className="h-3.5 w-3.5 shrink-0 text-[var(--color-rose-deep)]" />
-          <span>{t.common.backToTools}</span>
-        </Link>
+    <div className="relative z-10 flex flex-1 flex-col pt-2 pb-[max(0.75rem,env(safe-area-inset-bottom,0px))] md:pt-4 md:pb-8">
+      {/* 顶部返回与标题栏（移动端左靠紧致单行；sm+ 三列等分实现「左返回 / 中标题 / 右控制」严格对称） */}
+      <div className="page-rise flex select-none items-center justify-between gap-2 sm:grid sm:grid-cols-[1fr_auto_1fr] sm:gap-3">
+        <div className="flex min-w-0 items-center gap-2 sm:justify-self-start">
+          <Link
+            to="/tools"
+            aria-label={t.common.backToTools}
+            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-[var(--color-ink-soft)] transition-colors hover:bg-[var(--color-rose)]/12 hover:text-[var(--color-rose-deep)] sm:h-auto sm:w-auto sm:justify-start sm:gap-1 sm:rounded-none sm:text-xs sm:font-medium sm:hover:bg-transparent"
+          >
+            <ArrowLeft className="h-4 w-4 sm:h-3.5 sm:w-3.5" aria-hidden="true" />
+            <span className="hidden sm:inline">{t.common.backToTools}</span>
+          </Link>
+          <div className="flex min-w-0 items-center gap-1.5 sm:hidden">
+            <h1 className="font-display shrink-0 text-xl font-medium text-[var(--color-ink)]">
+              {t.phoebeSweeper.title}
+            </h1>
+            <StarSparkle size={13} className="shrink-0 text-[var(--color-rose)]" />
+          </div>
+        </div>
 
-        <div className="flex items-center gap-2">
-          {!leaderboardHidden && (
-            <button
-              type="button"
-              onClick={handleOpenLeaderboard}
-              aria-label={lb.title}
-              title={lb.title}
-              className="glass-card inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-full px-3 text-xs font-medium text-[var(--color-ink-soft)] transition-all hover:text-[var(--color-rose-deep)] sm:px-3.5 xl:hidden"
-            >
-              <Trophy className="h-3.5 w-3.5 text-[#d49a42]" />
-              <span className="hidden sm:inline">{lb.button}</span>
-            </button>
-          )}
+        <div className="hidden items-center gap-2 sm:flex sm:justify-self-center">
+          <StarSparkle size={13} className="shrink-0 text-[var(--color-rose)]" />
+          <h1 className="font-display whitespace-nowrap text-2xl font-medium text-[var(--color-ink)] md:text-[26px]">
+            {t.phoebeSweeper.title}
+          </h1>
+          <StarSparkle size={13} className="shrink-0 text-[var(--color-rose)]" />
+        </div>
+
+        <div className="flex shrink-0 items-center gap-1.5 sm:gap-2 sm:justify-self-end">
           <button
             type="button"
             onClick={toggleMute}
@@ -586,25 +591,23 @@ export const PhoebeSweeperPage: React.FC = () => {
             <RotateCcw className="h-3.5 w-3.5" />
             <span className="hidden sm:inline">{t.phoebeSweeper.restart}</span>
           </button>
+          {!leaderboardHidden && (
+            <button
+              type="button"
+              onClick={handleOpenLeaderboard}
+              aria-label={lb.title}
+              title={lb.title}
+              className="glass-card inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-full px-3 text-xs font-medium text-[var(--color-rose-deep)] transition-all hover:bg-white/90 sm:px-3.5 xl:hidden"
+            >
+              <Trophy className="h-3.5 w-3.5 text-[#d49a42]" />
+              <span className="hidden sm:inline">{lb.button}</span>
+            </button>
+          )}
         </div>
       </div>
 
-      {/* 页眉 */}
-      <header className="page-rise mx-auto mt-3 max-w-2xl text-center md:mt-4">
-        <p className="eyebrow inline-flex items-center gap-2">
-          <StarSparkle size={12} className="text-[var(--color-rose)]" />
-          <span>{t.phoebeSweeper.eyebrow}</span>
-        </p>
-        <h1 className="font-display page-title mt-1.5 text-3xl font-medium text-[var(--color-ink)] sm:text-4xl">
-          {t.phoebeSweeper.title}
-        </h1>
-        <p className="mt-1.5 text-xs leading-relaxed text-[var(--color-ink-soft)] sm:text-sm">
-          {t.phoebeSweeper.subtitle}
-        </p>
-      </header>
-
       {/* 难度切换 */}
-      <div className="page-rise mx-auto mt-4 flex items-center justify-center">
+      <div className="page-rise mx-auto mt-2.5 flex items-center justify-center sm:mt-3.5">
         <div
           role="group"
           aria-label={t.phoebeSweeper.difficultyAriaLabel}
@@ -643,7 +646,7 @@ export const PhoebeSweeperPage: React.FC = () => {
 
       {/* 主体：与合成芋圆子一致——游戏严格居中，宽屏排行榜贴最右侧且与左侧顶底齐平（16×16 超宽时自动并排防重叠） */}
       <div
-        className={`relative mt-5 flex w-full flex-col items-center ${
+        className={`relative mt-3 flex w-full flex-col items-center sm:mt-4 ${
           isWideBoard
             ? 'gap-5 xl:flex-row xl:items-stretch xl:justify-center xl:gap-5'
             : 'xl:block'
