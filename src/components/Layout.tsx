@@ -13,8 +13,8 @@ import { scheduleIdleTask } from '../utils/idle';
 import { isRouteReady, preloadNonLiveRoutes, preloadRoute } from '../utils/routePreload';
 import {
   applyRouteThemeClass,
+  isGameRoute,
   isLiveRoute,
-  isPinballRoute,
   isPomodoroRoute,
   resolveRouteTheme,
 } from '../utils/routeTheme';
@@ -92,9 +92,9 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
   const isCountdownPage = routeTheme === 'tools';
   const isAmbientPage = routeTheme === 'ambient';
   const isPomodoroPage = isPomodoroRoute(pathname);
-  const isPinballPage = isPinballRoute(pathname);
+  const isGamePage = isGameRoute(pathname);
   const isFullScreenToolPage = isCountdownPage || isAmbientPage;
-  const isFocusedToolLayout = isFullScreenToolPage || isPomodoroPage || isPinballPage;
+  const isFocusedToolLayout = isFullScreenToolPage || isPomodoroPage || isGamePage;
 
   const activeIndex = NAV_ROUTES.findIndex((item) =>
     item.to === '/' ? pathname === '/' : pathname === item.to || pathname.startsWith(`${item.to}/`),
@@ -539,45 +539,39 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
         {t.common.skipToContent}
       </a>
 
-      {/* 移动端轻盈刊头（随页面自然滚出，零吸顶高度冗余；弹球页隐藏以腾出首屏球桌高度） */}
-      {!isPinballPage && (
-        <div
-          data-countdown-hideable="true"
-          className="relative z-10 pt-[calc(0.75rem+env(safe-area-inset-top,0px))] pr-[max(1rem,env(safe-area-inset-right,0px))] pb-1.5 pl-[max(1rem,env(safe-area-inset-left,0px))] md:hidden"
-        >
-          <div className="mx-auto flex max-w-[460px] items-center justify-between px-2">
-            <Link
-              to="/"
-              aria-label={t.common.homeAriaLabel}
-              onClick={(e) => handleStandardNavClick(0, e, true)}
-              className="group relative flex items-center gap-2"
-            >
-              <span className="relative inline-flex items-center">
-                <StarSparkle size={18} className="twinkle text-[var(--color-rose)]" />
-                {isChristmas && (
-                  <SantaHat
-                    flip
-                    className="absolute -top-3.5 -left-2.5 h-5 w-6 -rotate-[18deg]"
-                  />
-                )}
-              </span>
-              <span className="font-display text-dream text-xl font-semibold tracking-wide">
-                Tarokiki
-              </span>
-            </Link>
-            <LanguageToggle compact />
-          </div>
+      {/* 移动端轻盈刊头（随页面自然滚出，零吸顶高度冗余） */}
+      <div
+        data-countdown-hideable="true"
+        className="relative z-10 pt-[calc(0.75rem+env(safe-area-inset-top,0px))] pr-[max(1rem,env(safe-area-inset-right,0px))] pb-1.5 pl-[max(1rem,env(safe-area-inset-left,0px))] md:hidden"
+      >
+        <div className="mx-auto flex max-w-[460px] items-center justify-between px-2">
+          <Link
+            to="/"
+            aria-label={t.common.homeAriaLabel}
+            onClick={(e) => handleStandardNavClick(0, e, true)}
+            className="group relative flex items-center gap-2"
+          >
+            <span className="relative inline-flex items-center">
+              <StarSparkle size={18} className="twinkle text-[var(--color-rose)]" />
+              {isChristmas && (
+                <SantaHat
+                  flip
+                  className="absolute -top-3.5 -left-2.5 h-5 w-6 -rotate-[18deg]"
+                />
+              )}
+            </span>
+            <span className="font-display text-dream text-xl font-semibold tracking-wide">
+              Tarokiki
+            </span>
+          </Link>
+          <LanguageToggle compact />
         </div>
-      )}
+      </div>
 
       {/* 移动端常驻吸顶直达胶囊：5 页零折叠直达，C 位以星海蓝字与星芒轻突出「✦ 演出」入口 */}
       <div
         data-countdown-hideable="true"
-        className={`sticky z-40 pr-[max(0.75rem,env(safe-area-inset-right,0px))] pb-1 pl-[max(0.75rem,env(safe-area-inset-left,0px))] md:hidden ${
-          isPinballPage
-            ? 'top-0 pt-[calc(0.5rem+env(safe-area-inset-top,0px))]'
-            : 'top-[env(safe-area-inset-top,0px)] pt-1.5'
-        }`}
+        className="sticky top-[env(safe-area-inset-top,0px)] z-40 pt-1.5 pr-[max(0.75rem,env(safe-area-inset-right,0px))] pb-1 pl-[max(0.75rem,env(safe-area-inset-left,0px))] md:hidden"
       >
         <nav
           data-primary-nav="true"
