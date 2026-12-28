@@ -24,6 +24,10 @@ export function isPomodoroRoute(pathname: string): boolean {
   return pathname === '/tools/feiba-pomodoro' || pathname.startsWith('/tools/feiba-pomodoro/');
 }
 
+export function isPinballRoute(pathname: string): boolean {
+  return pathname === '/tools/phoebe-pinball' || pathname.startsWith('/tools/phoebe-pinball/');
+}
+
 export function resolveRouteTheme(pathname: string): SiteRouteTheme {
   if (isLiveRoute(pathname)) return 'concert';
   if (isNewYearCountdownRoute(pathname)) return 'tools';

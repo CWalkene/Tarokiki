@@ -568,7 +568,7 @@ export const PhoebePinballPage: React.FC = () => {
   const nameErrorText = getPlayerNameErrorText(nameError, commonLb);
 
   return (
-    <div className="mt-2 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:mt-4 md:mt-8">
+    <div className="mt-1.5 pb-[max(0.5rem,env(safe-area-inset-bottom))] sm:mt-4 md:mt-8">
       {/* 顶部返回与标题栏（移动端合并为单行，腾出更多垂直空间给球桌） */}
       <div className="page-rise flex items-center justify-between gap-2 sm:flex-wrap sm:gap-3">
         <div className="flex min-w-0 items-center gap-2 sm:block">
@@ -628,9 +628,9 @@ export const PhoebePinballPage: React.FC = () => {
       </div>
 
       {/* 主体：桌面左台右榜 */}
-      <div className="mt-2.5 grid items-start gap-3 sm:mt-4 sm:gap-5 xl:grid-cols-[minmax(0,1fr)_360px]">
+      <div className="mt-1.5 grid items-start gap-3 sm:mt-4 sm:gap-5 xl:grid-cols-[minmax(0,1fr)_360px]">
         <div
-          className="flex flex-col items-center gap-2 sm:gap-3 [-webkit-touch-callout:none] [&_input]:select-text"
+          className="flex flex-col items-center gap-1.5 sm:gap-3 [-webkit-touch-callout:none] [&_input]:select-text"
           onContextMenu={(e) => {
             if ((e.target as HTMLElement).tagName !== 'INPUT') {
               e.preventDefault();
@@ -679,7 +679,7 @@ export const PhoebePinballPage: React.FC = () => {
           )}
 
           {/* 紧凑状态条：得分 / 我的最高分 / 剩余球数 */}
-          <div className="grid w-full max-w-[380px] grid-cols-3 gap-1.5 sm:max-w-[440px] sm:gap-2.5">
+          <div className="page-rise grid w-full max-w-[380px] grid-cols-3 gap-1.5 [--page-rise-delay:120ms] sm:max-w-[440px] sm:gap-2.5">
             <div className="glass-card rounded-2xl px-2 py-1 text-center sm:px-3 sm:py-2">
               <p className="text-[10px] font-medium tracking-wide text-[var(--color-ink-soft)]">
                 {pb.scoreLabel}
@@ -719,8 +719,14 @@ export const PhoebePinballPage: React.FC = () => {
             </div>
           </div>
 
-          {/* Canvas 球桌：移除底部三按钮后垂直空间更宽裕，支持全屏直触控与右上角「脱离卡死」 */}
-          <div className="relative mx-auto w-full max-w-[min(420px,calc(78svh*440/720))] select-none sm:max-w-[440px]">
+          {/* Canvas 球桌：移动端扣除顶部胶囊/页内栏与提示文案后按 svh 等比缩放，确保首屏完整可见 */}
+          <div
+            className={`page-rise relative mx-auto w-full select-none [--page-rise-delay:160ms] sm:max-w-[440px] ${
+              leaderboardHidden
+                ? 'max-w-[min(420px,calc((100svh-186px-env(safe-area-inset-top,0px)-env(safe-area-inset-bottom,0px))*440/720))]'
+                : 'max-w-[min(420px,calc((100svh-224px-env(safe-area-inset-top,0px)-env(safe-area-inset-bottom,0px))*440/720))]'
+            }`}
+          >
             {/* 左上角：倍率 / 连击 / 多球微胶囊 */}
             <div className="pointer-events-none absolute top-2.5 left-2.5 z-10 flex flex-wrap items-center gap-1.5 text-xs">
               <span className="rounded-full border border-[var(--color-rose)]/40 bg-white/85 px-2 py-0.5 text-[11px] font-semibold text-[var(--color-ink)] shadow-sm backdrop-blur-xs">
@@ -876,7 +882,7 @@ export const PhoebePinballPage: React.FC = () => {
             )}
           </div>
 
-          <p className="max-w-[420px] text-center text-[11px] leading-relaxed text-[var(--color-ink-soft)] md:hidden">
+          <p className="page-rise max-w-[420px] text-center text-[11px] leading-tight text-[var(--color-ink-soft)] [--page-rise-delay:190ms] md:hidden">
             {hud.readyToLaunch
               ? isEn
                 ? 'Hold anywhere to launch'
@@ -886,14 +892,14 @@ export const PhoebePinballPage: React.FC = () => {
                 : '按住左 / 右半边控制挡板'}
           </p>
 
-          <p className="hidden max-w-[420px] text-center text-[11px] leading-relaxed text-[var(--color-ink-soft)] md:block">
+          <p className="page-rise hidden max-w-[420px] text-center text-[11px] leading-relaxed text-[var(--color-ink-soft)] [--page-rise-delay:190ms] md:block">
             {pb.tipText}
           </p>
         </div>
 
         {/* 桌面右栏：全网排行榜 */}
         {!leaderboardHidden && (
-          <aside className="hidden xl:sticky xl:top-24 xl:block">
+          <aside className="page-rise hidden [--page-rise-delay:190ms] xl:sticky xl:top-24 xl:block">
             <PinballLeaderboardPanel
               status={leaderboardStatus}
               entries={leaderboardEntries}
