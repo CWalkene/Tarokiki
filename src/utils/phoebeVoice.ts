@@ -1,4 +1,5 @@
 import { resolveAsset } from './assets';
+import { releasePlaybackAudioSession } from './audioCompat';
 import { shuffleWithoutRepeat } from './random';
 import { safeStopAndDisconnect, sharedAudio } from './sharedAudio';
 
@@ -74,6 +75,27 @@ class PhoebeVoicePlayer {
         this.bindContext(nextCtx);
       }
     });
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', () => {
+        this.releaseSessionIfIdleInBackground();
+      });
+    }
+  }
+
+  private hasActivePlayback(): boolean {
+    return (
+      this.isSpeaking || this.parallelSources.size > 0 || this.parallelFallbackAudios.size > 0
+    );
+  }
+
+  private releaseSessionIfIdleInBackground(): void {
+    if (
+      typeof document !== 'undefined' &&
+      document.visibilityState !== 'visible' &&
+      !this.hasActivePlayback()
+    ) {
+      releasePlaybackAudioSession(VOICE_SESSION_OWNER);
+    }
   }
 
   private stopActiveSource(): void {
@@ -92,6 +114,7 @@ class PhoebeVoicePlayer {
       this.isSpeaking = false;
       this.speakingCb?.(false);
     }
+    this.releaseSessionIfIdleInBackground();
     safeStopAndDisconnect(this.gainNode);
     safeStopAndDisconnect(this.parallelGainNode);
     safeStopAndDisconnect(this.parallelCompressor);
@@ -122,10 +145,12 @@ class PhoebeVoicePlayer {
   }
 
   private notifySpeakingState(cb?: ((speaking: boolean) => void) | null): void {
+    const active = this.hasActivePlayback();
+    if (!active) {
+      this.releaseSessionIfIdleInBackground();
+    }
     const callback = cb ?? this.speakingCb;
     if (!callback) return;
-    const active =
-      this.isSpeaking || this.parallelSources.size > 0 || this.parallelFallbackAudios.size > 0;
     callback(active);
   }
 
@@ -526,6 +551,7 @@ class PhoebeVoicePlayer {
     this.stopParallelFallbackAudios();
     this.isSpeaking = false;
     this.speakingCb?.(false);
+    this.releaseSessionIfIdleInBackground();
   }
 }
 

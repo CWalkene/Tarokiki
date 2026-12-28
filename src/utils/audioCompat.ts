@@ -12,6 +12,7 @@ type WindowWithWebkitAudio = Window & {
 };
 
 const playbackSessionOwners = new Set<string>();
+const idleSessionListeners = new Set<() => void>();
 let savedAudioSessionType: string | null = null;
 let legacyIOSAudioUnlocked = false;
 
@@ -59,15 +60,25 @@ function getAudioSession(): NavigatorWithAudioSession['audioSession'] | null {
   return (navigator as NavigatorWithAudioSession).audioSession ?? null;
 }
 
+export function hasActivePlaybackSession(): boolean {
+  return playbackSessionOwners.size > 0;
+}
+
+export function onPlaybackSessionIdle(listener: () => void): () => void {
+  idleSessionListeners.add(listener);
+  return () => {
+    idleSessionListeners.delete(listener);
+  };
+}
+
 // 跨模块引用计数管理全局 playback 会话，避免烟花引擎卸载时将正在播歌的背景电台误切回 ambient
 export function acquirePlaybackAudioSession(owner: string): void {
   const audioSession = getAudioSession();
-  if (!audioSession) return;
-  if (savedAudioSessionType === null) {
+  if (savedAudioSessionType === null && audioSession) {
     savedAudioSessionType = audioSession.type;
   }
   playbackSessionOwners.add(owner);
-  if (audioSession.type !== 'playback') {
+  if (audioSession && audioSession.type !== 'playback') {
     try {
       audioSession.type = 'playback';
     } catch {
@@ -78,16 +89,18 @@ export function acquirePlaybackAudioSession(owner: string): void {
 
 export function releasePlaybackAudioSession(owner: string): void {
   if (!playbackSessionOwners.delete(owner)) return;
-  if (playbackSessionOwners.size > 0 || savedAudioSessionType === null) return;
+  if (playbackSessionOwners.size > 0) return;
   const audioSession = getAudioSession();
   const prevType = savedAudioSessionType;
   savedAudioSessionType = null;
-  if (!audioSession) return;
-  try {
-    audioSession.type = prevType;
-  } catch {
-    // 忽略浏览器拒绝恢复音频会话类型
+  if (audioSession && prevType !== null) {
+    try {
+      audioSession.type = prevType;
+    } catch {
+      // 忽略浏览器拒绝恢复音频会话类型
+    }
   }
+  idleSessionListeners.forEach((fn) => fn());
 }
 
 // 在用户手势同步栈内播放 1 帧静音缓冲，唤醒 iOS Safari / WebKit 音频硬件管线

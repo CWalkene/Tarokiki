@@ -26,6 +26,13 @@ const SINGLE_REVEAL_NOTE_HZ = 523.25;
 let cachedBus: AudioBus | null = null;
 let pendingSound: PendingSound | null = null;
 let unsubRunning: (() => void) | null = null;
+let visibilityBound = false;
+
+function handleVisibilityChange(): void {
+  if (document.visibilityState !== 'visible') {
+    releasePlaybackAudioSession(SWEEPER_SESSION_OWNER);
+  }
+}
 
 sharedAudio.onContextChange((nextCtx) => {
   if (cachedBus && cachedBus.ctx !== nextCtx) {
@@ -194,10 +201,15 @@ function flushPendingSound(ctx: AudioContext): void {
 }
 
 function ensureRunningListener(): void {
-  if (unsubRunning) return;
-  unsubRunning = sharedAudio.onRunning((ctx) => {
-    flushPendingSound(ctx);
-  });
+  if (!unsubRunning) {
+    unsubRunning = sharedAudio.onRunning((ctx) => {
+      flushPendingSound(ctx);
+    });
+  }
+  if (!visibilityBound && typeof document !== 'undefined') {
+    visibilityBound = true;
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+  }
 }
 
 function scheduleSound(play: (bus: AudioBus) => void, fromUserGesture = true): void {
@@ -245,6 +257,10 @@ export function releaseSweeperAudioSession(): void {
   if (unsubRunning) {
     unsubRunning();
     unsubRunning = null;
+  }
+  if (visibilityBound && typeof document !== 'undefined') {
+    document.removeEventListener('visibilitychange', handleVisibilityChange);
+    visibilityBound = false;
   }
   releasePlaybackAudioSession(SWEEPER_SESSION_OWNER);
 }

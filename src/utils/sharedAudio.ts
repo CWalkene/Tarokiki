@@ -2,7 +2,9 @@ import {
   acquirePlaybackAudioSession,
   decodeAudioBuffer,
   getAudioContextCtor,
+  hasActivePlaybackSession,
   isIOSLikeDevice,
+  onPlaybackSessionIdle,
   playSilentUnlockBuffer,
   unlockLegacyIOSMediaChannel,
 } from './audioCompat';
@@ -90,6 +92,15 @@ class SharedAudioManager {
     if (this.visibilityBound || typeof document === 'undefined') return;
     this.visibilityBound = true;
     document.addEventListener('visibilitychange', this.handleVisibilityChange);
+    onPlaybackSessionIdle(() => this.suspendIfIdleInBackground());
+  }
+
+  private suspendIfIdleInBackground(): void {
+    if (typeof document === 'undefined' || document.visibilityState === 'visible') return;
+    const ctx = this.getContext();
+    if (ctx && String(ctx.state) === 'running' && !hasActivePlaybackSession()) {
+      void ctx.suspend().catch(() => {});
+    }
   }
 
   private clearFreezeCheck(): void {
@@ -117,6 +128,7 @@ class SharedAudioManager {
     const ctx = this.ctx;
     if (document.visibilityState !== 'visible') {
       this.clearFreezeCheck();
+      this.suspendIfIdleInBackground();
       return;
     }
     if (!ctx) return;

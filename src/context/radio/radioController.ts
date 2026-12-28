@@ -321,6 +321,7 @@ export class RadioPlayerController {
     const onEnded = () => {
       if (this.isUnlockingAudio) return;
       if (this.userPaused || !this.shouldBePlaying) {
+        releasePlaybackAudioSession(RADIO_SESSION_OWNER);
         this.patchState({ isPlaying: false });
         return;
       }
@@ -396,6 +397,7 @@ export class RadioPlayerController {
       this.clearCountdownFallbackTimer();
       this.shouldBePlaying = false;
       this.userPaused = true;
+      releasePlaybackAudioSession(RADIO_SESSION_OWNER);
       this.patchState({ isPlaying: false, isBuffering: false });
     };
 
@@ -406,6 +408,7 @@ export class RadioPlayerController {
       if (this.userPaused || !this.shouldBePlaying) {
         this.shouldBePlaying = true;
         this.userPaused = false;
+        acquirePlaybackAudioSession(RADIO_SESSION_OWNER);
         if (this.volumeWritable && !this.countdownFadeActive) {
           audio.volume = this.getTargetVolume();
         }
@@ -1007,6 +1010,9 @@ export class RadioPlayerController {
       await audio.play();
       if (this.switchToken !== token || this.userPaused || !this.shouldBePlaying) {
         audio.pause();
+        if (this.userPaused || !this.shouldBePlaying) {
+          releasePlaybackAudioSession(RADIO_SESSION_OWNER);
+        }
         return;
       }
       this.audioUnlocked = true;
@@ -1039,6 +1045,7 @@ export class RadioPlayerController {
 
       this.shouldBePlaying = false;
       this.userPaused = true;
+      releasePlaybackAudioSession(RADIO_SESSION_OWNER);
       this.patchState({ isPlaying: false, isBuffering: false });
       if (name === 'NotAllowedError') {
         if (options?.retryOnAutoplayBlock) {
@@ -1288,6 +1295,7 @@ export class RadioPlayerController {
     this.lastFailedAttempt = { token: currentToken, trackId: failedTrack.id };
 
     if (this.userPaused || !this.shouldBePlaying) {
+      releasePlaybackAudioSession(RADIO_SESSION_OWNER);
       const nextSet = new Set(this.state.failedTrackIds);
       nextSet.add(failedTrack.id);
       this.patchState({ failedTrackIds: nextSet, isPlaying: false, isBuffering: false });
@@ -1321,6 +1329,7 @@ export class RadioPlayerController {
       this.clearSkipTimer();
       this.shouldBePlaying = false;
       this.userPaused = true;
+      releasePlaybackAudioSession(RADIO_SESSION_OWNER);
       this.flashNotice(
         allFailed ? radioNotices.allTracksFailed : radioNotices.circuitBroken,
         CIRCUIT_BREAK_NOTICE_MS,
@@ -1434,11 +1443,13 @@ export class RadioPlayerController {
         void this.fadeVolume(audio.volume, 0, fadeOutMs).then(() => {
           if (this.switchToken === token) {
             audio.pause();
+            releasePlaybackAudioSession(RADIO_SESSION_OWNER);
           }
         });
       } else {
         this.cancelFade();
         audio.pause();
+        releasePlaybackAudioSession(RADIO_SESSION_OWNER);
       }
       return;
     }
