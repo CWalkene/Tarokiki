@@ -149,8 +149,6 @@ export const PhoebePinballPage: React.FC = () => {
     mutedRef.current = initial;
     return initial;
   });
-  const [leftActiveUi, setLeftActiveUi] = useState(false);
-  const [rightActiveUi, setRightActiveUi] = useState(false);
   const [plungerActiveUi, setPlungerActiveUi] = useState(false);
 
   const [hud, setHud] = useState<HudSnapshot>(() => {
@@ -281,8 +279,6 @@ export const PhoebePinballPage: React.FC = () => {
     inputRef.current.leftFlipper = left;
     inputRef.current.rightFlipper = right;
     inputRef.current.plungerHeld = plunger;
-    setLeftActiveUi(left);
-    setRightActiveUi(right);
     setPlungerActiveUi(plunger);
   }, []);
 
@@ -379,9 +375,12 @@ export const PhoebePinballPage: React.FC = () => {
       const rect = e.currentTarget.getBoundingClientRect();
       if (rect.width <= 0) return;
       const relX = (e.clientX - rect.left) / rect.width;
-      const canLaunch = hasBallReadyToLaunch(worldRef.current);
+      const world = worldRef.current;
+      const canLaunch = hasBallReadyToLaunch(world);
+      const onlyWaitingBall = canLaunch && world.balls.length === 1;
+      // 仅待发球时整张球桌任意处都可蓄力发射；其余时间左半左挡板、右半右挡板
       const role: 'left' | 'right' | 'plunger' =
-        canLaunch && relX >= 0.78 ? 'plunger' : relX < 0.5 ? 'left' : 'right';
+        onlyWaitingBall || (canLaunch && relX >= 0.8) ? 'plunger' : relX < 0.5 ? 'left' : 'right';
 
       canvasPointerRoleRef.current.set(e.pointerId, role);
       try {
@@ -705,9 +704,9 @@ export const PhoebePinballPage: React.FC = () => {
             </div>
           </div>
 
-          {/* Canvas 球桌：手机端优先保证清晰大尺寸，按 72svh 等比限高且不变形（不支持 svh 的旧内核自动回退满宽） */}
-          <div className="relative mx-auto w-full max-w-[min(380px,calc(72svh*440/720))] select-none sm:max-w-[440px]">
-            {/* 倍率 / 连击 / 多球微胶囊悬浮于球桌顶部左角，不再单独占一行垂直高度 */}
+          {/* Canvas 球桌：移除底部三按钮后垂直空间更宽裕，支持全屏直触控与右上角「脱离卡死」 */}
+          <div className="relative mx-auto w-full max-w-[min(420px,calc(78svh*440/720))] select-none sm:max-w-[440px]">
+            {/* 左上角：倍率 / 连击 / 多球微胶囊 */}
             <div className="pointer-events-none absolute top-2.5 left-2.5 z-10 flex flex-wrap items-center gap-1.5 text-xs">
               <span className="rounded-full border border-[var(--color-rose)]/40 bg-white/85 px-2 py-0.5 text-[11px] font-semibold text-[var(--color-ink)] shadow-sm backdrop-blur-xs">
                 ×{hud.multiplier}
@@ -724,6 +723,33 @@ export const PhoebePinballPage: React.FC = () => {
                 </span>
               )}
             </div>
+
+            {/* 右上角：迷你悬浮「脱离卡死」按钮（独立于球桌挡板触控） */}
+            {!hud.gameOver && (
+              <button
+                type="button"
+                onPointerDown={(e) => e.stopPropagation()}
+                onClick={() => handleNudge('up')}
+                disabled={hud.tilted}
+                title={pb.controls.nudge}
+                aria-label={pb.controls.nudge}
+                className={`absolute top-2.5 right-2.5 z-10 inline-flex cursor-pointer items-center rounded-full border px-2.5 py-0.5 text-[11px] font-medium shadow-sm backdrop-blur-xs transition-all active:scale-95 disabled:opacity-60 [-webkit-touch-callout:none] ${
+                  hud.tilted
+                    ? 'border-[#d96b88]/70 bg-[#ffeef2]/95 text-[#c43e61]'
+                    : 'border-[var(--color-violet)]/40 bg-white/80 text-[var(--color-ink-soft)] hover:bg-white hover:text-[var(--color-rose-deep)]'
+                }`}
+              >
+                {hud.tilted ? 'TILT' : pb.controls.nudge}
+              </button>
+            )}
+
+            {/* 发射蓄力时的淡金内环反馈 */}
+            {!hud.gameOver && plungerActiveUi && (
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-0 z-[1] rounded-[2rem] ring-2 ring-inset ring-[#e6be73]/75"
+              />
+            )}
 
             <canvas
               ref={canvasRef}
@@ -835,117 +861,15 @@ export const PhoebePinballPage: React.FC = () => {
             )}
           </div>
 
-          {/* 触控/快捷操作区（支持多指并发按压，避免滑移误释放） */}
-          <div className="grid w-full max-w-[380px] grid-cols-[1fr_auto_1fr] gap-2 select-none sm:max-w-[440px] sm:gap-2.5">
-            <button
-              type="button"
-              onPointerDown={(e) => {
-                try {
-                  e.currentTarget.setPointerCapture(e.pointerId);
-                } catch {
-                  // 忽略部分旧版 WebView 捕获异常
-                }
-                handleSetLeft(true, e.pointerId);
-              }}
-              onPointerUp={(e) => handleSetLeft(false, e.pointerId)}
-              onPointerCancel={(e) => handleSetLeft(false, e.pointerId)}
-              onLostPointerCapture={(e) => handleSetLeft(false, e.pointerId)}
-              className={`inline-flex h-14 cursor-pointer touch-none flex-col items-center justify-center rounded-2xl border text-sm font-semibold transition-all [-webkit-touch-callout:none] ${
-                leftActiveUi
-                  ? 'translate-y-0.5 border-[var(--color-rose-deep)] bg-[linear-gradient(135deg,#e8a4bd_0%,#c97595_100%)] text-white shadow-inner'
-                  : 'border-[var(--color-rose)]/40 bg-white/85 text-[var(--color-ink)] shadow-sm hover:bg-white'
-              }`}
-            >
-              <span>{pb.controls.leftFlipper}</span>
-              <span
-                className={`hidden text-[10px] font-normal md:inline ${
-                  leftActiveUi ? 'text-white/80' : 'text-[var(--color-ink-soft)]'
-                }`}
-              >
-                Z / ←
-              </span>
-            </button>
-
-            {hud.readyToLaunch ? (
-              <button
-                type="button"
-                onPointerDown={(e) => {
-                  try {
-                    e.currentTarget.setPointerCapture(e.pointerId);
-                  } catch {
-                    // 忽略部分旧版 WebView 捕获异常
-                  }
-                  handlePlungerDown(e.pointerId);
-                }}
-                onPointerUp={(e) => handlePlungerUp(e.pointerId)}
-                onPointerCancel={(e) => {
-                  plungerPointersRef.current.delete(e.pointerId);
-                  syncInputState();
-                }}
-                onLostPointerCapture={(e) => {
-                  plungerPointersRef.current.delete(e.pointerId);
-                  syncInputState();
-                }}
-                className={`inline-flex h-14 min-w-[96px] cursor-pointer touch-none flex-col items-center justify-center rounded-2xl border px-3 text-sm font-semibold transition-all [-webkit-touch-callout:none] ${
-                  plungerActiveUi
-                    ? 'scale-95 border-[#c98e38] bg-[linear-gradient(135deg,#f6d288_0%,#d49a42_100%)] text-white shadow-inner'
-                    : 'border-[#e6be73] bg-[#fff7e2] text-[#9a6318] shadow-sm hover:bg-[#ffefc8]'
-                }`}
-              >
-                <span>{pb.controls.launch}</span>
-                <span
-                  className={`hidden text-[10px] font-normal md:inline ${
-                    plungerActiveUi ? 'text-white/85' : 'text-[#9a6318]/75'
-                  }`}
-                >
-                  Space
-                </span>
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={() => handleNudge('up')}
-                disabled={hud.tilted}
-                className={`inline-flex h-14 min-w-[96px] cursor-pointer touch-manipulation flex-col items-center justify-center rounded-2xl border px-3 text-sm font-semibold transition-all disabled:opacity-50 [-webkit-touch-callout:none] ${
-                  hud.tilted
-                    ? 'border-[#d96b88] bg-[#ffeef2] text-[#c43e61]'
-                    : 'border-[var(--color-violet)]/45 bg-[rgba(247,238,245,0.9)] text-[var(--color-ink-soft)] shadow-sm hover:bg-white'
-                }`}
-              >
-                <span>{hud.tilted ? 'TILT' : pb.controls.nudge}</span>
-                <span className="hidden text-[10px] font-normal opacity-75 md:inline">X / ↑</span>
-              </button>
-            )}
-
-            <button
-              type="button"
-              onPointerDown={(e) => {
-                try {
-                  e.currentTarget.setPointerCapture(e.pointerId);
-                } catch {
-                  // 忽略部分旧版 WebView 捕获异常
-                }
-                handleSetRight(true, e.pointerId);
-              }}
-              onPointerUp={(e) => handleSetRight(false, e.pointerId)}
-              onPointerCancel={(e) => handleSetRight(false, e.pointerId)}
-              onLostPointerCapture={(e) => handleSetRight(false, e.pointerId)}
-              className={`inline-flex h-14 cursor-pointer touch-none flex-col items-center justify-center rounded-2xl border text-sm font-semibold transition-all [-webkit-touch-callout:none] ${
-                rightActiveUi
-                  ? 'translate-y-0.5 border-[var(--color-rose-deep)] bg-[linear-gradient(135deg,#e8a4bd_0%,#c97595_100%)] text-white shadow-inner'
-                  : 'border-[var(--color-rose)]/40 bg-white/85 text-[var(--color-ink)] shadow-sm hover:bg-white'
-              }`}
-            >
-              <span>{pb.controls.rightFlipper}</span>
-              <span
-                className={`hidden text-[10px] font-normal md:inline ${
-                  rightActiveUi ? 'text-white/80' : 'text-[var(--color-ink-soft)]'
-                }`}
-              >
-                C / →
-              </span>
-            </button>
-          </div>
+          <p className="max-w-[420px] text-center text-[11px] leading-relaxed text-[var(--color-ink-soft)] md:hidden">
+            {hud.readyToLaunch
+              ? isEn
+                ? 'Hold anywhere to launch'
+                : '按住球桌任意处蓄力发球'
+              : isEn
+                ? 'Tap left / right half for flippers'
+                : '按住左 / 右半边控制挡板'}
+          </p>
 
           <p className="hidden max-w-[420px] text-center text-[11px] leading-relaxed text-[var(--color-ink-soft)] md:block">
             {pb.tipText}
