@@ -384,19 +384,34 @@ export const PhoebePinballPage: React.FC = () => {
     [syncInputState],
   );
 
-  const handleCanvasPointerDown = useCallback(
-    (e: React.PointerEvent<HTMLCanvasElement>) => {
+  const handlePlayZonePointerDown = useCallback(
+    (e: React.PointerEvent<HTMLDivElement>) => {
       if (worldRef.current.gameOver || leaderboardOpen) return;
       if (e.pointerType === 'mouse' && e.button !== 0) return;
-      const rect = e.currentTarget.getBoundingClientRect();
+      const target = e.target as HTMLElement | null;
+      if (target?.closest('button, a, input, select, textarea, aside, [role="dialog"]')) return;
+
+      const canvasEl = canvasRef.current;
+      const rect = canvasEl?.getBoundingClientRect() ?? e.currentTarget.getBoundingClientRect();
       if (rect.width <= 0) return;
+
       const relX = (e.clientX - rect.left) / rect.width;
+      const isInsideCanvas =
+        canvasEl !== null &&
+        e.clientX >= rect.left &&
+        e.clientX <= rect.right &&
+        e.clientY >= rect.top &&
+        e.clientY <= rect.bottom;
       const world = worldRef.current;
       const canLaunch = hasBallReadyToLaunch(world);
       const onlyWaitingBall = canLaunch && world.balls.length === 1;
-      // 仅待发球时整张球桌任意处都可蓄力发射；其余时间左半左挡板、右半右挡板
+      // 仅待发球时球桌与左右空白区按住都可蓄力发射；多球时仅球桌发射道蓄力；其余时间以球桌中线分左右挡板
       const role: 'left' | 'right' | 'plunger' =
-        onlyWaitingBall || (canLaunch && relX >= 0.8) ? 'plunger' : relX < 0.5 ? 'left' : 'right';
+        onlyWaitingBall || (canLaunch && isInsideCanvas && relX >= 0.8)
+          ? 'plunger'
+          : e.clientX < rect.left + rect.width * 0.5
+            ? 'left'
+            : 'right';
 
       canvasPointerRoleRef.current.set(e.pointerId, role);
       try {
@@ -412,8 +427,8 @@ export const PhoebePinballPage: React.FC = () => {
     [handlePlungerDown, handleSetLeft, handleSetRight, leaderboardOpen],
   );
 
-  const handleCanvasPointerRelease = useCallback(
-    (e: React.PointerEvent<HTMLCanvasElement>, cancel = false) => {
+  const handlePlayZonePointerRelease = useCallback(
+    (e: React.PointerEvent<HTMLDivElement>, cancel = false) => {
       const role = canvasPointerRoleRef.current.get(e.pointerId);
       if (!role) return;
       canvasPointerRoleRef.current.delete(e.pointerId);
@@ -687,16 +702,23 @@ export const PhoebePinballPage: React.FC = () => {
         </div>
       </div>
 
-      {/* 主体：与合成芋圆子、菲比扫雷一致——游戏主列始终严格居中，宽屏排行榜贴最右侧并与主列顶底齐平 */}
-      <div className="relative mt-1 flex w-full flex-col items-center sm:mt-2 md:mt-3 xl:block">
+      {/* 主体：游戏主列严格居中，宽屏排行榜贴右齐平；左右空白区域同样响应挡板与待发球蓄力 */}
+      <div
+        className="relative mt-1 flex w-full flex-col items-center touch-none select-none [-webkit-touch-callout:none] sm:mt-2 md:mt-3 xl:block"
+        onPointerDown={handlePlayZonePointerDown}
+        onPointerUp={(e) => handlePlayZonePointerRelease(e)}
+        onPointerCancel={(e) => handlePlayZonePointerRelease(e, true)}
+        onLostPointerCapture={(e) => handlePlayZonePointerRelease(e, true)}
+        onContextMenu={(e) => {
+          const target = e.target as HTMLElement | null;
+          if (!target?.closest('input, textarea, aside')) {
+            e.preventDefault();
+          }
+        }}
+      >
         {/* 中心游戏主列：榜首横条 + 独立三格状态卡 + 弹球桌（全端严格居中且等宽） */}
         <div
-          className={`mx-auto flex w-full flex-col items-center gap-1 sm:gap-2 [-webkit-touch-callout:none] [&_input]:select-text ${pinballColWidthClass}`}
-          onContextMenu={(e) => {
-            if ((e.target as HTMLElement).tagName !== 'INPUT') {
-              e.preventDefault();
-            }
-          }}
+          className={`mx-auto flex w-full flex-col items-center gap-1 sm:gap-2 [&_input]:select-text ${pinballColWidthClass}`}
         >
           {/* 常驻全网榜首横条：移动端紧致 32px，桌面 36px 精致胶囊，与合成芋圆子、菲比扫雷一致 */}
           {!leaderboardHidden && (
@@ -794,10 +816,6 @@ export const PhoebePinballPage: React.FC = () => {
 
             <canvas
               ref={canvasRef}
-              onPointerDown={handleCanvasPointerDown}
-              onPointerUp={(e) => handleCanvasPointerRelease(e)}
-              onPointerCancel={(e) => handleCanvasPointerRelease(e, true)}
-              onLostPointerCapture={(e) => handleCanvasPointerRelease(e, true)}
               className="block aspect-[440/720] w-full touch-none rounded-[2rem] shadow-[0_24px_56px_-24px_rgba(148,96,118,0.42)] [-webkit-touch-callout:none]"
               aria-label={pb.title}
             />
@@ -917,7 +935,7 @@ export const PhoebePinballPage: React.FC = () => {
         {!leaderboardHidden && (
           <aside
             aria-label={pb.leaderboard.title}
-            className="page-rise hidden w-[304px] shrink-0 [--page-rise-delay:190ms] xl:absolute xl:inset-y-0 xl:right-0 xl:block"
+            className="page-rise hidden w-[304px] shrink-0 touch-auto select-auto [--page-rise-delay:190ms] xl:absolute xl:inset-y-0 xl:right-0 xl:block"
           >
             <PinballLeaderboardPanel
               status={leaderboardStatus}
