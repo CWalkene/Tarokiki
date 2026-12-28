@@ -35,11 +35,7 @@ import { useLocale } from '../context/LocaleContext';
 import { useRadioActions } from '../context/RadioContext';
 import { resolveAsset } from '../utils/assets';
 import { useHoliday } from '../utils/holidays';
-import {
-  playPinballSound,
-  releasePinballAudioSession,
-  warmUpPinballAudio,
-} from '../utils/pinballAudio';
+import { releasePlaybackAudioSession } from '../utils/audioCompat';
 import {
   INITIAL_BALLS,
   WORLD_HEIGHT,
@@ -143,6 +139,7 @@ export const PhoebePinballPage: React.FC = () => {
   const bestScoreRef = useRef(0);
   const isNewRecordRef = useRef(false);
   const roundEndedReportedRef = useRef(false);
+  const didSpeakRef = useRef(false);
 
   const [muted, setMuted] = useState<boolean>(() => {
     const initial = loadPinballMuted();
@@ -202,6 +199,9 @@ export const PhoebePinballPage: React.FC = () => {
 
   const handleSpeakingChange = useCallback(
     (speaking: boolean) => {
+      if (!speaking) {
+        didSpeakRef.current = false;
+      }
       setDucking(speaking, 'phoebe');
     },
     [setDucking],
@@ -215,12 +215,11 @@ export const PhoebePinballPage: React.FC = () => {
       if (mutedRef.current) return;
       for (const sound of event.sounds) {
         if (sound.type === 'voice') {
+          didSpeakRef.current = true;
           phoebeVoice.playRandomParallel({
             fromUserGesture: false,
             onSpeakingChange: handleSpeakingChange,
           });
-        } else {
-          playPinballSound(sound);
         }
       }
     },
@@ -250,13 +249,31 @@ export const PhoebePinballPage: React.FC = () => {
     };
   }, [phoebeSrc]);
 
-  // 离开页面时释放音频会话与电台压低
+  // 离开页面时释放音频会话，若本页触发过菲比语音则一并停播并恢复电台音量
   useEffect(() => {
     return () => {
-      setDucking(false, 'phoebe');
-      releasePinballAudioSession();
+      if (didSpeakRef.current) {
+        phoebeVoice.stop();
+        didSpeakRef.current = false;
+        setDucking(false, 'phoebe');
+      }
+      releasePlaybackAudioSession('phoebe-voice');
     };
   }, [setDucking]);
+
+  // 在 touchend 同步预热音频（passive 不阻断滚动），兼容安卓/鸿蒙/iOS WebView 解锁
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const onTouchEnd = () => {
+      if (mutedRef.current) return;
+      phoebeVoice.warmUpFromUserGesture();
+    };
+    canvas.addEventListener('touchend', onTouchEnd, { passive: true });
+    return () => {
+      canvas.removeEventListener('touchend', onTouchEnd);
+    };
+  }, []);
 
   const handleToggleMute = useCallback(() => {
     const next = !mutedRef.current;
@@ -267,7 +284,6 @@ export const PhoebePinballPage: React.FC = () => {
       phoebeVoice.stop();
       setDucking(false, 'phoebe');
     } else {
-      warmUpPinballAudio();
       phoebeVoice.warmUpFromUserGesture();
     }
   }, [setDucking]);
@@ -305,7 +321,7 @@ export const PhoebePinballPage: React.FC = () => {
   const handleSetLeft = useCallback(
     (pressed: boolean, pointerId?: number) => {
       if (pressed && !mutedRef.current) {
-        warmUpPinballAudio();
+        phoebeVoice.warmUpFromUserGesture();
       }
       if (pointerId !== undefined) {
         if (pressed) leftPointersRef.current.add(pointerId);
@@ -321,7 +337,7 @@ export const PhoebePinballPage: React.FC = () => {
   const handleSetRight = useCallback(
     (pressed: boolean, pointerId?: number) => {
       if (pressed && !mutedRef.current) {
-        warmUpPinballAudio();
+        phoebeVoice.warmUpFromUserGesture();
       }
       if (pointerId !== undefined) {
         if (pressed) rightPointersRef.current.add(pointerId);
@@ -337,7 +353,6 @@ export const PhoebePinballPage: React.FC = () => {
   const handlePlungerDown = useCallback(
     (pointerId?: number) => {
       if (!mutedRef.current) {
-        warmUpPinballAudio();
         phoebeVoice.warmUpFromUserGesture();
       }
       if (pointerId !== undefined) {
@@ -420,7 +435,7 @@ export const PhoebePinballPage: React.FC = () => {
 
   const handleNudge = useCallback((dir: 'left' | 'right' | 'up') => {
     if (!mutedRef.current) {
-      warmUpPinballAudio();
+      phoebeVoice.warmUpFromUserGesture();
     }
     const ev = nudgeTable(worldRef.current, dir);
     triggerEffectsRef.current(ev);

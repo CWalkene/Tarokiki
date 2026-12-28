@@ -59,6 +59,8 @@ class PhoebeVoicePlayer {
   private parallelSources = new Set<AudioBufferSourceNode>();
   private parallelFallbackAudios = new Set<HTMLAudioElement>();
   private parallelGainNode: GainNode | null = null;
+  private parallelCompressor: DynamicsCompressorNode | null = null;
+  private parallelStopToken = 0;
   private speakingCb: ((speaking: boolean) => void) | null = null;
   private isSpeaking = false;
   private playToken = 0;
@@ -82,6 +84,7 @@ class PhoebeVoicePlayer {
   }
 
   private detachGraph(): void {
+    this.parallelStopToken += 1;
     this.stopActiveSource();
     this.stopParallelSources();
     if (this.isSpeaking && !this.activeFallbackAudio && this.parallelFallbackAudios.size === 0) {
@@ -91,9 +94,11 @@ class PhoebeVoicePlayer {
     }
     safeStopAndDisconnect(this.gainNode);
     safeStopAndDisconnect(this.parallelGainNode);
+    safeStopAndDisconnect(this.parallelCompressor);
     this.boundCtx = null;
     this.gainNode = null;
     this.parallelGainNode = null;
+    this.parallelCompressor = null;
     this.bufferCache.clear();
     this.loadingPromises.clear();
   }
@@ -133,12 +138,20 @@ class PhoebeVoicePlayer {
       const gain = ctx.createGain();
       gain.gain.value = 1;
       gain.connect(ctx.destination);
+      const parallelCompressor = ctx.createDynamicsCompressor();
+      parallelCompressor.threshold.value = -14;
+      parallelCompressor.knee.value = 18;
+      parallelCompressor.ratio.value = 4;
+      parallelCompressor.attack.value = 0.004;
+      parallelCompressor.release.value = 0.12;
+      parallelCompressor.connect(ctx.destination);
       const parallelGain = ctx.createGain();
       parallelGain.gain.value = 0.8;
-      parallelGain.connect(ctx.destination);
+      parallelGain.connect(parallelCompressor);
       this.boundCtx = ctx;
       this.gainNode = gain;
       this.parallelGainNode = parallelGain;
+      this.parallelCompressor = parallelCompressor;
       this.decodePreloadedBytes(ctx);
       return gain;
     } catch {
@@ -229,7 +242,7 @@ class PhoebeVoicePlayer {
   private finishPlayback(token: number): void {
     if (this.playToken !== token) return;
     this.isSpeaking = false;
-    this.speakingCb?.(false);
+    this.notifySpeakingState();
   }
 
   private playWithFallback(url: string, token: number): void {
@@ -375,6 +388,7 @@ class PhoebeVoicePlayer {
       return;
     }
 
+    const token = this.parallelStopToken;
     const cb = options?.onSpeakingChange ?? this.speakingCb;
     this.speakingCb = cb;
     const url = resolveAsset(this.pickNextClip(this.randomBag));
@@ -385,6 +399,7 @@ class PhoebeVoicePlayer {
     if (ctx) this.bindContext(ctx);
 
     const playFallback = () => {
+      if (this.parallelStopToken !== token) return;
       const audio = new Audio(url);
       audio.volume = 0.85;
       const done = () => {
@@ -411,7 +426,9 @@ class PhoebeVoicePlayer {
     }
 
     const startBuffer = async (buffer: AudioBuffer) => {
+      if (this.parallelStopToken !== token) return;
       const running = await sharedAudio.resume(ctx);
+      if (this.parallelStopToken !== token) return;
       if (!running || this.boundCtx !== ctx || !this.parallelGainNode) {
         playFallback();
         return;
@@ -449,6 +466,7 @@ class PhoebeVoicePlayer {
       return;
     }
     void this.loadBuffer(ctx, url).then((decoded) => {
+      if (this.parallelStopToken !== token) return;
       if (decoded) {
         void startBuffer(decoded);
       } else {
@@ -502,6 +520,7 @@ class PhoebeVoicePlayer {
 
   public stop(): void {
     this.playToken += 1;
+    this.parallelStopToken += 1;
     this.stopActiveNodes();
     this.stopParallelSources();
     this.stopParallelFallbackAudios();
