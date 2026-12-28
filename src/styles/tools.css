@@ -1,0 +1,269 @@
+/* 工具卡片特征背景与质感层 */
+
+.tool-card {
+  position: relative;
+  isolation: isolate;
+  transition:
+    transform 0.3s cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 0.34s ease,
+    border-color 0.28s ease;
+}
+
+/* 浅色刊物风默认卡片表面 */
+.tool-card--light {
+  background: rgba(255, 253, 251, 0.88);
+  -webkit-backdrop-filter: blur(10px) saturate(112%);
+  backdrop-filter: blur(10px) saturate(112%);
+  border: 1px solid rgba(255, 255, 255, 0.92);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.94),
+    0 10px 28px -12px rgba(184, 154, 196, 0.24),
+    0 4px 12px -6px rgba(232, 164, 189, 0.16);
+}
+
+/* 深色沉浸工具卡片表面（呼应传送门过渡后的暗夜主题） */
+.tool-card--dark {
+  background: #141024;
+  border: 1px solid rgba(239, 198, 220, 0.24);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 244, 250, 0.14),
+    0 14px 34px -16px rgba(18, 12, 36, 0.62),
+    0 4px 14px -6px rgba(61, 42, 77, 0.22);
+}
+
+/* 左侧文字安全遮罩与右侧特征氛围联动 */
+.tool-card-motif {
+  transition:
+    transform 0.48s cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 0.36s ease,
+    filter 0.36s ease;
+  will-change: transform, opacity;
+}
+
+/* ── 1. 2027 新年：纯黑星穹夜空与银金星辉 ── */
+.tool-card--new-year-2027 {
+  background: linear-gradient(132deg, #020204 0%, #05060b 54%, #0b0d15 100%);
+  border-color: rgba(255, 244, 224, 0.18);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 250, 240, 0.14),
+    0 16px 38px -14px rgba(0, 0, 0, 0.62),
+    0 4px 14px -6px rgba(10, 14, 28, 0.28);
+}
+
+.tool-card-bg--new-year-2027 {
+  background:
+    /* 斜向极淡银河星雾 */
+    radial-gradient(ellipse 64% 34% at 74% 38%, rgba(214, 226, 255, 0.085) 0%, rgba(164, 186, 232, 0.03) 48%, transparent 74%),
+    /* 右下微弱香槟金星芒晕光 */
+    radial-gradient(ellipse 46% 68% at 92% 96%, rgba(255, 226, 178, 0.11) 0%, transparent 66%),
+    /* 顶部冷冽深空星光 */
+    radial-gradient(ellipse 48% 58% at 62% 2%, rgba(188, 210, 250, 0.07) 0%, transparent 64%);
+}
+
+/* ── 2. 合成芋圆子：暖奶油彩球泡 ── */
+.tool-card--merge-tarokiki {
+  background: linear-gradient(125deg, #fffdf9 0%, #fdf2f6 58%, #f4ecfb 100%);
+  border-color: rgba(243, 183, 200, 0.45);
+}
+
+.tool-card-bg--merge-tarokiki {
+  background:
+    radial-gradient(circle at 86% 24%, rgba(243, 183, 200, 0.28) 0%, transparent 46%),
+    radial-gradient(circle at 68% 96%, rgba(169, 205, 232, 0.24) 0%, transparent 44%),
+    radial-gradient(circle at 96% 88%, rgba(203, 183, 230, 0.28) 0%, transparent 42%);
+}
+
+/* ── 3. 菲比扫雷：亚麻立体棋盘格 ── */
+.tool-card--phoebe-sweeper {
+  background: linear-gradient(125deg, #fffdfd 0%, #faf2f4 60%, #f1e5ea 100%);
+  border-color: rgba(208, 180, 194, 0.5);
+}
+
+.tool-card-sweeper-grid {
+  background-image:
+    linear-gradient(135deg, rgba(255, 255, 255, 0.78) 0%, rgba(255, 255, 255, 0.1) 50%, rgba(182, 152, 170, 0.16) 100%),
+    linear-gradient(rgba(196, 168, 184, 0.26) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(196, 168, 184, 0.26) 1px, transparent 1px);
+  background-size: 22px 22px;
+  -webkit-mask-image: linear-gradient(90deg, transparent 0%, rgba(0, 0, 0, 0.24) 38%, rgba(0, 0, 0, 0.92) 78%, #000 100%);
+  mask-image: linear-gradient(90deg, transparent 0%, rgba(0, 0, 0, 0.24) 38%, rgba(0, 0, 0, 0.92) 78%, #000 100%);
+}
+
+/* ── 4. ki维弹球：玫瑰奶油街机拱台 ── */
+.tool-card--phoebe-pinball {
+  background: linear-gradient(128deg, #fff9fb 0%, #f9edf5 58%, #eedbe8 100%);
+  border-color: rgba(232, 164, 189, 0.48);
+}
+
+.tool-card-bg--phoebe-pinball {
+  background:
+    radial-gradient(circle at 84% 50%, rgba(232, 164, 189, 0.24) 0%, transparent 52%),
+    radial-gradient(circle at 66% 14%, rgba(232, 200, 152, 0.2) 0%, transparent 40%),
+    radial-gradient(circle at 96% 94%, rgba(184, 154, 196, 0.26) 0%, transparent 48%);
+}
+
+/* ── 5. 热敏小票机：复古米白热敏纸 ── */
+.tool-card--receipt-printer {
+  background: linear-gradient(126deg, #fffdf8 0%, #faf2e2 62%, #f1e3ca 100%);
+  border-color: rgba(184, 156, 126, 0.42);
+}
+
+.tool-card-receipt-grain {
+  background-image: repeating-linear-gradient(
+    0deg,
+    transparent 0px,
+    transparent 3px,
+    rgba(116, 88, 66, 0.04) 3px,
+    rgba(116, 88, 66, 0.04) 4px
+  );
+  -webkit-mask-image: linear-gradient(90deg, transparent 10%, rgba(0, 0, 0, 0.45) 48%, #000 88%);
+  mask-image: linear-gradient(90deg, transparent 10%, rgba(0, 0, 0, 0.45) 48%, #000 88%);
+}
+
+/* ── 6. 菲八番茄钟：暖桃奶油机械表盘 ── */
+.tool-card--feiba-pomodoro {
+  background: linear-gradient(126deg, #fffbf7 0%, #fdf1e9 56%, #fae5dc 100%);
+  border-color: rgba(232, 174, 156, 0.48);
+}
+
+.tool-card-bg--feiba-pomodoro {
+  background:
+    radial-gradient(circle at 92% 50%, rgba(238, 122, 102, 0.16) 0%, transparent 52%),
+    radial-gradient(circle at 70% 10%, rgba(232, 200, 152, 0.2) 0%, transparent 44%);
+}
+
+/* ── 7. 氛围白噪音：暗调炉火暖光与黑胶纹理 ── */
+.tool-card--ambient-noise {
+  background: linear-gradient(128deg, #100e15 0%, #191217 54%, #221612 100%);
+  border-color: rgba(236, 178, 140, 0.24);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 232, 212, 0.12),
+    0 16px 36px -16px rgba(18, 10, 14, 0.72),
+    0 4px 16px -6px rgba(146, 78, 48, 0.22);
+}
+
+.tool-card-bg--ambient-noise {
+  background:
+    radial-gradient(ellipse 64% 88% at 92% 84%, rgba(226, 118, 62, 0.32) 0%, rgba(186, 82, 44, 0.12) 45%, transparent 72%),
+    radial-gradient(ellipse 52% 68% at 72% 8%, rgba(116, 184, 168, 0.18) 0%, transparent 64%),
+    radial-gradient(ellipse 40% 56% at 54% 96%, rgba(102, 154, 212, 0.12) 0%, transparent 68%);
+}
+
+.tool-card-ambient-grain {
+  opacity: 0.055;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120' viewBox='0 0 120 120'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='120' height='120' filter='url(%23n)' opacity='0.9'/%3E%3C/svg%3E");
+  background-size: 120px 120px;
+}
+
+/* ── 8. 进制转换：暗夜棱镜网格 ── */
+.tool-card--radix-lab {
+  background: linear-gradient(128deg, #0d0b19 0%, #15102b 54%, #101c2f 100%);
+  border-color: rgba(164, 198, 238, 0.24);
+  box-shadow:
+    inset 0 1px 0 rgba(224, 238, 255, 0.12),
+    0 16px 36px -16px rgba(10, 12, 34, 0.72),
+    0 4px 16px -6px rgba(82, 146, 196, 0.2);
+}
+
+.tool-card-bg--radix-lab {
+  background:
+    linear-gradient(
+      118deg,
+      transparent 34%,
+      rgba(103, 232, 249, 0.1) 56%,
+      rgba(197, 165, 223, 0.14) 76%,
+      rgba(239, 177, 201, 0.15) 100%
+    ),
+    radial-gradient(ellipse 56% 72% at 88% 22%, rgba(103, 232, 249, 0.18) 0%, transparent 64%);
+}
+
+.tool-card-radix-grid {
+  background-image:
+    linear-gradient(rgba(197, 165, 223, 0.14) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(197, 165, 223, 0.14) 1px, transparent 1px);
+  background-size: 20px 20px;
+  -webkit-mask-image: linear-gradient(90deg, transparent 8%, rgba(0, 0, 0, 0.26) 44%, rgba(0, 0, 0, 0.92) 82%, #000 100%);
+  mask-image: linear-gradient(90deg, transparent 8%, rgba(0, 0, 0, 0.26) 44%, rgba(0, 0, 0, 0.92) 82%, #000 100%);
+}
+
+/* 悬停轻量微动 */
+@media (hover: hover) and (pointer: fine) {
+  .tool-card--new-year-2027:hover {
+    border-color: rgba(255, 236, 198, 0.42);
+    box-shadow:
+      inset 0 1px 0 rgba(255, 250, 240, 0.24),
+      0 20px 44px -14px rgba(0, 0, 0, 0.72),
+      0 0 26px -10px rgba(210, 224, 255, 0.24);
+  }
+
+  .tool-card--ambient-noise:hover {
+    border-color: rgba(236, 178, 140, 0.46);
+    box-shadow:
+      inset 0 1px 0 rgba(255, 232, 212, 0.2),
+      0 20px 44px -16px rgba(18, 10, 14, 0.8),
+      0 0 24px -10px rgba(226, 118, 62, 0.34);
+  }
+
+  .tool-card--radix-lab:hover {
+    border-color: rgba(132, 222, 244, 0.44);
+    box-shadow:
+      inset 0 1px 0 rgba(224, 238, 255, 0.2),
+      0 20px 44px -16px rgba(10, 12, 34, 0.8),
+      0 0 24px -10px rgba(103, 232, 249, 0.28);
+  }
+
+  .group:hover .tool-card-motif--stars {
+    transform: translate3d(-2px, -2px, 0) scale(1.04);
+    opacity: 1;
+  }
+
+  .group:hover .tool-card-motif--bubbles {
+    transform: translate3d(-4px, -3px, 0) scale(1.04);
+  }
+
+  .group:hover .tool-card-motif--peek {
+    transform: translate3d(-2px, -4px, 0) rotate(-3deg);
+    opacity: 0.62;
+  }
+
+  .group:hover .tool-card-motif--dial {
+    transform: rotate(10deg) scale(1.03);
+  }
+
+  .group:hover .tool-card-motif--pinball {
+    transform: translate3d(-3px, -2px, 0) scale(1.03);
+  }
+
+  .group:hover .tool-card-motif--receipt {
+    transform: translate3d(0, -3px, 0) rotate(-3deg);
+  }
+
+  .group:hover .tool-card-motif--vinyl {
+    transform: rotate(18deg) scale(1.04);
+  }
+
+  .group:hover .tool-card-motif--radix {
+    transform: translate3d(-3px, -1px, 0);
+    opacity: 1;
+  }
+}
+
+/* 维护中虚线边框与置顶高亮边框在浅/深色卡片上保持清晰 */
+.tool-card--pinned.tool-card--light {
+  border: 2px solid color-mix(in srgb, var(--color-rose) 85%, transparent);
+}
+
+.tool-card--pinned.tool-card--dark {
+  border: 1.5px solid rgba(255, 230, 186, 0.62);
+}
+
+.tool-card--maintenance {
+  border: 1px dashed rgba(230, 190, 115, 0.92);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tool-card,
+  .tool-card-motif {
+    transition-duration: 0.01ms !important;
+  }
+}
