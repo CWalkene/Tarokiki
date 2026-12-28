@@ -24,14 +24,17 @@ export function isPomodoroRoute(pathname: string): boolean {
   return pathname === '/tools/feiba-pomodoro' || pathname.startsWith('/tools/feiba-pomodoro/');
 }
 
+export function isPinballRoute(pathname: string): boolean {
+  return pathname === '/tools/phoebe-pinball' || pathname.startsWith('/tools/phoebe-pinball/');
+}
+
 export function isGameRoute(pathname: string): boolean {
   return (
     pathname === '/tools/merge-tarokiki' ||
     pathname.startsWith('/tools/merge-tarokiki/') ||
     pathname === '/tools/phoebe-sweeper' ||
     pathname.startsWith('/tools/phoebe-sweeper/') ||
-    pathname === '/tools/phoebe-pinball' ||
-    pathname.startsWith('/tools/phoebe-pinball/')
+    isPinballRoute(pathname)
   );
 }
 
