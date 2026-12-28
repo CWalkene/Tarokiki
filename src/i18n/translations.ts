@@ -677,7 +677,7 @@ export const TRANSLATIONS: Record<Locale, TranslationDictionary> = {
       enterCta: '进入',
       cards: {
         newYear: {
-          title: '2027 · 新年',
+          title: '2027 · 新年礼物',
           subtitle: 'New Year',
         },
         ambientNoise: {
@@ -1273,7 +1273,7 @@ export const TRANSLATIONS: Record<Locale, TranslationDictionary> = {
       enterCta: 'Open',
       cards: {
         newYear: {
-          title: '2027 · New Year',
+          title: '2027 · New Year Gift',
           subtitle: 'New Year',
         },
         ambientNoise: {
