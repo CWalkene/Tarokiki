@@ -12,6 +12,7 @@ import {
   VolumeX,
 } from 'lucide-react';
 import { StarSparkle } from '../components/EditorialOrnaments';
+import { LanguageToggle } from '../components/LanguageToggle';
 import { getPlayerNameErrorText } from '../components/MergeLeaderboardModal';
 import {
   PinballLeaderboardModal,
@@ -566,50 +567,47 @@ export const PhoebePinballPage: React.FC = () => {
 
   const topEntry = leaderboardEntries[0] ?? null;
   const nameErrorText = getPlayerNameErrorText(nameError, commonLb);
-  // 按各断点扣除刊头/顶栏/标题/HUD/底部提示高度后的球桌最大宽度，确保各端均无需下滑
-  const canvasMaxWidthClass = leaderboardHidden
-    ? 'max-w-[min(420px,calc((100svh-260px-env(safe-area-inset-top,0px)-env(safe-area-inset-bottom,0px))*440/720))] sm:max-w-[min(440px,calc((100dvh-266px)*440/720))] md:max-w-[min(440px,calc((100dvh-252px)*440/720))] lg:max-w-none'
-    : 'max-w-[min(420px,calc((100svh-300px-env(safe-area-inset-top,0px)-env(safe-area-inset-bottom,0px))*440/720))] sm:max-w-[min(440px,calc((100dvh-306px)*440/720))] md:max-w-[min(440px,calc((100dvh-292px)*440/720))] lg:max-w-none';
-  // lg+ 直接把显式宽度加在左栏上，避免 w-auto flex 容器下 aspect-ratio canvas 出现浏览器差异
-  const desktopLeftColWidthClass = leaderboardHidden
-    ? 'lg:w-[min(440px,calc((100dvh-186px)*440/720))]'
-    : 'lg:w-[min(440px,calc((100dvh-232px)*440/720))]';
-  // 榜首横条与窄屏状态条跟随球桌宽度对齐（超矮屏保留 268px 最小可读宽度，避免三格文字挤压）
-  const hudAlignedWidthClass = leaderboardHidden
-    ? 'max-w-[max(268px,min(420px,calc((100svh-260px-env(safe-area-inset-top,0px)-env(safe-area-inset-bottom,0px))*440/720)))] sm:max-w-[min(440px,calc((100dvh-266px)*440/720))] md:max-w-[min(440px,calc((100dvh-252px)*440/720))] lg:max-w-none'
-    : 'max-w-[max(268px,min(420px,calc((100svh-300px-env(safe-area-inset-top,0px)-env(safe-area-inset-bottom,0px))*440/720)))] sm:max-w-[min(440px,calc((100dvh-306px)*440/720))] md:max-w-[min(440px,calc((100dvh-292px)*440/720))] lg:max-w-none';
+  // 各断点均按首屏完整可见（移动端隐藏刊头后）精确扣除顶部导航/顶栏/HUD/底部提示高度
+  const pinballColWidthClass = leaderboardHidden
+    ? 'max-w-[min(420px,calc((100svh-160px-env(safe-area-inset-top,0px)-env(safe-area-inset-bottom,0px))*440/720))] sm:max-w-[min(440px,calc((100dvh-190px)*440/720))] md:max-w-[min(440px,calc((100dvh-228px)*440/720))]'
+    : 'max-w-[min(420px,calc((100svh-196px-env(safe-area-inset-top,0px)-env(safe-area-inset-bottom,0px))*440/720))] sm:max-w-[min(440px,calc((100dvh-234px)*440/720))] md:max-w-[min(440px,calc((100dvh-272px)*440/720))]';
+  // 榜首横条与三格状态卡保持最小可读宽度（超矮屏不挤压文字且不超出视口）
+  const hudMinWidthClass = 'min-w-[min(268px,calc(100vw-2rem))] md:min-w-0';
 
   const statusCardsContent = (
     <>
-      <div className="glass-card flex flex-col items-center justify-center rounded-2xl px-2 py-1 text-center sm:px-3 sm:py-1.5">
-        <p className="text-[10px] font-medium leading-tight tracking-wide text-[var(--color-ink-soft)]">
+      <div className="glass-card flex flex-col items-center justify-center rounded-2xl px-2 py-0.5 text-center sm:px-3 sm:py-1.5">
+        <p className="whitespace-nowrap text-[10px] font-medium leading-tight tracking-wider text-[var(--color-ink-soft)] sm:text-[11px]">
           {pb.scoreLabel}
         </p>
-        <p className="font-countdown-num mt-0.5 text-base font-semibold leading-none tabular-nums text-[var(--color-ink)] sm:text-lg">
+        <p className="font-countdown-num mt-0.5 text-base font-semibold leading-none tabular-nums text-[var(--color-ink)] sm:text-xl">
           {hud.score}
         </p>
       </div>
 
-      <div className="glass-card flex flex-col items-center justify-center rounded-2xl px-2 py-1 text-center sm:px-3 sm:py-1.5">
-        <p className="text-[10px] font-medium leading-tight tracking-wide text-[var(--color-ink-soft)]">
-          {pb.bestLabel}
+      <div className="glass-card flex flex-col items-center justify-center rounded-2xl px-2 py-0.5 text-center sm:px-3 sm:py-1.5">
+        <p className="whitespace-nowrap text-[10px] font-medium leading-tight tracking-wider text-[var(--color-ink-soft)] sm:text-[11px]">
+          {isEn ? 'Best' : pb.bestLabel}
         </p>
-        <p className="font-countdown-num mt-0.5 text-base font-semibold leading-none tabular-nums text-[var(--color-rose-deep)] sm:text-lg">
+        <p className="font-countdown-num mt-0.5 text-base font-semibold leading-none tabular-nums text-[var(--color-rose-deep)] sm:text-xl">
           {hud.bestScore}
         </p>
       </div>
 
-      <div className="glass-card flex flex-col items-center justify-center rounded-2xl px-2 py-1 text-center sm:px-3 sm:py-1.5">
-        <p className="text-[10px] font-medium leading-tight tracking-wide text-[var(--color-ink-soft)]">
+      <div className="glass-card flex flex-col items-center justify-center rounded-2xl px-2 py-0.5 text-center sm:px-3 sm:py-1.5">
+        <p className="whitespace-nowrap text-[10px] font-medium leading-tight tracking-wider text-[var(--color-ink-soft)] sm:text-[11px]">
           {pb.ballsLabel}
         </p>
-        <div className="mt-0.5 flex items-center justify-center gap-1">
+        <div
+          className="mt-0.5 flex h-4 items-center justify-center gap-1 sm:h-5"
+          aria-label={`${pb.ballsLabel}: ${hud.ballsRemaining}`}
+        >
           {Array.from({ length: INITIAL_BALLS }).map((_, idx) => (
             <img
               key={idx}
               src={phoebeSrc}
               alt=""
-              className={`h-4 w-4 rounded-full border object-cover transition-all sm:h-[18px] sm:w-[18px] ${
+              className={`h-4 w-4 rounded-full border object-cover transition-all sm:h-5 sm:w-5 ${
                 idx < hud.ballsRemaining
                   ? 'border-[var(--color-rose)] opacity-100 shadow-sm'
                   : 'border-transparent opacity-20 grayscale'
@@ -622,23 +620,22 @@ export const PhoebePinballPage: React.FC = () => {
   );
 
   return (
-    <div className="mt-1.5 pb-[max(0.5rem,env(safe-area-inset-bottom))] sm:mt-2.5 md:mt-3 md:pb-3">
-      {/* 顶部返回与标题栏（移动端左靠紧致单行；sm+ 三列等分实现「左返回 / 中标题 / 右控制」严格对称） */}
-      <div className="page-rise flex items-center justify-between gap-2 sm:grid sm:grid-cols-[1fr_auto_1fr] sm:gap-3">
-        <div className="flex min-w-0 items-center gap-2 sm:justify-self-start">
+    <div className="mt-1 pb-[max(0.375rem,env(safe-area-inset-bottom))] sm:mt-2 md:mt-3 md:pb-3">
+      {/* 顶部返回与标题栏（移动端左靠紧致单行并内置中/EN切换；sm+ 三列等分严格对称） */}
+      <div className="page-rise flex items-center justify-between gap-1.5 sm:grid sm:grid-cols-[1fr_auto_1fr] sm:gap-3">
+        <div className="flex min-w-0 items-center gap-1 sm:gap-2 sm:justify-self-start">
           <Link
             to="/tools"
             aria-label={t.tools.title}
-            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-[var(--color-ink-soft)] transition-colors hover:bg-[var(--color-rose)]/12 hover:text-[var(--color-rose-deep)] sm:h-auto sm:w-auto sm:justify-start sm:gap-1 sm:rounded-none sm:text-xs sm:font-medium sm:hover:bg-transparent"
+            className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[var(--color-ink-soft)] transition-colors hover:bg-[var(--color-rose)]/12 hover:text-[var(--color-rose-deep)] sm:h-auto sm:w-auto sm:justify-start sm:gap-1 sm:rounded-none sm:text-xs sm:font-medium sm:hover:bg-transparent"
           >
             <ArrowLeft className="h-4 w-4 sm:h-3.5 sm:w-3.5" aria-hidden="true" />
             <span className="hidden sm:inline">{t.tools.title}</span>
           </Link>
-          <div className="flex min-w-0 items-center gap-1.5 sm:hidden">
-            <h1 className="font-display shrink-0 text-xl font-medium text-[var(--color-ink)]">
+          <div className="flex min-w-0 items-center gap-1 sm:hidden">
+            <h1 className="font-display truncate text-[17px] font-medium leading-tight text-[var(--color-ink)]">
               {pb.title}
             </h1>
-            <StarSparkle size={13} className="shrink-0 text-[var(--color-rose)]" />
           </div>
         </div>
 
@@ -651,15 +648,17 @@ export const PhoebePinballPage: React.FC = () => {
         </div>
 
         {/* 右侧操作栏 */}
-        <div className="flex shrink-0 items-center gap-1.5 sm:gap-2 sm:justify-self-end">
+        <div className="flex shrink-0 items-center gap-1 sm:gap-2 sm:justify-self-end">
+          <LanguageToggle compact className="md:hidden" />
+
           <button
             type="button"
             onClick={handleToggleMute}
             aria-label={muted ? pb.unmute : pb.mute}
             title={muted ? pb.unmute : pb.mute}
-            className="glass-card inline-flex h-9 w-9 cursor-pointer items-center justify-center rounded-full text-[var(--color-ink-soft)] transition-colors hover:text-[var(--color-rose-deep)]"
+            className="glass-card inline-flex h-[30px] w-[30px] cursor-pointer items-center justify-center rounded-full text-[var(--color-ink-soft)] transition-colors hover:text-[var(--color-rose-deep)] sm:h-9 sm:w-9"
           >
-            {muted ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}
+            {muted ? <VolumeX className="h-3.5 w-3.5 sm:h-4 sm:w-4" /> : <Volume2 className="h-3.5 w-3.5 sm:h-4 sm:w-4" />}
           </button>
 
           <button
@@ -667,43 +666,45 @@ export const PhoebePinballPage: React.FC = () => {
             onClick={handleRestart}
             aria-label={pb.restart}
             title={pb.restart}
-            className="glass-card inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-full px-3 text-xs font-medium text-[var(--color-ink)] transition-colors hover:text-[var(--color-rose-deep)]"
+            className="glass-card inline-flex h-[30px] w-[30px] cursor-pointer items-center justify-center gap-1.5 rounded-full text-xs font-medium text-[var(--color-ink)] transition-colors hover:text-[var(--color-rose-deep)] sm:h-9 sm:w-9 md:w-auto md:px-3"
           >
             <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
-            <span className="hidden sm:inline">{pb.restart}</span>
+            <span className="hidden md:inline">{pb.restart}</span>
           </button>
 
           {!leaderboardHidden && (
             <button
               type="button"
               onClick={handleOpenLeaderboard}
-              className="glass-card inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-full px-3 text-xs font-medium text-[var(--color-rose-deep)] transition-colors hover:bg-white/90 xl:hidden"
+              aria-label={pb.leaderboard.title}
+              title={pb.leaderboard.title}
+              className="glass-card inline-flex h-[30px] w-[30px] cursor-pointer items-center justify-center gap-1.5 rounded-full text-xs font-medium text-[var(--color-rose-deep)] transition-colors hover:bg-white/90 sm:h-9 sm:w-9 md:w-auto md:px-3 xl:hidden"
             >
               <Trophy className="h-3.5 w-3.5 text-[#d49a42]" aria-hidden="true" />
-              <span>{pb.leaderboard.button}</span>
+              <span className="hidden md:inline">{pb.leaderboard.button}</span>
             </button>
           )}
         </div>
       </div>
 
-      {/* 主体：窄屏单列等宽居中；lg 双栏居中；xl+ 游戏区严格居中、右栏贴容器右沿（与合成芋圆子一致）且三线齐平 */}
-      <div className="mt-1.5 flex flex-col items-center gap-1.5 sm:mt-2 sm:gap-2 md:mt-3 lg:flex-row lg:items-stretch lg:justify-center lg:gap-6 xl:relative xl:block">
-        {/* 左栏：榜首横条 + 弹球桌（决定 lg+ 双栏基准高度，xl+ 严格居中） */}
+      {/* 主体：与合成芋圆子、菲比扫雷一致——游戏主列始终严格居中，宽屏排行榜贴最右侧并与主列顶底齐平 */}
+      <div className="relative mt-1 flex w-full flex-col items-center sm:mt-2 md:mt-3 xl:block">
+        {/* 中心游戏主列：榜首横条 + 独立三格状态卡 + 弹球桌（全端严格居中且等宽） */}
         <div
-          className={`flex w-full shrink-0 flex-col items-center gap-1.5 sm:gap-2 lg:gap-2.5 xl:mx-auto [-webkit-touch-callout:none] [&_input]:select-text ${desktopLeftColWidthClass}`}
+          className={`mx-auto flex w-full flex-col items-center gap-1 sm:gap-2 [-webkit-touch-callout:none] [&_input]:select-text ${pinballColWidthClass}`}
           onContextMenu={(e) => {
             if ((e.target as HTMLElement).tagName !== 'INPUT') {
               e.preventDefault();
             }
           }}
         >
-          {/* 常驻全网榜首横条：全端统一 36px 精致胶囊，与合成芋圆子、菲比扫雷一致 */}
+          {/* 常驻全网榜首横条：移动端紧致 32px，桌面 36px 精致胶囊，与合成芋圆子、菲比扫雷一致 */}
           {!leaderboardHidden && (
             <button
               type="button"
               onClick={handleTopCardClick}
               aria-label={pb.leaderboard.title}
-              className={`page-rise group mx-auto flex h-[36px] w-full cursor-pointer items-center justify-between gap-2.5 rounded-full border border-[#e6be73]/45 bg-[linear-gradient(90deg,rgba(255,248,232,0.88)_0%,rgba(255,252,246,0.84)_100%)] px-3.5 py-1.5 text-left shadow-[0_6px_18px_-12px_rgba(181,116,26,0.35)] backdrop-blur-sm transition-colors [--page-rise-delay:95ms] hover:border-[#d49a42]/70 lg:mx-0 ${hudAlignedWidthClass}`}
+              className={`page-rise group flex h-8 w-full cursor-pointer items-center justify-between gap-2 rounded-full border border-[#e6be73]/45 bg-[linear-gradient(90deg,rgba(255,248,232,0.88)_0%,rgba(255,252,246,0.84)_100%)] px-3 py-1 text-left shadow-[0_6px_18px_-12px_rgba(181,116,26,0.35)] backdrop-blur-sm transition-colors [--page-rise-delay:95ms] hover:border-[#d49a42]/70 sm:h-[36px] sm:gap-2.5 sm:px-3.5 sm:py-1.5 ${hudMinWidthClass}`}
             >
               <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[#fff1cc]/90 px-2 py-0.5 text-[11px] font-semibold tracking-wide text-[#b5741a]">
                 <Crown className="h-3 w-3 shrink-0" aria-hidden="true" />
@@ -738,14 +739,14 @@ export const PhoebePinballPage: React.FC = () => {
             </button>
           )}
 
-          {/* 窄屏状态条：位于榜首横条与球桌之间，与上下元素同宽 */}
+          {/* 独立三格状态卡片：得分 / 最高分 / 剩余球数 */}
           <div
-            className={`page-rise mx-auto grid w-full grid-cols-3 gap-1.5 [--page-rise-delay:120ms] sm:gap-2 lg:hidden ${hudAlignedWidthClass}`}
+            className={`page-rise grid w-full grid-cols-3 gap-1 [--page-rise-delay:120ms] sm:gap-2 ${hudMinWidthClass}`}
           >
             {statusCardsContent}
           </div>
 
-          <div className={`page-rise relative mx-auto w-full select-none [--page-rise-delay:160ms] lg:mx-0 ${canvasMaxWidthClass}`}>
+          <div className="page-rise relative w-full select-none [--page-rise-delay:160ms]">
             {/* 左上角：倍率 / 连击 / 多球微胶囊 */}
             <div className="pointer-events-none absolute top-2.5 left-2.5 z-10 flex flex-wrap items-center gap-1.5 text-xs">
               <span className="rounded-full border border-[var(--color-rose)]/40 bg-white/85 px-2 py-0.5 text-[11px] font-semibold text-[var(--color-ink)] shadow-sm backdrop-blur-xs">
@@ -901,7 +902,7 @@ export const PhoebePinballPage: React.FC = () => {
             )}
           </div>
 
-          <p className="page-rise max-w-[420px] text-center text-[11px] leading-tight text-[var(--color-ink-soft)] [--page-rise-delay:190ms] md:hidden">
+          <p className="page-rise max-w-[420px] text-center text-[10px] leading-tight text-[var(--color-ink-soft)] [--page-rise-delay:190ms] sm:text-[11px] md:hidden">
             {hud.readyToLaunch
               ? isEn
                 ? 'Hold anywhere to launch'
@@ -912,63 +913,24 @@ export const PhoebePinballPage: React.FC = () => {
           </p>
         </div>
 
-        {/* 右栏（lg+）：xl+ 贴容器右沿并与顶部操作栏对齐，顶边/中缝/底边均与左栏严丝合缝 */}
-        <aside className="relative hidden shrink-0 lg:block lg:w-[288px] xl:absolute xl:inset-y-0 xl:right-0 xl:w-[316px]">
-          <div className="flex flex-col gap-2.5 lg:absolute lg:inset-0">
-            <div className="page-rise glass-card flex h-[36px] shrink-0 items-center justify-between gap-2 rounded-full px-3.5 [--page-rise-delay:120ms]">
-              <div className="flex min-w-0 items-baseline gap-1.5">
-                <span className="shrink-0 text-[11px] font-medium text-[var(--color-ink-soft)]">
-                  {pb.scoreLabel}
-                </span>
-                <span className="font-countdown-num text-sm font-semibold leading-none tabular-nums text-[var(--color-ink)]">
-                  {hud.score}
-                </span>
-              </div>
-              <span aria-hidden="true" className="h-3.5 w-px shrink-0 bg-[var(--color-line)]" />
-              <div className="flex min-w-0 items-baseline gap-1.5">
-                <span className="shrink-0 text-[11px] font-medium text-[var(--color-ink-soft)]">
-                  {isEn ? 'Best' : '最高'}
-                </span>
-                <span className="font-countdown-num text-sm font-semibold leading-none tabular-nums text-[var(--color-rose-deep)]">
-                  {hud.bestScore}
-                </span>
-              </div>
-              <span aria-hidden="true" className="h-3.5 w-px shrink-0 bg-[var(--color-line)]" />
-              <div
-                className="flex shrink-0 items-center gap-1"
-                title={pb.ballsLabel}
-                aria-label={`${pb.ballsLabel}: ${hud.ballsRemaining}`}
-              >
-                {Array.from({ length: INITIAL_BALLS }).map((_, idx) => (
-                  <img
-                    key={idx}
-                    src={phoebeSrc}
-                    alt=""
-                    className={`h-[18px] w-[18px] rounded-full border object-cover transition-all ${
-                      idx < hud.ballsRemaining
-                        ? 'border-[var(--color-rose)] opacity-100 shadow-sm'
-                        : 'border-transparent opacity-20 grayscale'
-                    }`}
-                  />
-                ))}
-              </div>
-            </div>
-            {!leaderboardHidden && (
-              <div className="page-rise hidden min-h-0 flex-1 [--page-rise-delay:190ms] xl:flex xl:flex-col">
-                <PinballLeaderboardPanel
-                  status={leaderboardStatus}
-                  entries={leaderboardEntries}
-                  playerName={playerName}
-                  playerStanding={playerStanding}
-                  onSavePlayerName={handleSavePlayerName}
-                  onRefresh={() => refreshLeaderboard()}
-                  readOnlyNotice={leaderboardReadOnlyNotice}
-                  className="min-h-0 flex-1"
-                />
-              </div>
-            )}
-          </div>
-        </aside>
+        {/* 宽屏桌面端贴右侧常驻排行榜（顶底随中心游戏主列严格齐平，不影响主列居中） */}
+        {!leaderboardHidden && (
+          <aside
+            aria-label={pb.leaderboard.title}
+            className="page-rise hidden w-[304px] shrink-0 [--page-rise-delay:190ms] xl:absolute xl:inset-y-0 xl:right-0 xl:block"
+          >
+            <PinballLeaderboardPanel
+              status={leaderboardStatus}
+              entries={leaderboardEntries}
+              playerName={playerName}
+              playerStanding={playerStanding}
+              onSavePlayerName={handleSavePlayerName}
+              onRefresh={() => refreshLeaderboard()}
+              readOnlyNotice={leaderboardReadOnlyNotice}
+              className="h-full min-h-0"
+            />
+          </aside>
+        )}
       </div>
 
       {/* 底部轻盈操作提示（平板与桌面端通栏居中，不破坏双栏顶底齐平） */}
