@@ -55,7 +55,6 @@ import {
 import { MAX_PLAYER_NAME_LENGTH } from '../utils/pinballLeaderboard';
 import { phoebeVoice } from '../utils/phoebeVoice';
 import { useSiteConfig } from '../utils/siteConfig';
-import { getViewportSize } from '../utils/viewport';
 
 interface HudSnapshot {
   score: number;
@@ -122,7 +121,6 @@ export const PhoebePinballPage: React.FC = () => {
   );
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const controlsRef = useRef<HTMLDivElement | null>(null);
   const worldRef = useRef<PinballWorldState>(createInitialPinballWorld());
   const assetsRef = useRef<PinballAssets>({
     tiers: Array.from({ length: 10 }, () => null),
@@ -154,7 +152,6 @@ export const PhoebePinballPage: React.FC = () => {
   const [leftActiveUi, setLeftActiveUi] = useState(false);
   const [rightActiveUi, setRightActiveUi] = useState(false);
   const [plungerActiveUi, setPlungerActiveUi] = useState(false);
-  const [mobileCanvasMaxH, setMobileCanvasMaxH] = useState<number | null>(null);
 
   const [hud, setHud] = useState<HudSnapshot>(() => {
     const best = loadPinballBestScore();
@@ -487,38 +484,6 @@ export const PhoebePinballPage: React.FC = () => {
 
   const hasComboBadge = hud.combo >= 2;
 
-  // 移动端按 visualViewport 与真实元素位置动态测算球桌高度，兼容第三方浏览器工具栏显隐与底部悬浮电台
-  useEffect(() => {
-    const updateMobileFit = () => {
-      const { vw, vh } = getViewportSize();
-      if (vw >= 640) {
-        setMobileCanvasMaxH(null);
-        return;
-      }
-      const canvas = canvasRef.current;
-      if (!canvas) return;
-      const canvasDocTop = Math.max(0, canvas.getBoundingClientRect().top + window.scrollY);
-      const controlsH = controlsRef.current?.offsetHeight ?? 56;
-      // 预留按钮与球桌间距(8px) + 站内底部 RadioDock 及浏览器底栏缓冲(80px)
-      const bottomReserve = 88;
-      const available = Math.floor(vh - canvasDocTop - controlsH - bottomReserve);
-      setMobileCanvasMaxH(Math.max(240, available));
-    };
-
-    updateMobileFit();
-    const rafId = window.requestAnimationFrame(updateMobileFit);
-    const vv = window.visualViewport;
-    window.addEventListener('resize', updateMobileFit);
-    window.addEventListener('orientationchange', updateMobileFit);
-    vv?.addEventListener('resize', updateMobileFit);
-    return () => {
-      window.cancelAnimationFrame(rafId);
-      window.removeEventListener('resize', updateMobileFit);
-      window.removeEventListener('orientationchange', updateMobileFit);
-      vv?.removeEventListener('resize', updateMobileFit);
-    };
-  }, [leaderboardHidden, hasComboBadge, hud.multiballActive]);
-
   // Canvas 尺寸与渲染主循环
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -590,17 +555,18 @@ export const PhoebePinballPage: React.FC = () => {
 
   return (
     <div className="mt-2 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:mt-4 md:mt-8">
-      {/* 顶部返回与标题栏（移动端更紧凑，尽量让球桌与挡板同屏呈现） */}
+      {/* 顶部返回与标题栏（移动端合并为单行，腾出更多垂直空间给球桌） */}
       <div className="page-rise flex items-center justify-between gap-2 sm:flex-wrap sm:gap-3">
-        <div className="min-w-0">
+        <div className="flex min-w-0 items-center gap-2 sm:block">
           <Link
             to="/tools"
-            className="inline-flex items-center gap-1 text-xs font-medium text-[var(--color-ink-soft)] transition-colors hover:text-[var(--color-rose-deep)]"
+            aria-label={t.tools.title}
+            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-[var(--color-ink-soft)] transition-colors hover:bg-[var(--color-rose)]/12 hover:text-[var(--color-rose-deep)] sm:h-auto sm:w-auto sm:justify-start sm:gap-1 sm:rounded-none sm:text-xs sm:font-medium sm:hover:bg-transparent"
           >
-            <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>{t.tools.title}</span>
+            <ArrowLeft className="h-4 w-4 sm:h-3.5 sm:w-3.5" aria-hidden="true" />
+            <span className="hidden sm:inline">{t.tools.title}</span>
           </Link>
-          <div className="mt-0.5 flex items-center gap-2 sm:mt-1.5 sm:gap-2.5">
+          <div className="flex min-w-0 items-center gap-1.5 sm:mt-1.5 sm:gap-2.5">
             <h1 className="font-display truncate text-xl font-medium text-[var(--color-ink)] sm:text-3xl md:text-4xl">
               {pb.title}
             </h1>
@@ -699,8 +665,8 @@ export const PhoebePinballPage: React.FC = () => {
           )}
 
           {/* 紧凑状态条：得分 / 我的最高分 / 剩余球数 */}
-          <div className="grid w-full max-w-[440px] grid-cols-3 gap-1.5 sm:gap-2.5">
-            <div className="glass-card rounded-2xl px-2.5 py-1.5 text-center sm:px-3 sm:py-2">
+          <div className="grid w-full max-w-[380px] grid-cols-3 gap-1.5 sm:max-w-[440px] sm:gap-2.5">
+            <div className="glass-card rounded-2xl px-2 py-1 text-center sm:px-3 sm:py-2">
               <p className="text-[10px] font-medium tracking-wide text-[var(--color-ink-soft)]">
                 {pb.scoreLabel}
               </p>
@@ -709,7 +675,7 @@ export const PhoebePinballPage: React.FC = () => {
               </p>
             </div>
 
-            <div className="glass-card rounded-2xl px-2.5 py-1.5 text-center sm:px-3 sm:py-2">
+            <div className="glass-card rounded-2xl px-2 py-1 text-center sm:px-3 sm:py-2">
               <p className="text-[10px] font-medium tracking-wide text-[var(--color-ink-soft)]">
                 {pb.bestLabel}
               </p>
@@ -718,11 +684,11 @@ export const PhoebePinballPage: React.FC = () => {
               </p>
             </div>
 
-            <div className="glass-card flex flex-col items-center justify-center rounded-2xl px-2.5 py-1.5 text-center sm:px-3 sm:py-2">
+            <div className="glass-card flex flex-col items-center justify-center rounded-2xl px-2 py-1 text-center sm:px-3 sm:py-2">
               <p className="text-[10px] font-medium tracking-wide text-[var(--color-ink-soft)]">
                 {pb.ballsLabel}
               </p>
-              <div className="mt-1 flex items-center justify-center gap-1">
+              <div className="mt-0.5 flex items-center justify-center gap-1 sm:mt-1">
                 {Array.from({ length: INITIAL_BALLS }).map((_, idx) => (
                   <img
                     key={idx}
@@ -739,39 +705,33 @@ export const PhoebePinballPage: React.FC = () => {
             </div>
           </div>
 
-          {/* 倍率 / 连击 / 多球微胶囊（仅占据紧凑单行） */}
-          <div className="flex w-full max-w-[440px] flex-wrap items-center justify-between gap-2 px-1 text-xs">
-            <span className="truncate text-[10px] text-[var(--color-ink-soft)] sm:hidden">
-              {isEn ? 'Tap table halves or buttons below' : '点按球桌左右或下方按钮控挡板'}
-            </span>
-            <div className="ml-auto flex items-center gap-1.5 sm:gap-2">
+          {/* Canvas 球桌：手机端优先保证清晰大尺寸，按 72svh 等比限高且不变形（不支持 svh 的旧内核自动回退满宽） */}
+          <div className="relative mx-auto w-full max-w-[min(380px,calc(72svh*440/720))] select-none sm:max-w-[440px]">
+            {/* 倍率 / 连击 / 多球微胶囊悬浮于球桌顶部左角，不再单独占一行垂直高度 */}
+            <div className="pointer-events-none absolute top-2.5 left-2.5 z-10 flex flex-wrap items-center gap-1.5 text-xs">
+              <span className="rounded-full border border-[var(--color-rose)]/40 bg-white/85 px-2 py-0.5 text-[11px] font-semibold text-[var(--color-ink)] shadow-sm backdrop-blur-xs">
+                ×{hud.multiplier}
+              </span>
               {hud.multiballActive && (
-                <span className="inline-flex items-center gap-1 rounded-full bg-[#fff2cf] px-2 py-0.5 text-[11px] font-semibold text-[#9c6215]">
+                <span className="inline-flex items-center gap-1 rounded-full bg-[#fff2cf]/95 px-2 py-0.5 text-[11px] font-semibold text-[#9c6215] shadow-sm">
                   <Sparkles className="h-3 w-3" aria-hidden="true" />
                   {pb.multiballBadge}
                 </span>
               )}
               {hasComboBadge && (
-                <span className="rounded-full bg-[var(--color-rose)]/20 px-2 py-0.5 text-[11px] font-semibold text-[var(--color-rose-deep)]">
+                <span className="rounded-full bg-[var(--color-rose)]/90 px-2 py-0.5 text-[11px] font-semibold text-white shadow-sm">
                   {pb.comboBadge(hud.combo)}
                 </span>
               )}
-              <span className="rounded-full border border-[var(--color-rose)]/35 bg-white/75 px-2.5 py-0.5 text-[11px] font-semibold text-[var(--color-ink)]">
-                ×{hud.multiplier}
-              </span>
             </div>
-          </div>
 
-          {/* Canvas 球桌：手机端按可视高度自动等比缩放，确保球桌与底部按键尽量同屏呈现 */}
-          <div className="relative flex w-full max-w-[440px] justify-center select-none">
             <canvas
               ref={canvasRef}
               onPointerDown={handleCanvasPointerDown}
               onPointerUp={(e) => handleCanvasPointerRelease(e)}
               onPointerCancel={(e) => handleCanvasPointerRelease(e, true)}
               onLostPointerCapture={(e) => handleCanvasPointerRelease(e, true)}
-              style={mobileCanvasMaxH ? { maxHeight: `${mobileCanvasMaxH}px` } : undefined}
-              className="block aspect-[440/720] max-h-[min(calc(100svh-22rem),calc(100vh-22rem))] min-h-[240px] w-auto max-w-full touch-none rounded-[2rem] shadow-[0_24px_56px_-24px_rgba(148,96,118,0.42)] [-webkit-touch-callout:none] sm:max-h-none sm:min-h-0 sm:w-full"
+              className="block aspect-[440/720] w-full touch-none rounded-[2rem] shadow-[0_24px_56px_-24px_rgba(148,96,118,0.42)] [-webkit-touch-callout:none]"
               aria-label={pb.title}
             />
 
@@ -876,10 +836,7 @@ export const PhoebePinballPage: React.FC = () => {
           </div>
 
           {/* 触控/快捷操作区（支持多指并发按压，避免滑移误释放） */}
-          <div
-            ref={controlsRef}
-            className="grid w-full max-w-[440px] grid-cols-[1fr_auto_1fr] gap-2 select-none sm:gap-2.5"
-          >
+          <div className="grid w-full max-w-[380px] grid-cols-[1fr_auto_1fr] gap-2 select-none sm:max-w-[440px] sm:gap-2.5">
             <button
               type="button"
               onPointerDown={(e) => {
