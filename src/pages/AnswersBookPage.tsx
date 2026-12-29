@@ -37,9 +37,35 @@ type CoverState = 'closed' | 'opening' | 'opened' | 'closing';
 
 const MUTED_STORAGE_KEY = 'tarokiki-answers-book-muted-v1';
 const HOLD_THRESHOLD_MS = 300;
+const DRAG_SLOP_PX = 10;
+const VERTICAL_CANCEL_PX = 22;
+const FLICK_MIN_DISTANCE_PX = 28;
+const FLICK_VELOCITY_PX_PER_MS = 0.32;
+const VELOCITY_WINDOW_MS = 120;
+const COVER_HOLD_TILT_DEG = 12;
+const COVER_MAX_DRAG_DEG = 68;
 const COVER_OPEN_MS = 380;
 const COVER_CLOSE_MS = 420;
 const REDUCED_REVEAL_MS = 480;
+
+interface PointerSample {
+  x: number;
+  t: number;
+}
+
+interface ActiveGesture {
+  pointerId: number;
+  kind: 'cover' | 'page';
+  rect: DOMRect;
+  target: HTMLElement;
+  startX: number;
+  startY: number;
+  downTime: number;
+  mode: 'hold' | 'drag';
+  dragBaseProgress: number;
+  currentProgress: number;
+  samples: PointerSample[];
+}
 
 // 打开封面后哗啦啦连翻 12 张纸页（封面与内页同速起步，前段疾速拨页，尾段渐慢刹车停格）
 const OPEN_LEAF_TIMELINE: readonly { delayMs: number; durationMs: number }[] = [
@@ -261,16 +287,12 @@ export const AnswersBookPage: React.FC = () => {
 
   const deckRef = useRef<AnswerDeck | null>(null);
   const curlRef = useRef<BookPageCurlHandle | null>(null);
+  const coverRef = useRef<HTMLButtonElement | null>(null);
   const pageContainerRef = useRef<HTMLDivElement | null>(null);
   const bookSlotRef = useRef<HTMLDivElement | null>(null);
   const timersRef = useRef<number[]>([]);
   const holdTimerRef = useRef<number | null>(null);
-  const holdStartRef = useRef<{
-    pointerId: number;
-    kind: 'cover' | 'page';
-    rect: DOMRect;
-    target: HTMLElement;
-  } | null>(null);
+  const holdStartRef = useRef<ActiveGesture | null>(null);
   const leafSeqRef = useRef(0);
   const mutedRef = useRef(muted);
   mutedRef.current = muted;
@@ -284,6 +306,16 @@ export const AnswersBookPage: React.FC = () => {
   turningRef.current = turning;
   const currentAnswerRef = useRef(currentAnswer);
   currentAnswerRef.current = currentAnswer;
+
+  const clearCoverDragStyle = useCallback((clearOpenFrom = false) => {
+    const coverEl = coverRef.current;
+    if (!coverEl) return;
+    delete coverEl.dataset.dragging;
+    coverEl.style.removeProperty('--cover-drag-deg');
+    if (clearOpenFrom) {
+      coverEl.style.removeProperty('--cover-open-from');
+    }
+  }, []);
 
   const clearHold = useCallback((cancelCurl = true) => {
     if (holdTimerRef.current !== null) {
@@ -301,12 +333,13 @@ export const AnswersBookPage: React.FC = () => {
       }
       holdStartRef.current = null;
     }
+    clearCoverDragStyle();
     focusingRef.current = false;
     setFocusing(false);
     if (cancelCurl) {
       curlRef.current?.cancelHold();
     }
-  }, []);
+  }, [clearCoverDragStyle]);
 
   const clearTimers = useCallback(() => {
     timersRef.current.forEach((id) => window.clearTimeout(id));
@@ -395,10 +428,21 @@ export const AnswersBookPage: React.FC = () => {
   );
 
   const openBook = useCallback(
-    (fromHold = false) => {
+    (fromHold = false, fromAngleDeg?: number) => {
       if (turningRef.current || coverStateRef.current !== 'closed') return;
       clearTimers();
       setAnswerVisible(false);
+
+      const coverEl = coverRef.current;
+      if (coverEl) {
+        delete coverEl.dataset.dragging;
+        coverEl.style.removeProperty('--cover-drag-deg');
+        if (typeof fromAngleDeg === 'number') {
+          coverEl.style.setProperty('--cover-open-from', `${fromAngleDeg.toFixed(1)}deg`);
+        } else {
+          coverEl.style.removeProperty('--cover-open-from');
+        }
+      }
 
       const chosen = drawNextAnswer();
       focusingRef.current = false;
@@ -497,8 +541,33 @@ export const AnswersBookPage: React.FC = () => {
     event.clientY >= rect.top &&
     event.clientY <= rect.bottom;
 
+  const pushSample = (gesture: ActiveGesture, x: number, t: number) => {
+    gesture.samples.push({ x, t });
+    const cutoff = t - VELOCITY_WINDOW_MS;
+    while (gesture.samples.length > 2 && gesture.samples[0].t < cutoff) {
+      gesture.samples.shift();
+    }
+  };
+
+  const computeVelocityX = (gesture: ActiveGesture, endX: number, endT: number): number => {
+    pushSample(gesture, endX, endT);
+    const oldest = gesture.samples[0];
+    const dt = endT - oldest.t;
+    if (dt <= 4) return 0;
+    return (endX - oldest.x) / dt;
+  };
+
+  const applyCoverDragDeg = (deg: number) => {
+    const coverEl = coverRef.current;
+    if (!coverEl) return;
+    coverEl.dataset.dragging = 'true';
+    coverEl.style.setProperty('--cover-drag-deg', `${deg.toFixed(1)}deg`);
+  };
+
   const startHold = (event: React.PointerEvent<HTMLElement>, kind: 'cover' | 'page') => {
-    if (event.button !== 0 || turningRef.current) return;
+    if ((event.pointerType === 'mouse' && event.button !== 0) || !event.isPrimary || turningRef.current) {
+      return;
+    }
     if (kind === 'cover' && coverStateRef.current !== 'closed') return;
     if (kind === 'page' && (!isOpenRef.current || coverStateRef.current !== 'opened')) return;
     if (holdStartRef.current && holdStartRef.current.pointerId !== event.pointerId) return;
@@ -512,7 +581,20 @@ export const AnswersBookPage: React.FC = () => {
     } catch {
       // 忽略不支持指针捕获的环境
     }
-    holdStartRef.current = { pointerId: event.pointerId, kind, rect, target };
+    const now = event.timeStamp;
+    holdStartRef.current = {
+      pointerId: event.pointerId,
+      kind,
+      rect,
+      target,
+      startX: event.clientX,
+      startY: event.clientY,
+      downTime: performance.now(),
+      mode: 'hold',
+      dragBaseProgress: 0,
+      currentProgress: 0,
+      samples: [{ x: event.clientX, t: now }],
+    };
     playBookTouchSound(mutedRef.current);
     if (kind === 'cover') {
       focusingRef.current = true;
@@ -524,42 +606,115 @@ export const AnswersBookPage: React.FC = () => {
     holdTimerRef.current = window.setTimeout(() => {
       holdTimerRef.current = null;
       const active = holdStartRef.current;
+      if (!active || active.mode !== 'hold') return;
       holdStartRef.current = null;
-      if (active) {
-        try {
-          if (active.target.hasPointerCapture(active.pointerId)) {
-            active.target.releasePointerCapture(active.pointerId);
-          }
-        } catch {
-          // 忽略已释放或不支持的指针捕获
+      try {
+        if (active.target.hasPointerCapture(active.pointerId)) {
+          active.target.releasePointerCapture(active.pointerId);
         }
+      } catch {
+        // 忽略已释放或不支持的指针捕获
       }
-      if (active?.kind === 'cover') {
+      if (active.kind === 'cover') {
         openBook(true);
-      } else if (active?.kind === 'page') {
+      } else {
         turnNextPage(true);
       }
     }, HOLD_THRESHOLD_MS);
   };
 
   const handleHoldMove = (event: React.PointerEvent<HTMLElement>) => {
-    const start = holdStartRef.current;
-    if (!start || start.pointerId !== event.pointerId) return;
-    if (!isInsideHoldRect(event, start.rect)) {
-      clearHold();
+    const gesture = holdStartRef.current;
+    if (!gesture || gesture.pointerId !== event.pointerId) return;
+
+    const dx = event.clientX - gesture.startX;
+    const dy = event.clientY - gesture.startY;
+    pushSample(gesture, event.clientX, event.timeStamp);
+
+    if (gesture.mode === 'hold') {
+      if (dx <= -DRAG_SLOP_PX && Math.abs(dx) > Math.abs(dy) * 1.15) {
+        gesture.mode = 'drag';
+        if (holdTimerRef.current !== null) {
+          window.clearTimeout(holdTimerRef.current);
+          holdTimerRef.current = null;
+        }
+        if (gesture.kind === 'cover') {
+          const elapsedRatio = Math.min(
+            1,
+            Math.max(0, (performance.now() - gesture.downTime) / HOLD_THRESHOLD_MS),
+          );
+          gesture.dragBaseProgress = elapsedRatio * (COVER_HOLD_TILT_DEG / COVER_MAX_DRAG_DEG);
+        } else {
+          gesture.dragBaseProgress = curlRef.current?.getProgress() ?? 0;
+        }
+      } else if (
+        (Math.abs(dy) > VERTICAL_CANCEL_PX && Math.abs(dy) > Math.abs(dx) * 1.3) ||
+        !isInsideHoldRect(event, gesture.rect)
+      ) {
+        clearHold();
+        return;
+      } else {
+        return;
+      }
+    }
+
+    if (prefersReducedMotion()) return;
+
+    const dragRange = Math.max(180, gesture.rect.width * 0.72);
+    if (gesture.kind === 'cover') {
+      const progress = Math.min(1, Math.max(0, gesture.dragBaseProgress + -dx / dragRange));
+      gesture.currentProgress = progress;
+      applyCoverDragDeg(-progress * COVER_MAX_DRAG_DEG);
+    } else {
+      const progress = Math.min(1.35, Math.max(0, gesture.dragBaseProgress + -dx / dragRange));
+      gesture.currentProgress = progress;
+      curlRef.current?.setDragProgress(progress);
     }
   };
 
   const handleHoldEnd = (event: React.PointerEvent<HTMLElement>) => {
-    const start = holdStartRef.current;
-    if (start && start.pointerId !== event.pointerId) return;
+    const gesture = holdStartRef.current;
+    if (!gesture || gesture.pointerId !== event.pointerId) return;
+
+    if (gesture.mode === 'drag') {
+      const dx = event.clientX - gesture.startX;
+      const vx = computeVelocityX(gesture, event.clientX, event.timeStamp);
+      const commitDistance = Math.min(88, Math.max(48, gesture.rect.width * 0.2));
+      const committed =
+        dx <= -commitDistance ||
+        (dx <= -FLICK_MIN_DISTANCE_PX && vx <= -FLICK_VELOCITY_PX_PER_MS) ||
+        (dx < -14 && gesture.currentProgress >= 0.45);
+
+      if (committed) {
+        const { kind, currentProgress } = gesture;
+        const fromAngleDeg =
+          kind === 'cover' && !prefersReducedMotion() && currentProgress > 0
+            ? -currentProgress * COVER_MAX_DRAG_DEG
+            : undefined;
+        clearHold(false);
+        if (kind === 'cover') {
+          openBook(true, fromAngleDeg);
+        } else {
+          turnNextPage(true);
+        }
+        return;
+      }
+    }
+
+    clearHold();
+  };
+
+  const handleHoldCancel = (event: React.PointerEvent<HTMLElement>) => {
+    const gesture = holdStartRef.current;
+    if (gesture && gesture.pointerId !== event.pointerId) return;
     clearHold();
   };
 
   const handleHoldLeave = (event: React.PointerEvent<HTMLElement>) => {
-    const start = holdStartRef.current;
-    if (!start || start.pointerId !== event.pointerId) return;
-    if (!isInsideHoldRect(event, start.rect)) {
+    const gesture = holdStartRef.current;
+    if (!gesture || gesture.pointerId !== event.pointerId) return;
+    if (gesture.mode === 'drag') return;
+    if (!isInsideHoldRect(event, gesture.rect)) {
       clearHold();
     }
   };
@@ -577,6 +732,7 @@ export const AnswersBookPage: React.FC = () => {
   const handleCloseBook = useCallback(() => {
     if (coverStateRef.current === 'closed' || coverStateRef.current === 'closing') return;
     clearHold();
+    clearCoverDragStyle(true);
     clearTimers();
     curlRef.current?.reset();
     turningRef.current = false;
@@ -597,7 +753,7 @@ export const AnswersBookPage: React.FC = () => {
       coverStateRef.current = 'closed';
       setCoverState('closed');
     }, COVER_CLOSE_MS);
-  }, [clearHold, clearTimers, schedule]);
+  }, [clearCoverDragStyle, clearHold, clearTimers, schedule]);
 
   const handleToggleMuted = () => {
     setMuted((prev) => {
@@ -649,7 +805,7 @@ export const AnswersBookPage: React.FC = () => {
   const busy = turning || coverState === 'closing';
 
   return (
-    <div ref={pageContainerRef} className="mt-8 pb-10 md:mt-12">
+    <div ref={pageContainerRef} className="mt-8 pb-10 select-none md:mt-12">
       {/* 返回链接与音效开关 */}
       <div className="page-rise flex flex-wrap items-center justify-between gap-3">
         <Link
@@ -713,7 +869,7 @@ export const AnswersBookPage: React.FC = () => {
                 onPointerMove={handleHoldMove}
                 onPointerUp={handleHoldEnd}
                 onPointerLeave={handleHoldLeave}
-                onPointerCancel={handleHoldEnd}
+                onPointerCancel={handleHoldCancel}
                 onContextMenu={(event) => event.preventDefault()}
                 onKeyDown={(event) => {
                   if (event.key !== 'Enter' && event.key !== ' ') return;
@@ -825,6 +981,7 @@ export const AnswersBookPage: React.FC = () => {
 
           {/* 精装布纹封面（覆于最顶层，绕左书脊真实掀开与盖回） */}
           <button
+            ref={coverRef}
             type="button"
             tabIndex={coverState === 'closed' ? 0 : -1}
             aria-hidden={coverState !== 'closed'}
@@ -835,7 +992,7 @@ export const AnswersBookPage: React.FC = () => {
             onPointerMove={handleHoldMove}
             onPointerUp={handleHoldEnd}
             onPointerLeave={handleHoldLeave}
-            onPointerCancel={handleHoldEnd}
+            onPointerCancel={handleHoldCancel}
             onContextMenu={(event) => event.preventDefault()}
             onKeyDown={handleCoverKeyDown}
             aria-label={ab.coverAria}

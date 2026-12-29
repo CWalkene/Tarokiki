@@ -2,6 +2,8 @@ import React, { useEffect, useImperativeHandle, useRef } from 'react';
 
 export interface BookPageCurlHandle {
   startHold: () => void;
+  getProgress: () => number;
+  setDragProgress: (progress: number) => void;
   cancelHold: () => void;
   sweep: (options: {
     fromCurrent?: boolean;
@@ -131,7 +133,7 @@ function clamp01(v: number): number {
   return v < 0 ? 0 : v > 1 ? 1 : v;
 }
 
-type AnimMode = 'idle' | 'holding' | 'releasing' | 'sweeping';
+type AnimMode = 'idle' | 'holding' | 'dragging' | 'releasing' | 'sweeping';
 
 interface BookPageCurlProps {
   ref?: React.Ref<BookPageCurlHandle>;
@@ -400,9 +402,24 @@ export const BookPageCurl: React.FC<BookPageCurlProps> = ({ ref }) => {
       state.onDone = undefined;
       state.rafId = window.requestAnimationFrame(tick);
     },
+    getProgress() {
+      return animRef.current.currentT;
+    },
+    setDragProgress(progress: number) {
+      stopRaf();
+      syncSize();
+      const state = animRef.current;
+      state.mode = 'dragging';
+      state.coveredFired = false;
+      state.onCovered = undefined;
+      state.onDone = undefined;
+      const nextT = Math.min(1.35, Math.max(0, progress));
+      state.currentT = nextT;
+      renderFrame(nextT);
+    },
     cancelHold() {
       const state = animRef.current;
-      if (state.mode !== 'holding') return;
+      if (state.mode !== 'holding' && state.mode !== 'dragging') return;
       stopRaf();
       if (state.currentT <= 0.01) {
         state.mode = 'idle';
@@ -413,18 +430,21 @@ export const BookPageCurl: React.FC<BookPageCurlProps> = ({ ref }) => {
       state.mode = 'releasing';
       state.fromT = state.currentT;
       state.startTime = performance.now();
-      state.duration = Math.max(120, RELEASE_DURATION_MS * clamp01(state.fromT));
+      state.duration = Math.max(120, Math.round(RELEASE_DURATION_MS * Math.min(1.25, state.fromT)));
       state.rafId = window.requestAnimationFrame(tick);
     },
     sweep({ fromCurrent = false, onCovered, onDone }) {
       stopRaf();
       syncSize();
       const state = animRef.current;
-      const startT = fromCurrent ? Math.min(1, Math.max(0, state.currentT)) : 0;
+      const startT = fromCurrent ? Math.min(1.65, Math.max(0, state.currentT)) : 0;
       state.mode = 'sweeping';
       state.fromT = startT;
       state.startTime = performance.now();
-      state.duration = startT > 0.2 ? SWEEP_FROM_HOLD_MS : SWEEP_FROM_FLAT_MS;
+      state.duration =
+        startT > 0.2
+          ? Math.max(180, Math.round(SWEEP_FROM_HOLD_MS * Math.min(1.15, 2 - startT)))
+          : SWEEP_FROM_FLAT_MS;
       state.coveredFired = false;
       state.onCovered = onCovered;
       state.onDone = onDone;
