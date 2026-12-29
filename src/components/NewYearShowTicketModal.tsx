@@ -12,7 +12,7 @@ import { exportReceiptAsPng, type ReceiptData } from '../utils/receiptGenerator'
 import {
   playPrinterStepTick,
   playStampThudSound,
-  warmUpPrinterAudio,
+  releasePrinterAudioSession,
 } from '../utils/receiptPrinterAudio';
 import '../styles/receipt.css';
 
@@ -95,6 +95,7 @@ export const NewYearShowTicketModal: React.FC<NewYearShowTicketModalProps> = ({
   const stampTimerRef = useRef<number | null>(null);
   const soundEnabledRef = useRef(soundEnabled);
   soundEnabledRef.current = soundEnabled;
+  const didWarmAudioRef = useRef(false);
 
   const reducedMotion =
     typeof window !== 'undefined' &&
@@ -108,7 +109,7 @@ export const NewYearShowTicketModal: React.FC<NewYearShowTicketModalProps> = ({
 
   // 打开弹窗时模拟热敏打印机逐格出票，吐完后落印并显示操作区
   useEffect(() => {
-    if (!open) {
+    const clearTimers = () => {
       if (printTimerRef.current !== null) {
         window.clearInterval(printTimerRef.current);
         printTimerRef.current = null;
@@ -117,6 +118,17 @@ export const NewYearShowTicketModal: React.FC<NewYearShowTicketModalProps> = ({
         window.clearTimeout(stampTimerRef.current);
         stampTimerRef.current = null;
       }
+    };
+
+    const releaseIfAcquired = () => {
+      if (!didWarmAudioRef.current) return;
+      didWarmAudioRef.current = false;
+      releasePrinterAudioSession();
+    };
+
+    if (!open) {
+      clearTimers();
+      releaseIfAcquired();
       return;
     }
 
@@ -132,7 +144,7 @@ export const NewYearShowTicketModal: React.FC<NewYearShowTicketModalProps> = ({
     }
 
     if (soundEnabledRef.current) {
-      warmUpPrinterAudio();
+      didWarmAudioRef.current = true;
     }
 
     let current = 0;
@@ -165,14 +177,8 @@ export const NewYearShowTicketModal: React.FC<NewYearShowTicketModalProps> = ({
     }, PRINT_STEP_INTERVAL_MS);
 
     return () => {
-      if (printTimerRef.current !== null) {
-        window.clearInterval(printTimerRef.current);
-        printTimerRef.current = null;
-      }
-      if (stampTimerRef.current !== null) {
-        window.clearTimeout(stampTimerRef.current);
-        stampTimerRef.current = null;
-      }
+      clearTimers();
+      releaseIfAcquired();
     };
   }, [open]);
 

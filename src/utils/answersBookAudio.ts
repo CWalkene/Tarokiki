@@ -5,6 +5,7 @@ interface AnswersBookAudioBus {
   ctx: AudioContext;
   dry: GainNode;
   wet: GainNode;
+  graphNodes: AudioNode[];
   noise: AudioBuffer;
 }
 
@@ -84,6 +85,8 @@ function getBus(ctx: AudioContext): AnswersBookAudioBus {
     ctx,
     dry,
     wet,
+    // 保留总线中间节点强引用，防止移动端 WebView/ArkWeb 提前回收导致静音
+    graphNodes: [masterFilter, compressor, masterGain, delay, delayTone, feedback],
     noise: createWhiteNoiseBuffer(ctx, 0.9),
   };
   return cachedBus;

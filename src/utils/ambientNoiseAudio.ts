@@ -36,6 +36,8 @@ const STOP_DELAY_MS = 1600;
 
 class AmbientNoiseEngine {
   private ctx: AudioContext | null = null;
+  private busInput: GainNode | null = null;
+  private busNodes: AudioNode[] = [];
   private activeTrack: ActiveTrack | null = null;
   private fadingOutTracks = new Set<{ track: ActiveTrack; timerId: number }>();
   private decodedBuffers = new WeakMap<AudioContext, Partial<Record<AmbientSceneId, AudioBuffer>>>();
@@ -156,7 +158,6 @@ class AmbientNoiseEngine {
   private ensureContext(fromUserGesture: boolean): AudioContext | null {
     const ctx = sharedAudio.ensureContext({
       fromUserGesture,
-      recreateIfSuspended: fromUserGesture,
       sessionOwner: AMBIENT_SESSION_OWNER,
     });
     if (!ctx) return null;
@@ -171,6 +172,34 @@ class AmbientNoiseEngine {
     }
 
     return ctx;
+  }
+
+  private ensureBus(ctx: AudioContext): AudioNode {
+    if (this.busInput && this.ctx === ctx) {
+      return this.busInput;
+    }
+    const busInput = ctx.createGain();
+    busInput.gain.value = 1;
+
+    // 动态压缩保护总线，防止切换场景交叉淡出叠加削波
+    const compressor = ctx.createDynamicsCompressor();
+    compressor.threshold.value = -10;
+    compressor.knee.value = 16;
+    compressor.ratio.value = 4;
+    compressor.attack.value = 0.006;
+    compressor.release.value = 0.18;
+
+    const masterGain = ctx.createGain();
+    masterGain.gain.value = 0.95;
+
+    busInput.connect(compressor);
+    compressor.connect(masterGain);
+    masterGain.connect(ctx.destination);
+
+    this.busInput = busInput;
+    // 保留总线中间节点强引用，防止移动端 WebView 提前 GC
+    this.busNodes = [busInput, compressor, masterGain];
+    return busInput;
   }
 
   public async preloadScene(scene: AmbientSceneId): Promise<void> {
@@ -298,7 +327,7 @@ class AmbientNoiseEngine {
     const gain = ctx.createGain();
     gain.gain.setValueAtTime(0, ctx.currentTime);
     gain.gain.setTargetAtTime(1, ctx.currentTime, FADE_TIME_CONSTANT);
-    gain.connect(ctx.destination);
+    gain.connect(this.ensureBus(ctx));
 
     const source = ctx.createBufferSource();
     source.buffer = buffer;
@@ -345,6 +374,11 @@ class AmbientNoiseEngine {
       this.stopAndDisconnect(entry.track);
     });
     this.fadingOutTracks.clear();
+    for (const node of this.busNodes) {
+      safeStopAndDisconnect(node);
+    }
+    this.busNodes = [];
+    this.busInput = null;
     this.ctx = null;
   }
 }

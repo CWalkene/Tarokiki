@@ -21,6 +21,7 @@ import { useLocale } from '../context/LocaleContext';
 import { useRadioActions, useRadioPlayback } from '../context/RadioContext';
 import { useNewYearPresence } from '../hooks/useNewYearPresence';
 import { clamp } from '../utils/random';
+import { warmUpPrinterAudioFromGesture } from '../utils/receiptPrinterAudio';
 import { fetchNewYearShowState, type SiteNewYearShowConfig, useSiteConfig } from '../utils/siteConfig';
 
 // 按访客设备所在本地时区的 2027-01-01 00:00:00 作为基础跨年时间点
@@ -1095,12 +1096,19 @@ export const NewYearCountdownTool: React.FC = () => {
   }, []);
 
   const handleOpenTicket = useCallback(() => {
+    const prefersReducedMotion =
+      typeof window !== 'undefined' &&
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (soundEnabled && !prefersReducedMotion) {
+      warmUpPrinterAudioFromGesture();
+    }
     setTicketOpenedAtMs(Date.now());
     setTicketOpen(true);
     if (!isPreviewMode) {
       void fetchNewYearShowState();
     }
-  }, [isPreviewMode]);
+  }, [isPreviewMode, soundEnabled]);
 
   const handleCloseTicket = useCallback(() => {
     setTicketOpen(false);

@@ -86,6 +86,15 @@ export class FireworkSoundEngine {
   private readonly sessionOwner = `fireworks-${++engineInstanceSeq}`;
   private unsubContextChange: () => void;
   private unsubRunning: () => void;
+  private visibilityBound = false;
+
+  private handleVisibilityChange = (): void => {
+    if (document.visibilityState !== 'visible') {
+      releasePlaybackAudioSession(this.sessionOwner);
+    } else if (this.enabled && this.boundCtx) {
+      acquirePlaybackAudioSession(this.sessionOwner);
+    }
+  };
 
   constructor() {
     this.unsubContextChange = sharedAudio.onContextChange((nextCtx) => {
@@ -97,11 +106,16 @@ export class FireworkSoundEngine {
     });
     this.unsubRunning = sharedAudio.onRunning((ctx) => {
       if (!this.enabled) return;
+      acquirePlaybackAudioSession(this.sessionOwner);
       if (this.boundCtx !== ctx) {
         this.attachGraph(ctx);
       }
       this.flushPendingSounds();
     });
+    if (typeof document !== 'undefined') {
+      this.visibilityBound = true;
+      document.addEventListener('visibilitychange', this.handleVisibilityChange);
+    }
   }
 
   public setEnabled(enabled: boolean): void {
@@ -312,6 +326,13 @@ export class FireworkSoundEngine {
     } catch {
       this.activeSources.delete(source);
       source.onended = null;
+      safeStopAndDisconnect(source);
+      try {
+        gain.disconnect();
+        panner?.disconnect();
+      } catch {
+        // 忽略已断开节点
+      }
     }
   }
 
@@ -359,6 +380,10 @@ export class FireworkSoundEngine {
   public dispose(): void {
     this.unsubContextChange();
     this.unsubRunning();
+    if (this.visibilityBound && typeof document !== 'undefined') {
+      document.removeEventListener('visibilitychange', this.handleVisibilityChange);
+      this.visibilityBound = false;
+    }
     this.detachGraph();
     releasePlaybackAudioSession(this.sessionOwner);
     this.pendingSounds = [];

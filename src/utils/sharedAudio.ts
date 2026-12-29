@@ -72,6 +72,8 @@ export function safeStopAndDisconnect(node: AudioNode | null | undefined): void 
 }
 
 const RESUME_FAILURE_DEDUPE_MS = 1000;
+const MAX_RAW_CACHE_BYTES = 16 * 1024 * 1024;
+const MAX_RAW_CACHE_ENTRIES = 48;
 
 class SharedAudioManager {
   private ctx: AudioContext | null = null;
@@ -86,7 +88,36 @@ class SharedAudioManager {
   private runningListeners = new Set<RunningListener>();
 
   private rawCache = new Map<string, ArrayBuffer>();
+  private rawCacheBytes = 0;
   private rawPending = new Map<string, Promise<ArrayBuffer | null>>();
+
+  private getFromRawCache(url: string): ArrayBuffer | undefined {
+    const cached = this.rawCache.get(url);
+    if (!cached) return undefined;
+    // 刷新 Map 插入顺序实现轻量 LRU
+    this.rawCache.delete(url);
+    this.rawCache.set(url, cached);
+    return cached;
+  }
+
+  private deleteFromRawCache(url: string): void {
+    const existing = this.rawCache.get(url);
+    if (!existing) return;
+    this.rawCache.delete(url);
+    this.rawCacheBytes = Math.max(0, this.rawCacheBytes - existing.byteLength);
+  }
+
+  private setInRawCache(url: string, buf: ArrayBuffer): void {
+    this.deleteFromRawCache(url);
+    if (buf.byteLength > MAX_RAW_CACHE_BYTES) return;
+    this.rawCache.set(url, buf);
+    this.rawCacheBytes += buf.byteLength;
+    while (this.rawCacheBytes > MAX_RAW_CACHE_BYTES || this.rawCache.size > MAX_RAW_CACHE_ENTRIES) {
+      const oldestKey = this.rawCache.keys().next().value;
+      if (oldestKey === undefined) break;
+      this.deleteFromRawCache(oldestKey);
+    }
+  }
 
   private bindVisibility(): void {
     if (this.visibilityBound || typeof document === 'undefined') return;
@@ -350,7 +381,7 @@ class SharedAudioManager {
     options?: { cacheName?: string; signal?: AbortSignal; storeInMemory?: boolean },
   ): Promise<ArrayBuffer | null> {
     const storeInMemory = options?.storeInMemory ?? true;
-    const cached = this.rawCache.get(url);
+    const cached = this.getFromRawCache(url);
     if (cached) return Promise.resolve(cached);
     if (storeInMemory && !options?.signal) {
       const pending = this.rawPending.get(url);
@@ -366,7 +397,7 @@ class SharedAudioManager {
           if (isValidAudioResponse(cachedResp)) {
             const buf = await cachedResp.arrayBuffer();
             if (buf.byteLength > 0) {
-              if (storeInMemory) this.rawCache.set(url, buf);
+              if (storeInMemory) this.setInRawCache(url, buf);
               return buf;
             }
           }
@@ -380,7 +411,7 @@ class SharedAudioManager {
         }
         const buf = await resp.arrayBuffer();
         if (buf.byteLength <= 0) return null;
-        if (storeInMemory) this.rawCache.set(url, buf);
+        if (storeInMemory) this.setInRawCache(url, buf);
         return buf;
       } catch {
         return null;
@@ -399,7 +430,7 @@ class SharedAudioManager {
   }
 
   public evictRawBytes(url: string, cacheName?: string): void {
-    this.rawCache.delete(url);
+    this.deleteFromRawCache(url);
     if (cacheName) {
       void this.openCache(cacheName)
         .then((cache) => cache?.delete(url))
@@ -408,7 +439,7 @@ class SharedAudioManager {
   }
 
   public getCachedRawBytes(url: string): ArrayBuffer | undefined {
-    return this.rawCache.get(url);
+    return this.getFromRawCache(url);
   }
 
   public async decodeUrl(
@@ -426,7 +457,7 @@ class SharedAudioManager {
     try {
       const decoded = await decodeAudioBuffer(ctx, raw.slice(0));
       if (!keepRawBytes) {
-        this.rawCache.delete(url);
+        this.deleteFromRawCache(url);
       }
       return decoded;
     } catch {

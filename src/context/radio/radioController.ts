@@ -437,40 +437,23 @@ export class RadioPlayerController {
     };
 
     const handleOnline = () => {
+      if (this.disposed) return;
       if (this.state.failedTrackIds.size > 0) {
         this.patchState({ failedTrackIds: new Set() });
       }
       this.resetFailureCircuit();
-
-      if (!this.countdownFadeActive && this.shouldBePlaying && !this.userPaused && audio.paused) {
-        const resumePos = audio.currentTime || 0;
-        const currentTrack = this.state.currentTrack;
-        if (currentTrack) {
-          this.flashNotice(TRANSLATIONS[getLocale()].radio.notices.networkResumed, 2000);
-          this.pendingSeek = resumePos > 0 ? resumePos : null;
-          const token = ++this.switchToken;
-          if (this.preferBlobPlayback) {
-            this.blobRetriedTrackId = currentTrack.id;
-            void this.loadAndPlayTrackViaBlob(currentTrack, { token, retryOnAutoplayBlock: true });
-          } else {
-            this.loadAudioSource(currentTrack, { forPlayback: true, forceReload: true });
-            void this.attemptPlayWithFadeIn(token);
-          }
-        }
-      }
+      this.resumePlaybackIfNeeded({ showNetworkNotice: true });
     };
 
     const handleVisibility = () => {
+      if (this.disposed) return;
       if (document.visibilityState === 'hidden') {
         // 仅短淡入/暂停淡出在退后台时立即收敛；长淡出交由定时采样继续在后台平滑推进
         this.fader.commitIfShort(audio, SHORT_FADE_COMMIT_THRESHOLD_MS);
         return;
       }
       this.iosFade?.resumeIfNeeded();
-      if (!this.countdownFadeActive && this.shouldBePlaying && !this.userPaused && audio.paused) {
-        const token = ++this.switchToken;
-        void this.attemptPlayWithFadeIn(token);
-      }
+      this.resumePlaybackIfNeeded();
     };
 
     window.addEventListener('online', handleOnline);
@@ -500,11 +483,17 @@ export class RadioPlayerController {
       this.syncChristmasHoliday();
     });
 
+    if (this.state.currentTrack && !audio.getAttribute('src')) {
+      this.loadAudioSource(this.state.currentTrack, { forPlayback: false });
+    }
+
     void this.fetchPlaylist();
   }
 
   public dispose(): void {
     this.disposed = true;
+    this.isUnlockingAudio = false;
+    this.switchToken += 1;
     this.duckingSources.clear();
     this.duckFactor = 1;
     this.playlistAbort?.abort();
@@ -682,12 +671,57 @@ export class RadioPlayerController {
     return this.state.isMuted ? 0 : this.state.volume * this.duckFactor;
   }
 
+  private resumePlaybackIfNeeded(options?: { showNetworkNotice?: boolean }): void {
+    const audio = this.audio;
+    if (
+      this.disposed ||
+      !audio ||
+      this.countdownFadeActive ||
+      !this.shouldBePlaying ||
+      this.userPaused ||
+      !audio.paused
+    ) {
+      return;
+    }
+
+    const currentTrack = this.state.currentTrack;
+    if (!currentTrack) return;
+
+    const needsReload = Boolean(
+      options?.showNetworkNotice ||
+        audio.error ||
+        !audio.getAttribute('src') ||
+        (this.preferBlobPlayback && !this.activeBlobUrl),
+    );
+    if (needsReload) {
+      const resumePos = audio.currentTime || 0;
+      if (options?.showNetworkNotice) {
+        this.flashNotice(TRANSLATIONS[getLocale()].radio.notices.networkResumed, 2000);
+      }
+      this.pendingSeek = resumePos > 0 ? resumePos : null;
+      const token = ++this.switchToken;
+      if (this.preferBlobPlayback) {
+        this.blobRetriedTrackId = currentTrack.id;
+        void this.loadAndPlayTrackViaBlob(currentTrack, { token, retryOnAutoplayBlock: true });
+      } else {
+        this.loadAudioSource(currentTrack, { forPlayback: true, forceReload: true });
+        void this.attemptPlayWithFadeIn(token);
+      }
+      return;
+    }
+
+    const token = ++this.switchToken;
+    void this.attemptPlayWithFadeIn(token);
+  }
+
   private flashNotice(msg: string, ms = 2600): void {
+    if (this.disposed) return;
     this.patchState({ statusNotice: msg });
     if (this.noticeTimerId !== null) {
       window.clearTimeout(this.noticeTimerId);
     }
     this.noticeTimerId = window.setTimeout(() => {
+      if (this.disposed) return;
       this.patchState({ statusNotice: null });
       this.noticeTimerId = null;
     }, ms);
@@ -780,14 +814,20 @@ export class RadioPlayerController {
 
     this.isUnlockingAudio = true;
     const prevMuted = audio.muted;
-    const prevTrackId = audio.getAttribute('data-track-id');
     const prevSrc = audio.getAttribute('src');
+    const prevTrackId = audio.getAttribute('data-track-id');
+    const prevPreload = audio.getAttribute('preload');
+    const prevCurrentTime = audio.currentTime || 0;
+    const replacedSrc = !(prevSrc && audio.readyState >= 2 && !audio.error);
 
     audio.muted = true;
-    audio.removeAttribute('data-track-id');
-    audio.src = SILENT_WAV_DATA_URL;
+    if (replacedSrc) {
+      audio.removeAttribute('data-track-id');
+      audio.src = SILENT_WAV_DATA_URL;
+    }
 
     const finishUnlock = (unlocked: boolean) => {
+      if (this.disposed) return;
       if (unlocked) this.audioUnlocked = true;
       if (!this.isUnlockingAudio) return;
       this.isUnlockingAudio = false;
@@ -798,12 +838,26 @@ export class RadioPlayerController {
       }
 
       audio.pause();
-      if (prevTrackId && prevSrc) {
-        audio.setAttribute('data-track-id', prevTrackId);
-        audio.src = prevSrc;
-      } else {
-        audio.removeAttribute('data-track-id');
-        audio.removeAttribute('src');
+      if (replacedSrc) {
+        if (audio.getAttribute('src') === SILENT_WAV_DATA_URL) {
+          if (prevTrackId !== null) {
+            audio.setAttribute('data-track-id', prevTrackId);
+          } else {
+            audio.removeAttribute('data-track-id');
+          }
+          if (prevPreload !== null) {
+            audio.setAttribute('preload', prevPreload);
+          } else {
+            audio.removeAttribute('preload');
+          }
+          if (prevSrc !== null) {
+            audio.setAttribute('src', prevSrc);
+          } else {
+            audio.removeAttribute('src');
+          }
+        }
+      } else if (audio.readyState >= 1 && Math.abs((audio.currentTime || 0) - prevCurrentTime) > 0.01) {
+        audio.currentTime = prevCurrentTime;
       }
       audio.muted = prevMuted;
       this.syncAudioMuted();
@@ -988,7 +1042,7 @@ export class RadioPlayerController {
     options?: { retryOnAutoplayBlock?: boolean },
   ): Promise<void> {
     const audio = this.audio;
-    if (!audio || this.userPaused || !this.shouldBePlaying) return;
+    if (this.disposed || !audio || this.userPaused || !this.shouldBePlaying) return;
 
     acquirePlaybackAudioSession(RADIO_SESSION_OWNER);
 
@@ -1008,7 +1062,7 @@ export class RadioPlayerController {
     try {
       this.trackPlayStartedAt = performance.now();
       await audio.play();
-      if (this.switchToken !== token || this.userPaused || !this.shouldBePlaying) {
+      if (this.disposed || this.switchToken !== token || this.userPaused || !this.shouldBePlaying) {
         audio.pause();
         if (this.userPaused || !this.shouldBePlaying) {
           releasePlaybackAudioSession(RADIO_SESSION_OWNER);
@@ -1028,7 +1082,7 @@ export class RadioPlayerController {
 
       await this.fadeVolume(startVol, this.getTargetVolume(), FADE_IN_MS);
     } catch (err) {
-      if (this.switchToken !== token) return;
+      if (this.disposed || this.switchToken !== token) return;
       const name = err instanceof DOMException ? err.name : '';
       if (name === 'AbortError') return;
 
@@ -1091,7 +1145,7 @@ export class RadioPlayerController {
     },
   ): Promise<void> {
     const audio = this.audio;
-    if (!audio) return;
+    if (this.disposed || !audio) return;
 
     this.abortBlobFetch();
     const controller = new AbortController();
@@ -1107,6 +1161,7 @@ export class RadioPlayerController {
         cacheMode: options?.cacheMode,
       });
       if (
+        this.disposed ||
         controller.signal.aborted ||
         this.switchToken !== token ||
         this.userPaused ||
@@ -1129,7 +1184,11 @@ export class RadioPlayerController {
         retryOnAutoplayBlock: options?.retryOnAutoplayBlock ?? true,
       });
     } catch (err) {
-      if (controller.signal.aborted || (err instanceof DOMException && err.name === 'AbortError')) {
+      if (
+        this.disposed ||
+        controller.signal.aborted ||
+        (err instanceof DOMException && err.name === 'AbortError')
+      ) {
         return;
       }
       if (this.switchToken === token && this.shouldBePlaying && !this.userPaused) {
@@ -1284,6 +1343,7 @@ export class RadioPlayerController {
     failedTrack: Track,
     options?: { skipBlobFallback?: boolean },
   ): void {
+    if (this.disposed) return;
     const currentToken = this.switchToken;
     if (
       this.lastFailedAttempt &&
@@ -1342,7 +1402,7 @@ export class RadioPlayerController {
     this.clearSkipTimer();
     this.skipTimerId = window.setTimeout(() => {
       this.skipTimerId = null;
-      if (this.userPaused || !this.shouldBePlaying) return;
+      if (this.disposed || this.userPaused || !this.shouldBePlaying) return;
       const nextIdx = this.pickNextIndex(this.state.currentIndex, 1, true);
       if (nextIdx >= 0) {
         void this.loadAndPlayIndex(nextIdx, { skipFadeOut: true });

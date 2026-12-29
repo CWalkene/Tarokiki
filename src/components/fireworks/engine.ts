@@ -453,7 +453,8 @@ export function createFireworksEngine(deps: FireworksEngineDeps): FireworksEngin
         activeRef.current ||
         rockets.length > 0 ||
         shells.sparks.length > 0 ||
-        shells.glows.length > 0
+        shells.glows.length > 0 ||
+        sparkler.hasContent()
       ) {
         wakeLoop();
       }
@@ -644,6 +645,10 @@ export function createFireworksEngine(deps: FireworksEngineDeps): FireworksEngin
   };
 
   const tick = (now: number) => {
+    if (document.hidden) {
+      rafId = null;
+      return;
+    }
     rafId = null;
     inTick = true;
 

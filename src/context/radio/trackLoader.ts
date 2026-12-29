@@ -1,11 +1,15 @@
 import type { Track } from '../../types/music';
 import { resolveAsset } from '../../utils/assets';
+import { isJsonResponse } from '../../utils/http';
 import { isValidAudioResponse } from '../../utils/sharedAudio';
 
 export async function fetchPlaylistTracks(signal: AbortSignal): Promise<Track[]> {
   const res = await fetch(resolveAsset('playlist.json'), { signal });
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
-  return (await res.json()) as Track[];
+  if (!isJsonResponse(res)) throw new Error('Invalid playlist content-type');
+  const data: unknown = await res.json();
+  if (!Array.isArray(data)) throw new Error('Invalid playlist format');
+  return data as Track[];
 }
 
 export async function fetchTrackAudioBuffer(
