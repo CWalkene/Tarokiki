@@ -241,6 +241,18 @@
       -webkit-backdrop-filter: none;
       backdrop-filter: none;
     }
+
+    .theme-concert main .glass-card {
+      background: rgba(6, 14, 34, 0.82);
+      -webkit-backdrop-filter: none;
+      backdrop-filter: none;
+    }
+
+    .theme-concert main .glass-card-warm {
+      background: linear-gradient(145deg, rgba(7, 17, 40, 0.88), rgba(4, 10, 26, 0.94));
+      -webkit-backdrop-filter: none;
+      backdrop-filter: none;
+    }
   }
 }
 

@@ -114,6 +114,7 @@ export const LivePage: React.FC = () => {
     lastLightboxRef.current = lightbox;
   }
   const dialogRef = useRef<HTMLDialogElement | null>(null);
+  const backdropPressedRef = useRef(false);
   const touchStartRef = useRef<{ x: number; y: number } | null>(null);
   const isLightboxOpen = lightbox !== null;
   const reducedMotion =
@@ -539,8 +540,16 @@ export const LivePage: React.FC = () => {
               setLightbox(null);
             }
           }}
+          onPointerDown={(e) => {
+            backdropPressedRef.current = e.target === e.currentTarget;
+          }}
+          onPointerCancel={() => {
+            backdropPressedRef.current = false;
+          }}
           onClick={(e) => {
-            if (e.target === e.currentTarget) {
+            const startedOnBackdrop = backdropPressedRef.current;
+            backdropPressedRef.current = false;
+            if (startedOnBackdrop && e.target === e.currentTarget) {
               setLightbox(null);
             }
           }}

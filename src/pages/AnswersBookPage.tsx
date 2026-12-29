@@ -648,6 +648,7 @@ export const AnswersBookPage: React.FC = () => {
           gesture.dragBaseProgress = curlRef.current?.getProgress() ?? 0;
         }
       } else if (
+        (dx >= DRAG_SLOP_PX && Math.abs(dx) > Math.abs(dy) * 1.15) ||
         (Math.abs(dy) > VERTICAL_CANCEL_PX && Math.abs(dy) > Math.abs(dx) * 1.3) ||
         !isInsideHoldRect(event, gesture.rect)
       ) {
@@ -803,9 +804,15 @@ export const AnswersBookPage: React.FC = () => {
     : undefined;
   const pageDisplay = formatBookPage(currentAnswer ? currentAnswer.page : previewPage);
   const busy = turning || coverState === 'closing';
+  const announcedAnswer =
+    isOpen && answerVisible && currentAnswer
+      ? [primaryText, secondaryText, specialNote ? `— ${specialNote}` : '']
+          .filter(Boolean)
+          .join(' ')
+      : '';
 
   return (
-    <div ref={pageContainerRef} className="mt-8 pb-10 select-none md:mt-12">
+    <div ref={pageContainerRef} className="mt-8 pb-10 md:mt-12">
       {/* 返回链接与音效开关 */}
       <div className="page-rise flex flex-wrap items-center justify-between gap-3">
         <Link
@@ -847,7 +854,10 @@ export const AnswersBookPage: React.FC = () => {
 
       {/* 单页精装书主舞台 */}
       <section aria-label={ab.stageAria} className="answers-stage mt-10 flex flex-col items-center md:mt-12">
-        <div ref={bookSlotRef} className="answers-book-slot">
+        <div role="status" aria-live="polite" aria-atomic="true" className="sr-only">
+          {announcedAnswer}
+        </div>
+        <div ref={bookSlotRef} className="answers-book-slot select-none">
           {/* 底部垂落丝带书签 */}
           <span
             aria-hidden="true"
@@ -863,13 +873,13 @@ export const AnswersBookPage: React.FC = () => {
                 aria-hidden={!isOpen}
                 aria-disabled={busy}
                 aria-label={ab.pageTurnAria}
-                aria-live="polite"
                 data-interactive={isOpen && !busy ? 'true' : 'false'}
                 onPointerDown={(event) => startHold(event, 'page')}
                 onPointerMove={handleHoldMove}
                 onPointerUp={handleHoldEnd}
                 onPointerLeave={handleHoldLeave}
                 onPointerCancel={handleHoldCancel}
+                onLostPointerCapture={handleHoldCancel}
                 onContextMenu={(event) => event.preventDefault()}
                 onKeyDown={(event) => {
                   if (event.key !== 'Enter' && event.key !== ' ') return;
@@ -993,6 +1003,7 @@ export const AnswersBookPage: React.FC = () => {
             onPointerUp={handleHoldEnd}
             onPointerLeave={handleHoldLeave}
             onPointerCancel={handleHoldCancel}
+            onLostPointerCapture={handleHoldCancel}
             onContextMenu={(event) => event.preventDefault()}
             onKeyDown={handleCoverKeyDown}
             aria-label={ab.coverAria}

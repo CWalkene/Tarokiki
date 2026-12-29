@@ -259,6 +259,7 @@ export const RadioDock: React.FC<RadioDockProps> = ({ isGateEntered = true }) =>
 
   const dockRef = useRef<HTMLDivElement | null>(null);
   const capsuleRef = useRef<HTMLDivElement | null>(null);
+  const playlistTriggerBtnRef = useRef<HTMLButtonElement | null>(null);
   const activeTrackBtnRef = useRef<HTMLButtonElement | null>(null);
   const collapseTimerRef = useRef<number | null>(null);
   const peekDelayTimerRef = useRef<number | null>(null);
@@ -526,13 +527,16 @@ export const RadioDock: React.FC<RadioDockProps> = ({ isGateEntered = true }) =>
     onEscape: () => {
       if (isDrawerOpen) {
         setDrawerOpen(false);
+        playlistTriggerBtnRef.current?.focus();
       }
     },
   });
 
   // 精确测量歌名是否超出显示区域，兼容展开过渡与字体就绪
   useEffect(() => {
+    let cancelled = false;
     const checkOverflow = () => {
+      if (cancelled) return;
       const box = titleBoxRef.current;
       const text = titleMeasureRef.current;
       if (!box || !text || box.clientWidth < 20) return;
@@ -550,6 +554,7 @@ export const RadioDock: React.FC<RadioDockProps> = ({ isGateEntered = true }) =>
     document.fonts?.ready.then(checkOverflow).catch(() => {});
 
     return () => {
+      cancelled = true;
       window.cancelAnimationFrame(raf);
       observer?.disconnect();
       window.removeEventListener('resize', checkOverflow);
@@ -589,6 +594,7 @@ export const RadioDock: React.FC<RadioDockProps> = ({ isGateEntered = true }) =>
       {/* 悬浮播放列表：锚定于底座正上方，与底座职责互补、零重复 */}
       {panelMounted && (
         <aside
+          id="radio-playlist-panel"
           role="region"
           aria-label={t.radio.playlistRegionAria}
           data-open={panelVisible ? 'true' : 'false'}
@@ -792,6 +798,7 @@ export const RadioDock: React.FC<RadioDockProps> = ({ isGateEntered = true }) =>
                   type="button"
                   onClick={() => setDrawerOpen(!isDrawerOpen)}
                   aria-expanded={isDrawerOpen}
+                  aria-controls="radio-playlist-panel"
                   title={isDrawerOpen ? t.radio.closePlaylistTitle : t.radio.openPlaylistTitle}
                   className={`group ml-0.5 flex min-w-0 items-center gap-2 rounded-full py-1 pr-2 pl-1 text-left transition-colors active:scale-[0.98] ${
                     isDrawerOpen
@@ -864,10 +871,12 @@ export const RadioDock: React.FC<RadioDockProps> = ({ isGateEntered = true }) =>
                 </button>
 
                 <button
+                  ref={playlistTriggerBtnRef}
                   type="button"
                   onClick={() => setDrawerOpen(!isDrawerOpen)}
                   aria-label={isDrawerOpen ? t.radio.closePlaylistAria : t.radio.openPlaylistAria}
                   aria-expanded={isDrawerOpen}
+                  aria-controls="radio-playlist-panel"
                   className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full transition-all duration-200 active:scale-90 sm:h-8 sm:w-8 ${
                     isDrawerOpen
                       ? 'bg-[var(--color-blush)] text-[var(--color-rose-deep)]'

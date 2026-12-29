@@ -26,7 +26,8 @@ export function computeBalancedBreaks(
   const n = tokens.length;
   if (n <= 1) return [n];
 
-  const minLines = Math.max(2, Math.ceil(totalUnits / maxRowUnits));
+  const safeMaxRowUnits = Math.max(1, maxRowUnits);
+  const minLines = Math.max(2, Math.ceil(totalUnits / safeMaxRowUnits));
   const idealUnits = totalUnits / minLines;
   const dp = new Float64Array(n + 1).fill(Infinity);
   const nextBreak = new Int32Array(n + 1).fill(n);
@@ -35,7 +36,7 @@ export function computeBalancedBreaks(
   for (let i = n - 1; i >= 0; i--) {
     for (let j = i + 1; j <= n; j++) {
       const lineUnits = measureUnits(i, j);
-      if (j > i + 1 && lineUnits > maxRowUnits) break;
+      if (j > i + 1 && lineUnits > safeMaxRowUnits) break;
       const isLastLine = j === n;
       const diff = lineUnits - idealUnits;
       let cost = 18 + diff * diff * 1.15;

@@ -190,6 +190,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
   }, [isLivePage]);
 
   const clearPortalTimers = useCallback(() => {
+    portalNavigatingRef.current = false;
     if (portalNavTimerRef.current !== null) {
       window.clearTimeout(portalNavTimerRef.current);
       portalNavTimerRef.current = null;
@@ -751,12 +752,12 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
         >
           <div className="inline-flex items-center gap-2 rounded-full border border-[#e08b9a]/85 bg-[#fff2f4]/95 px-3.5 py-1.5 text-xs font-medium text-[#a32c42] shadow-[0_10px_28px_-10px_rgba(163,44,66,0.28)] backdrop-blur-md">
             <ShieldAlert className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-            <span>全站紧急封锁中（仅管理员可见）</span>
+            <span>{t.lockdown.adminNotice}</span>
             <Link
               to="/admin"
               className="ml-0.5 rounded-full bg-[#bf354c] px-2 py-0.5 text-[11px] font-semibold text-white transition-opacity hover:opacity-90"
             >
-              管理面板
+              {t.lockdown.adminConsoleLink}
             </Link>
           </div>
         </div>

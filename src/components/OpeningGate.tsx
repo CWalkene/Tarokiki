@@ -97,6 +97,13 @@ export const OpeningGate: React.FC<OpeningGateProps> = ({ onStartMorph, onMorphC
     if (isMorphing) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.repeat || e.metaKey || e.ctrlKey || e.altKey) return;
+      const target = e.target;
+      if (
+        target instanceof Element &&
+        target.closest('button, a, input, textarea, select, [role="switch"]')
+      ) {
+        return;
+      }
       if (e.key === 'Enter' || e.key === ' ') {
         e.preventDefault();
         handleEnterRef.current();

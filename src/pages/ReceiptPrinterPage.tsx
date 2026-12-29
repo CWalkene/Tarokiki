@@ -18,8 +18,11 @@ import {
   playStampThudSound,
   playTearFinishSnap,
   playTearGrain,
+  releasePrinterAudioSession,
   warmUpPrinterAudio,
+  warmUpPrinterAudioFromGesture,
 } from '../utils/receiptPrinterAudio';
+import { scrollByInstant } from '../utils/scroll';
 import { recordReceiptPrinted, useSiteTelemetry } from '../utils/siteTelemetry';
 import '../styles/receipt.css';
 
@@ -68,6 +71,7 @@ export const ReceiptPrinterPage: React.FC = () => {
   const autoTearRafRef = useRef<number | null>(null);
   const speckTimersRef = useRef<Set<number>>(new Set());
   const stepCountRef = useRef(0);
+  const pageRef = useRef<HTMLDivElement | null>(null);
   const feedViewportRef = useRef<HTMLDivElement | null>(null);
   const feedPaperRef = useRef<HTMLDivElement | null>(null);
 
@@ -118,11 +122,18 @@ export const ReceiptPrinterPage: React.FC = () => {
   }, []);
 
   useEffect(() => {
+    const el = pageRef.current;
+    const handleTouchEnd = () => {
+      warmUpPrinterAudioFromGesture();
+    };
+    el?.addEventListener('touchend', handleTouchEnd, { passive: true });
     const speckTimers = speckTimersRef.current;
     return () => {
+      el?.removeEventListener('touchend', handleTouchEnd);
       clearTimers();
       speckTimers.forEach((timerId) => window.clearTimeout(timerId));
       speckTimers.clear();
+      releasePrinterAudioSession();
     };
   }, [clearTimers]);
 
@@ -193,10 +204,7 @@ export const ReceiptPrinterPage: React.FC = () => {
     const maxScroll = Math.max(0, viewportRect.top - 16);
     const delta = Math.min(neededScroll, maxScroll);
     if (delta > 2) {
-      window.scrollBy({
-        top: delta,
-        behavior: 'instant',
-      });
+      scrollByInstant(delta);
     }
   }, [revealPercent, status]);
 
@@ -401,7 +409,14 @@ export const ReceiptPrinterPage: React.FC = () => {
   };
 
   const handleHangPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (status !== 'hanging' || !activeReceipt || lastPointerRef.current || e.button !== 0) return;
+    if (
+      status !== 'hanging' ||
+      !activeReceipt ||
+      lastPointerRef.current ||
+      (e.pointerType === 'mouse' && e.button !== 0)
+    ) {
+      return;
+    }
     if (autoTearRafRef.current !== null) {
       window.cancelAnimationFrame(autoTearRafRef.current);
       autoTearRafRef.current = null;
@@ -409,7 +424,11 @@ export const ReceiptPrinterPage: React.FC = () => {
     warmUpPrinterAudio();
     setIsDraggingTear(true);
     lastPointerRef.current = { id: e.pointerId, x: e.clientX, y: e.clientY, t: performance.now() };
-    e.currentTarget.setPointerCapture(e.pointerId);
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      // 忽略不支持指针捕获的环境
+    }
   };
 
   const handleHangPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -462,7 +481,7 @@ export const ReceiptPrinterPage: React.FC = () => {
       : undefined;
 
   return (
-    <div className="mt-6 md:mt-14">
+    <div ref={pageRef} className="mt-6 md:mt-14">
       <div className="page-rise flex flex-wrap items-center justify-between gap-3">
         <Link
           to="/tools"

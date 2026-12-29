@@ -64,18 +64,32 @@ export const PhoebePet: React.FC<PhoebePetProps> = ({ ready = true }) => {
   const [menuImmediate, setMenuImmediate] = useState(false);
   const [menuPlacement, setMenuPlacement] = useState<MenuPlacement>('above');
 
+  const didSpeakRef = useRef(false);
+
+  const handleVoiceSpeakingChange = useCallback(
+    (speaking: boolean) => {
+      if (!speaking) {
+        didSpeakRef.current = false;
+      }
+      setDucking(speaking, 'phoebe');
+    },
+    [setDucking],
+  );
+
   const speakIntro = useCallback(() => {
-    phoebeVoice.playIntro({ onSpeakingChange: setDucking });
-  }, [setDucking]);
+    didSpeakRef.current = true;
+    phoebeVoice.playIntro({ onSpeakingChange: handleVoiceSpeakingChange });
+  }, [handleVoiceSpeakingChange]);
 
   const speakRandom = useCallback(
     (cooldownMs?: number) => {
+      didSpeakRef.current = true;
       phoebeVoice.playRandom({
         cooldownMs,
-        onSpeakingChange: setDucking,
+        onSpeakingChange: handleVoiceSpeakingChange,
       });
     },
-    [setDucking],
+    [handleVoiceSpeakingChange],
   );
 
   useEffect(() => {
@@ -232,13 +246,17 @@ export const PhoebePet: React.FC<PhoebePetProps> = ({ ready = true }) => {
 
   useEffect(() => {
     return () => {
-      phoebeVoice.stop();
+      if (didSpeakRef.current) {
+        phoebeVoice.stop();
+        setDucking(false, 'phoebe');
+        didSpeakRef.current = false;
+      }
       clearLongPressTimer();
       if (dismissTimerRef.current !== null) {
         window.clearTimeout(dismissTimerRef.current);
       }
     };
-  }, [clearLongPressTimer]);
+  }, [clearLongPressTimer, setDucking]);
 
   const closeActionMenu = useCallback((immediate = false) => {
     menuOpenRef.current = false;
@@ -505,7 +523,11 @@ export const PhoebePet: React.FC<PhoebePetProps> = ({ ready = true }) => {
 
     clearLongPressTimer();
     closeActionMenu(true);
-    phoebeVoice.stop();
+    if (didSpeakRef.current) {
+      phoebeVoice.stop();
+      setDucking(false, 'phoebe');
+      didSpeakRef.current = false;
+    }
     stopLoop();
 
     const p = physRef.current;
@@ -552,7 +574,7 @@ export const PhoebePet: React.FC<PhoebePetProps> = ({ ready = true }) => {
     isDismissingRef.current = true;
     setIsDismissing(true);
     dismissTimerRef.current = window.setTimeout(finishDismiss, DISMISS_ANIM_MS);
-  }, [applyDomTransforms, clearLongPressTimer, closeActionMenu, setStandingSurface, stopLoop]);
+  }, [applyDomTransforms, clearLongPressTimer, closeActionMenu, setDucking, setStandingSurface, stopLoop]);
 
   useLayoutEffect(() => {
     if (!menuMounted || !menuAnchorRef.current) return;
@@ -563,6 +585,14 @@ export const PhoebePet: React.FC<PhoebePetProps> = ({ ready = true }) => {
     );
     applyMenuAnchorTransform(anchor);
   }, [applyMenuAnchorTransform, menuMounted, menuPlacement]);
+
+  useEffect(() => {
+    if (!menuMounted || !menuVisible || phase !== 'active' || isDismissing) return;
+    const rafId = window.requestAnimationFrame(() => {
+      menuPanelRef.current?.querySelector<HTMLElement>('[role="menuitem"]')?.focus();
+    });
+    return () => window.cancelAnimationFrame(rafId);
+  }, [isDismissing, menuMounted, menuVisible, phase]);
 
   useDismissableLayer({
     enabled: menuMounted,

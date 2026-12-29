@@ -106,6 +106,9 @@ export const FeibaPomodoroPage: React.FC = () => {
   );
 
   const selectedMinutes = Math.round(durationSeconds / 60);
+  const adjustBaseMinutes = Math.round(
+    (phase === 'paused' ? remainingSeconds : durationSeconds) / 60,
+  );
 
   const [dragAngle, setDragAngle] = useState<number | null>(null);
   const [isDraggingDial, setIsDraggingDial] = useState(false);
@@ -170,7 +173,7 @@ export const FeibaPomodoroPage: React.FC = () => {
     };
   }, []);
 
-  // 桌面端滚轮微调分钟数（±1 分钟）
+  // 桌面端滚轮微调分钟数（±1 分钟）与移动端 touchend 预热兜底
   useEffect(() => {
     const el = dialRef.current;
     if (!el) return;
@@ -180,7 +183,10 @@ export const FeibaPomodoroPage: React.FC = () => {
       e.preventDefault();
       const dominant = Math.abs(e.deltaY) >= Math.abs(e.deltaX) ? e.deltaY : e.deltaX;
       const step = dominant < 0 ? 1 : -1;
-      const current = Math.round(pomodoroTimer.getState().durationSeconds / 60);
+      const state = pomodoroTimer.getState();
+      const current = Math.round(
+        (state.phase === 'paused' ? state.remainingSeconds : state.durationSeconds) / 60,
+      );
       const next = clamp(current + step, MIN_POMODORO_MINUTES, MAX_POMODORO_MINUTES);
       if (next !== current) {
         pomodoroTimer.setDurationMinutes(next);
@@ -191,6 +197,18 @@ export const FeibaPomodoroPage: React.FC = () => {
       el.removeEventListener('wheel', handleWheel);
     };
   }, [isLocked, isRinging]);
+
+  useEffect(() => {
+    const el = dialRef.current;
+    if (!el) return;
+    const handleTouchEnd = () => {
+      phoebeVoice.warmUpFromUserGesture();
+    };
+    el.addEventListener('touchend', handleTouchEnd, { passive: true });
+    return () => {
+      el.removeEventListener('touchend', handleTouchEnd);
+    };
+  }, []);
 
   // 全程统一按 1 圈 = 60 分钟：从 0° 正立起调，倒计时严格沿同一角度转回 0° 正立
   const clockAngle = remainingSeconds * (DEGREES_PER_MINUTE / 60);
@@ -357,7 +375,7 @@ export const FeibaPomodoroPage: React.FC = () => {
 
     e.preventDefault();
     const next = clamp(
-      selectedMinutes + delta,
+      adjustBaseMinutes + delta,
       MIN_POMODORO_MINUTES,
       MAX_POMODORO_MINUTES,
     );
@@ -432,8 +450,8 @@ export const FeibaPomodoroPage: React.FC = () => {
           aria-label={isRinging ? t.pomodoro.phoebeAriaRinging : t.pomodoro.dialAriaLabel}
           aria-valuemin={canRotate ? MIN_POMODORO_MINUTES : undefined}
           aria-valuemax={canRotate ? MAX_POMODORO_MINUTES : undefined}
-          aria-valuenow={canRotate ? selectedMinutes : undefined}
-          aria-valuetext={canRotate ? t.pomodoro.dialValueText(selectedMinutes) : undefined}
+          aria-valuenow={canRotate ? adjustBaseMinutes : undefined}
+          aria-valuetext={canRotate ? t.pomodoro.dialValueText(adjustBaseMinutes) : undefined}
           onPointerDown={handleDialPointerDown}
           onPointerMove={handleDialPointerMove}
           onPointerUp={(e) => finishDialPointer(e, false)}

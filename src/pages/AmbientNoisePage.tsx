@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useSyncExternalStore } from 'react';
+import React, { useMemo, useSyncExternalStore } from 'react';
 import { Link } from 'react-router-dom';
 import {
   ArrowLeft,
@@ -71,23 +71,6 @@ export const AmbientNoisePage: React.FC = () => {
       })),
     [t],
   );
-
-  // 串行预加载场景音频，切离页面时保留正在后台播放的白噪音
-  useEffect(() => {
-    let cancelled = false;
-
-    void (async () => {
-      const preloadOrder: AmbientSceneId[] = ['campfire', 'forest', 'ocean', 'vinyl'];
-      for (const sceneId of preloadOrder) {
-        if (cancelled) break;
-        await ambientNoiseEngine.preloadScene(sceneId);
-      }
-    })();
-
-    return () => {
-      cancelled = true;
-    };
-  }, []);
 
   const pauseRadioIfNeeded = () => {
     if (radioIsPlaying) {
@@ -205,8 +188,6 @@ export const AmbientNoisePage: React.FC = () => {
                 key={scene.id}
                 type="button"
                 onClick={() => handleCardClick(scene.id)}
-                onPointerEnter={() => void ambientNoiseEngine.preloadScene(scene.id)}
-                onFocus={() => void ambientNoiseEngine.preloadScene(scene.id)}
                 className={`glass-card group relative flex items-start justify-between gap-4 rounded-[1.5rem] p-6 text-left transition-all duration-300 hover:-translate-y-0.5 md:p-7 ${
                   isSelected ? scene.accentGlow : 'hover:border-white/25'
                 }`}

@@ -1,4 +1,4 @@
-import React, { useEffect, useImperativeHandle, useRef } from 'react';
+import React, { useEffect, useId, useImperativeHandle, useRef } from 'react';
 
 export interface BookPageCurlHandle {
   startHold: () => void;
@@ -407,7 +407,9 @@ export const BookPageCurl: React.FC<BookPageCurlProps> = ({ ref }) => {
     },
     setDragProgress(progress: number) {
       stopRaf();
-      syncSize();
+      if (!sizeRef.current.initialized) {
+        syncSize();
+      }
       const state = animRef.current;
       state.mode = 'dragging';
       state.coveredFired = false;
@@ -481,7 +483,8 @@ export const BookPageCurl: React.FC<BookPageCurlProps> = ({ ref }) => {
     };
   }, []);
 
-  const idSuffix = 'answers-curl';
+  const rawId = useId();
+  const idSuffix = `answers-curl-${rawId.replace(/[^a-zA-Z0-9_-]/g, '')}`;
 
   return (
     <svg

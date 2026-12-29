@@ -12,3 +12,16 @@ export function forceScrollToTop(): void {
   root.scrollTop = 0;
   document.body.scrollTop = 0;
 }
+
+export function scrollByInstant(deltaY: number): void {
+  if (deltaY === 0) return;
+  try {
+    window.scrollBy({ top: deltaY, left: 0, behavior: 'instant' as ScrollBehavior });
+  } catch {
+    const root = document.documentElement;
+    const prevBehavior = root.style.scrollBehavior;
+    root.style.scrollBehavior = 'auto';
+    window.scrollBy(0, deltaY);
+    root.style.scrollBehavior = prevBehavior;
+  }
+}

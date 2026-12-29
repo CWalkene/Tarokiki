@@ -87,14 +87,22 @@ class PomodoroTimerEngine {
     this.listeners.forEach((fn) => fn());
   }
 
+  private handleVisibilityChange = (): void => {
+    if (document.visibilityState === 'visible') {
+      this.syncRemaining();
+    }
+  };
+
   private bindVisibility(): void {
     if (this.visibilityBound || typeof document === 'undefined') return;
     this.visibilityBound = true;
-    document.addEventListener('visibilitychange', () => {
-      if (document.visibilityState === 'visible') {
-        this.syncRemaining();
-      }
-    });
+    document.addEventListener('visibilitychange', this.handleVisibilityChange);
+  }
+
+  private unbindVisibility(): void {
+    if (!this.visibilityBound || typeof document === 'undefined') return;
+    this.visibilityBound = false;
+    document.removeEventListener('visibilitychange', this.handleVisibilityChange);
   }
 
   private clearTickInterval(): void {
@@ -103,6 +111,7 @@ class PomodoroTimerEngine {
       this.tickIntervalId = null;
     }
     this.targetEndAt = null;
+    this.unbindVisibility();
   }
 
   private clearRingInterval(): void {
@@ -185,10 +194,10 @@ class PomodoroTimerEngine {
       : (this.pausedRemainingMs ?? this.state.remainingSeconds * 1000);
     if (startMs <= 0) return;
 
-    this.bindVisibility();
     phoebeVoice.warmUpFromUserGesture();
     this.clearTickInterval();
     this.clearRingInterval();
+    this.bindVisibility();
 
     const startSeconds = Math.max(1, Math.ceil(startMs / 1000));
 
