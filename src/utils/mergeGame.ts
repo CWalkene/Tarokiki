@@ -223,6 +223,7 @@ const SUPPORT_CONTACT_MARGIN = 3.0;
 const MAX_PARTICLES = 96;
 const MAX_RIPPLES = 10;
 const MAX_POPUPS = 8;
+const MAX_SCORE_CAP = 999999;
 
 interface SleepEntry {
   anchorX: number;
@@ -727,7 +728,7 @@ export function stepWorld(state: MergeWorldState, dt: number): StepResult {
           if (a.tier >= MAX_TIER) {
             const cfg = getTierConfig(MAX_TIER);
             const scoreAdded = GRAND_MERGE_BASE_SCORE * multiplier;
-            state.score += scoreAdded;
+            state.score = Math.min(MAX_SCORE_CAP, state.score + scoreAdded);
             state.maxMerges += 1;
             spawnMergeEffects(state, mx, my, cfg, scoreAdded, state.combo, true);
             merges.push({
@@ -742,7 +743,7 @@ export function stepWorld(state: MergeWorldState, dt: number): StepResult {
             const nextTier = a.tier + 1;
             const cfg = getTierConfig(nextTier);
             const scoreAdded = cfg.mergeScore * multiplier;
-            state.score += scoreAdded;
+            state.score = Math.min(MAX_SCORE_CAP, state.score + scoreAdded);
             if (nextTier > state.highestTier) state.highestTier = nextTier;
 
             const safeX = clamp(

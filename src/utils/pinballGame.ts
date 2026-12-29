@@ -37,6 +37,7 @@ const RIGHT_FLIPPER_ACTIVE = Math.PI - LEFT_FLIPPER_ACTIVE;
 const ONE_WAY_GATE_X = 342;
 const ONE_WAY_GATE_TOP_Y = ARCH_CY - Math.sqrt(ARCH_RADIUS * ARCH_RADIUS - (ONE_WAY_GATE_X - ARCH_CX) ** 2);
 const ONE_WAY_GATE_BOTTOM_Y = 128;
+const TRAIL_SAMPLE_INTERVAL = 1 / 60;
 
 export interface Vec2 {
   x: number;
@@ -118,6 +119,7 @@ export interface PinballBall {
   inLane: boolean;
   stuckTimer: number;
   trail: Vec2[];
+  trailTimer: number;
 }
 
 export interface PinballParticle {
@@ -311,7 +313,7 @@ function createInitialBumpers(): PinballBumper[] {
     },
     {
       id: 'mini-r',
-      x: TABLE_RIGHT - 10,
+      x: 352,
       y: 206,
       radius: 10,
       tier: 0,
@@ -381,6 +383,7 @@ function spawnBallInLane(world: PinballWorldState): PinballBall {
     inLane: true,
     stuckTimer: 0,
     trail: [],
+    trailTimer: 0,
   };
   world.balls.push(ball);
   return ball;
@@ -398,6 +401,7 @@ function spawnMultiball(world: PinballWorldState): void {
     inLane: false,
     stuckTimer: 0,
     trail: [],
+    trailTimer: 0,
   };
   world.balls.push(ball);
   world.multiballActive = true;
@@ -551,6 +555,11 @@ export function cycleRolloverLanes(world: PinballWorldState, direction: -1 | 1):
   }
 }
 
+export function cancelPlungerCharge(world: PinballWorldState): void {
+  world.plungerCharging = false;
+  world.plungerCharge = 0;
+}
+
 export function launchPlunger(world: PinballWorldState, powerOverride?: number): PinballEvent {
   const event: PinballEvent = {
     sounds: [],
@@ -644,9 +653,24 @@ function resolveBallWallCollision(
   wall: WallSegment,
   event: PinballEvent,
 ): void {
-  // 单向门：当球正在向左（进入主桌）时不阻挡
-  if (wall.isOneWayLeft && ball.vx <= 0 && ball.x >= wall.x1 - BALL_RADIUS * 0.4) {
-    return;
+  if (wall.isOneWayLeft) {
+    // 仍在发射道且向左入桌（或尚在门右侧）时放行，避免出膛被误挡
+    if (ball.inLane && (ball.vx <= 0 || ball.x >= wall.x1)) {
+      return;
+    }
+    // 已进入主桌的球若因挤压越至门线右侧，直接以向左方向挡回，防止回流发射道
+    if (
+      !ball.inLane &&
+      ball.x >= wall.x1 &&
+      ball.y >= wall.y1 - BALL_RADIUS &&
+      ball.y <= wall.y2 + BALL_RADIUS
+    ) {
+      ball.x = wall.x1 - BALL_RADIUS;
+      if (ball.vx > 0) {
+        ball.vx = -ball.vx * (wall.restitution ?? WALL_RESTITUTION);
+      }
+      return;
+    }
   }
 
   const closest = closestPointOnSegment(ball.x, ball.y, wall.x1, wall.y1, wall.x2, wall.y2);
@@ -667,11 +691,6 @@ function resolveBallWallCollision(
 
   const nx = dx / dist;
   const ny = dy / dist;
-
-  // 若是单向门，仅在球位于左侧尝试向右穿过时拦截
-  if (wall.isOneWayLeft && nx > 0) {
-    return;
-  }
 
   const overlap = BALL_RADIUS - dist;
   ball.x += nx * overlap;
@@ -1179,11 +1198,17 @@ export function stepPinballWorld(
         }
       }
 
-      // 标记是否已离开右发射道进入主球桌
-      if (ball.inLane && ball.x < ONE_WAY_GATE_X - 4) {
+      // 整球完全越过单向门左侧后才标记进入主桌，避免穿越途中提前关门弹飞
+      if (ball.inLane && ball.x < ONE_WAY_GATE_X - BALL_RADIUS) {
         ball.inLane = false;
       }
+    }
 
+    if (world.balls.length > 1) {
+      resolveBallBallCollisions(world.balls);
+    }
+
+    for (const ball of world.balls) {
       resolveBallArchCollision(world, ball, event);
       for (const wall of world.walls) {
         resolveBallWallCollision(world, ball, wall, event);
@@ -1214,17 +1239,17 @@ export function stepPinballWorld(
         if (ball.vy < 0) ball.vy = -ball.vy * 0.4;
       }
     }
-
-    if (world.balls.length > 1) {
-      resolveBallBallCollisions(world.balls);
-    }
   }
 
   // 更新尾迹 + 卡球脱困 + 漏球回收
   for (let i = world.balls.length - 1; i >= 0; i -= 1) {
     const ball = world.balls[i];
-    ball.trail.push({ x: ball.x, y: ball.y });
-    if (ball.trail.length > 8) ball.trail.shift();
+    ball.trailTimer += clampedDt;
+    if (ball.trailTimer >= TRAIL_SAMPLE_INTERVAL) {
+      ball.trailTimer %= TRAIL_SAMPLE_INTERVAL;
+      ball.trail.push({ x: ball.x, y: ball.y });
+      if (ball.trail.length > 8) ball.trail.shift();
+    }
 
     // 防卡球自动脱困（忽略发射道待发和挡板主动停球）
     const speed = Math.hypot(ball.vx, ball.vy);

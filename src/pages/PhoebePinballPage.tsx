@@ -41,6 +41,7 @@ import {
   INITIAL_BALLS,
   WORLD_HEIGHT,
   WORLD_WIDTH,
+  cancelPlungerCharge,
   createInitialPinballWorld,
   hasBallReadyToLaunch,
   launchPlunger,
@@ -118,12 +119,15 @@ export const PhoebePinballPage: React.FC = () => {
   );
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const playZoneRef = useRef<HTMLDivElement | null>(null);
   const worldRef = useRef<PinballWorldState>(createInitialPinballWorld());
   const assetsRef = useRef<PinballAssets>({
     tiers: Array.from({ length: 10 }, () => null),
     phoebe: null,
   });
   const dprRef = useRef(1);
+  const renderDirtyRef = useRef(true);
+  const wakeLoopRef = useRef<() => void>(() => {});
   const inputRef = useRef({
     leftFlipper: false,
     rightFlipper: false,
@@ -229,22 +233,38 @@ export const PhoebePinballPage: React.FC = () => {
   const triggerEffectsRef = useRef(triggerEventEffects);
   triggerEffectsRef.current = triggerEventEffects;
 
-  // 预加载 1..9 芋圆子贴图、菲比头像与全部语音
+  // 预加载 1..9 芋圆子贴图与全部语音（不随节日贴图切换重复加载）
   useEffect(() => {
     let cancelled = false;
     for (let tier = 1; tier <= 9; tier += 1) {
       const img = new Image();
       img.src = resolveAsset(`images/merge-tarokiki/${tier}.webp`);
       img.onload = () => {
-        if (!cancelled) assetsRef.current.tiers[tier] = img;
+        if (!cancelled) {
+          assetsRef.current.tiers[tier] = img;
+          renderDirtyRef.current = true;
+          wakeLoopRef.current();
+        }
       };
     }
+    phoebeVoice.preloadAll();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // 预加载菲比头像（随节日贴图切换单独更新）
+  useEffect(() => {
+    let cancelled = false;
     const phoebeImg = new Image();
     phoebeImg.src = phoebeSrc;
     phoebeImg.onload = () => {
-      if (!cancelled) assetsRef.current.phoebe = phoebeImg;
+      if (!cancelled) {
+        assetsRef.current.phoebe = phoebeImg;
+        renderDirtyRef.current = true;
+        wakeLoopRef.current();
+      }
     };
-    phoebeVoice.preloadAll();
     return () => {
       cancelled = true;
     };
@@ -262,17 +282,17 @@ export const PhoebePinballPage: React.FC = () => {
     };
   }, [setDucking]);
 
-  // 在 touchend 同步预热音频（passive 不阻断滚动），兼容安卓/鸿蒙/iOS WebView 解锁
+  // 在 touchend 同步预热音频（passive 不阻断滚动），覆盖画布及左右空白扩展触控区，兼容安卓/鸿蒙/iOS WebView 解锁
   useEffect(() => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
+    const playZone = playZoneRef.current;
+    if (!playZone) return;
     const onTouchEnd = () => {
       if (mutedRef.current) return;
       phoebeVoice.warmUpFromUserGesture();
     };
-    canvas.addEventListener('touchend', onTouchEnd, { passive: true });
+    playZone.addEventListener('touchend', onTouchEnd, { passive: true });
     return () => {
-      canvas.removeEventListener('touchend', onTouchEnd);
+      playZone.removeEventListener('touchend', onTouchEnd);
     };
   }, []);
 
@@ -282,8 +302,11 @@ export const PhoebePinballPage: React.FC = () => {
     setMuted(next);
     savePinballMuted(next);
     if (next) {
-      phoebeVoice.stop();
-      setDucking(false, 'phoebe');
+      if (didSpeakRef.current) {
+        phoebeVoice.stop();
+        didSpeakRef.current = false;
+        setDucking(false, 'phoebe');
+      }
     } else {
       phoebeVoice.warmUpFromUserGesture();
     }
@@ -307,8 +330,15 @@ export const PhoebePinballPage: React.FC = () => {
     rightPointersRef.current.clear();
     plungerPointersRef.current.clear();
     canvasPointerRoleRef.current.clear();
+    cancelPlungerCharge(worldRef.current);
     syncInputState();
   }, [syncInputState]);
+
+  useEffect(() => {
+    if (leaderboardOpen) {
+      clearAllInputs();
+    }
+  }, [leaderboardOpen, clearAllInputs]);
 
   const handleRestart = useCallback(() => {
     worldRef.current = createInitialPinballWorld();
@@ -316,6 +346,8 @@ export const PhoebePinballPage: React.FC = () => {
     isNewRecordRef.current = false;
     roundEndedReportedRef.current = false;
     resetForNewRound();
+    renderDirtyRef.current = true;
+    wakeLoopRef.current();
     setHud(makeHudSnapshot(worldRef.current, bestScoreRef.current, false));
   }, [clearAllInputs, resetForNewRound]);
 
@@ -389,7 +421,7 @@ export const PhoebePinballPage: React.FC = () => {
       if (worldRef.current.gameOver || leaderboardOpen) return;
       if (e.pointerType === 'mouse' && e.button !== 0) return;
       const target = e.target as HTMLElement | null;
-      if (target?.closest('button, a, input, select, textarea, aside, [role="dialog"]')) return;
+      if (target?.closest('button, a, input, select, textarea, aside, [role="dialog"], [data-no-playzone]')) return;
 
       const canvasEl = canvasRef.current;
       const rect = canvasEl?.getBoundingClientRect() ?? e.currentTarget.getBoundingClientRect();
@@ -436,6 +468,10 @@ export const PhoebePinballPage: React.FC = () => {
       if (role === 'plunger') {
         if (cancel) {
           plungerPointersRef.current.delete(e.pointerId);
+          const stillHeld = plungerKeyRef.current || plungerPointersRef.current.size > 0;
+          if (!stillHeld) {
+            cancelPlungerCharge(worldRef.current);
+          }
           syncInputState();
         } else {
           handlePlungerUp(e.pointerId);
@@ -514,7 +550,7 @@ export const PhoebePinballPage: React.FC = () => {
 
   const hasComboBadge = hud.combo >= 2;
 
-  // Canvas 尺寸与渲染主循环
+  // Canvas 尺寸与渲染主循环（支持后台暂停、结算静止停帧与尺寸去冗余重设）
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
@@ -523,18 +559,37 @@ export const PhoebePinballPage: React.FC = () => {
 
     const updateSize = () => {
       const dpr = Math.min(MAX_CANVAS_DPR, window.devicePixelRatio || 1);
-      dprRef.current = dpr;
-      canvas.width = Math.round(WORLD_WIDTH * dpr);
-      canvas.height = Math.round(WORLD_HEIGHT * dpr);
+      const nextW = Math.round(WORLD_WIDTH * dpr);
+      const nextH = Math.round(WORLD_HEIGHT * dpr);
+      if (dprRef.current !== dpr || canvas.width !== nextW || canvas.height !== nextH) {
+        dprRef.current = dpr;
+        canvas.width = nextW;
+        canvas.height = nextH;
+        renderDirtyRef.current = true;
+      }
     };
     updateSize();
-    window.addEventListener('resize', updateSize);
 
     let rafId = 0;
     let lastTs = performance.now();
     let lastHudSync = 0;
+    let disposed = false;
+
+    const drawCurrentFrame = () => {
+      renderPinballWorld(
+        ctx,
+        worldRef.current,
+        assetsRef.current,
+        bannerLabelsRef.current,
+        dprRef.current,
+      );
+      renderDirtyRef.current = false;
+    };
 
     const frame = (ts: number) => {
+      rafId = 0;
+      if (disposed || document.hidden) return;
+
       const rawDt = (ts - lastTs) / 1000;
       lastTs = ts;
       const dt = Math.min(0.05, Math.max(0, rawDt));
@@ -553,30 +608,68 @@ export const PhoebePinballPage: React.FC = () => {
         if (world.gameOver && !roundEndedReportedRef.current) {
           roundEndedReportedRef.current = true;
           onRoundFinishedRef.current(world.score);
+          lastHudSync = ts;
           setHud(makeHudSnapshot(world, bestScoreRef.current, isNewRecordRef.current));
         }
       }
 
-      renderPinballWorld(
-        ctx,
-        world,
-        assetsRef.current,
-        bannerLabelsRef.current,
-        dprRef.current,
-      );
+      drawCurrentFrame();
 
       if (ts - lastHudSync > 70) {
         lastHudSync = ts;
         setHud(makeHudSnapshot(world, bestScoreRef.current, isNewRecordRef.current));
       }
 
-      rafId = window.requestAnimationFrame(frame);
+      if (!world.gameOver) {
+        rafId = window.requestAnimationFrame(frame);
+      }
     };
 
-    rafId = window.requestAnimationFrame(frame);
+    const wakeLoop = () => {
+      if (disposed || document.hidden) return;
+      if (worldRef.current.gameOver) {
+        if (renderDirtyRef.current) {
+          drawCurrentFrame();
+        }
+        return;
+      }
+      if (!rafId) {
+        lastTs = performance.now();
+        rafId = window.requestAnimationFrame(frame);
+      }
+    };
+    wakeLoopRef.current = wakeLoop;
+
+    const handleResize = () => {
+      updateSize();
+      wakeLoop();
+    };
+
+    const handleVisibilityChange = () => {
+      if (document.hidden) {
+        if (rafId) {
+          window.cancelAnimationFrame(rafId);
+          rafId = 0;
+        }
+      } else {
+        updateSize();
+        renderDirtyRef.current = true;
+        wakeLoop();
+      }
+    };
+
+    window.addEventListener('resize', handleResize);
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+
+    drawCurrentFrame();
+    wakeLoop();
+
     return () => {
-      window.cancelAnimationFrame(rafId);
-      window.removeEventListener('resize', updateSize);
+      disposed = true;
+      wakeLoopRef.current = () => {};
+      if (rafId) window.cancelAnimationFrame(rafId);
+      window.removeEventListener('resize', handleResize);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
     };
   }, []);
 
@@ -704,7 +797,8 @@ export const PhoebePinballPage: React.FC = () => {
 
       {/* 主体：游戏主列严格居中，宽屏排行榜贴右齐平；左右空白区域同样响应挡板与待发球蓄力 */}
       <div
-        className="relative mt-1 flex w-full flex-col items-center touch-none select-none [-webkit-touch-callout:none] sm:mt-2 md:mt-3 xl:block"
+        ref={playZoneRef}
+        className="relative mt-1 flex w-full flex-col items-center select-none [-webkit-touch-callout:none] sm:mt-2 md:mt-3 xl:block"
         onPointerDown={handlePlayZonePointerDown}
         onPointerUp={(e) => handlePlayZonePointerRelease(e)}
         onPointerCancel={(e) => handlePlayZonePointerRelease(e, true)}
@@ -716,9 +810,10 @@ export const PhoebePinballPage: React.FC = () => {
           }
         }}
       >
+        {!hud.gameOver && <div aria-hidden="true" className="absolute inset-0 touch-none" />}
         {/* 中心游戏主列：榜首横条 + 独立三格状态卡 + 弹球桌（全端严格居中且等宽） */}
         <div
-          className={`mx-auto flex w-full flex-col items-center gap-1 sm:gap-2 [&_input]:select-text ${pinballColWidthClass}`}
+          className={`relative z-[1] mx-auto flex w-full touch-pan-y flex-col items-center gap-1 sm:gap-2 [&_input]:select-text ${pinballColWidthClass}`}
         >
           {/* 常驻全网榜首横条：移动端紧致 32px，桌面 36px 精致胶囊，与合成芋圆子、菲比扫雷一致 */}
           {!leaderboardHidden && (
@@ -763,6 +858,7 @@ export const PhoebePinballPage: React.FC = () => {
 
           {/* 独立三格状态卡片：得分 / 最高分 / 剩余球数 */}
           <div
+            data-no-playzone="true"
             className={`page-rise grid w-full grid-cols-3 gap-1 [--page-rise-delay:120ms] sm:gap-2 ${hudMinWidthClass}`}
           >
             {statusCardsContent}
@@ -847,17 +943,23 @@ export const PhoebePinballPage: React.FC = () => {
                   {/* 排行榜提交反馈 / 首次昵称输入 */}
                   {!leaderboardHidden && !leaderboardReadOnly && hud.score > 0 && (
                     <div className="mt-4 border-t border-[var(--color-rose)]/20 pt-3">
-                      {!playerName ? (
+                      {!playerName &&
+                      (submitState.phase === 'idle' || submitState.phase === 'unavailable') ? (
                         <form onSubmit={handleGameOverSubmitName} className="space-y-2 text-left">
-                          <label className="block text-center text-[11px] font-medium text-[var(--color-ink-soft)]">
+                          <label
+                            htmlFor="pinball-player-name"
+                            className="block text-center text-[11px] font-medium text-[var(--color-ink-soft)]"
+                          >
                             {pb.leaderboard.promptTitle}
                           </label>
                           <div className="flex items-center gap-2">
                             <input
+                              id="pinball-player-name"
+                              name="pinball-player-name"
                               type="text"
                               value={nameInput}
                               maxLength={MAX_PLAYER_NAME_LENGTH}
-                              disabled={submitState.phase === 'submitting'}
+                              aria-label={commonLb.namePlaceholder}
                               onChange={(e) => {
                                 setNameInput(e.target.value);
                                 if (nameError) setNameError(null);
@@ -869,18 +971,19 @@ export const PhoebePinballPage: React.FC = () => {
                             />
                             <button
                               type="submit"
-                              disabled={submitState.phase === 'submitting'}
-                              className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-full bg-[linear-gradient(135deg,#e8a4bd_0%,#c97595_100%)] px-3 py-1.5 text-xs font-semibold text-white shadow-sm disabled:opacity-60"
+                              className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-full bg-[linear-gradient(135deg,#e8a4bd_0%,#c97595_100%)] px-3 py-1.5 text-xs font-semibold text-white shadow-sm"
                             >
-                              {submitState.phase === 'submitting' && (
-                                <Loader2 className="h-3 w-3 animate-spin" />
-                              )}
                               <span>{pb.leaderboard.promptSubmit}</span>
                             </button>
                           </div>
                           {nameErrorText && (
                             <p role="alert" className="text-center text-[11px] text-[#c93f62]">
                               {nameErrorText}
+                            </p>
+                          )}
+                          {submitState.phase === 'unavailable' && (
+                            <p className="text-center text-[11px] text-[var(--color-ink-soft)]">
+                              {pb.leaderboard.submitUnavailable}
                             </p>
                           )}
                         </form>
@@ -901,6 +1004,10 @@ export const PhoebePinballPage: React.FC = () => {
                         <p className="text-xs text-[var(--color-ink-soft)]">
                           {pb.leaderboard.submitUnavailable}
                         </p>
+                      ) : submitState.phase === 'readonly' ? (
+                        <p className="text-xs font-medium text-[#9a6318]">
+                          {leaderboardReadOnlyNotice || t.common.leaderboardReadOnlyNotice}
+                        </p>
                       ) : null}
                     </div>
                   )}
@@ -920,7 +1027,10 @@ export const PhoebePinballPage: React.FC = () => {
             )}
           </div>
 
-          <p className="page-rise max-w-[420px] text-center text-[10px] leading-tight text-[var(--color-ink-soft)] [--page-rise-delay:190ms] sm:text-[11px] md:hidden">
+          <p
+            data-no-playzone="true"
+            className="page-rise max-w-[420px] text-center text-[10px] leading-tight text-[var(--color-ink-soft)] [--page-rise-delay:190ms] sm:text-[11px] md:hidden"
+          >
             {hud.readyToLaunch
               ? isEn
                 ? 'Hold anywhere to launch'
@@ -935,7 +1045,7 @@ export const PhoebePinballPage: React.FC = () => {
         {!leaderboardHidden && (
           <aside
             aria-label={pb.leaderboard.title}
-            className="page-rise hidden w-[304px] shrink-0 touch-auto select-auto [--page-rise-delay:190ms] xl:absolute xl:inset-y-0 xl:right-0 xl:block"
+            className="page-rise relative z-[1] hidden w-[304px] shrink-0 touch-auto select-auto [--page-rise-delay:190ms] xl:absolute xl:inset-y-0 xl:right-0 xl:block"
           >
             <PinballLeaderboardPanel
               status={leaderboardStatus}

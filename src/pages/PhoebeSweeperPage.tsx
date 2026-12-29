@@ -57,6 +57,8 @@ import '../styles/sweeper.css';
 
 const LONG_PRESS_MS = 320;
 const MOVE_CANCEL_PX = 8;
+const FLAG_DEBOUNCE_MS = 400;
+const LONG_PRESS_CLEAR_DELAY_MS = 450;
 
 const NUMBER_COLORS: Record<number, string> = {
   1: '#2e72c4',
@@ -80,7 +82,7 @@ function formatCounter(value: number): string {
 
 function computeElapsedSeconds(startedAt: number | null, minSeconds = 0): number {
   if (startedAt === null) return minSeconds;
-  const elapsed = Math.floor((performance.now() - startedAt) / 1000);
+  const elapsed = Math.floor((Date.now() - startedAt) / 1000);
   return Math.max(minSeconds, Math.min(999, elapsed));
 }
 
@@ -130,8 +132,11 @@ export const PhoebeSweeperPage: React.FC = () => {
   const gridRef = useRef<HTMLDivElement | null>(null);
   const cellButtonsRef = useRef<Array<HTMLButtonElement | null>>([]);
   const longPressTimerRef = useRef<number | null>(null);
+  const longPressClearTimerRef = useRef<number | null>(null);
   const longPressStartRef = useRef<{ x: number; y: number; index: number } | null>(null);
   const longPressFiredIndexRef = useRef<number | null>(null);
+  const lastFlagToggleRef = useRef<{ index: number; at: number } | null>(null);
+  const lastPointerTypeRef = useRef<string>('mouse');
 
   const getCurrentSeconds = useCallback(() => elapsedRef.current, []);
 
@@ -178,6 +183,24 @@ export const PhoebeSweeperPage: React.FC = () => {
     longPressStartRef.current = null;
   }, []);
 
+  const clearLongPressFiredResetTimer = useCallback(() => {
+    if (longPressClearTimerRef.current !== null) {
+      window.clearTimeout(longPressClearTimerRef.current);
+      longPressClearTimerRef.current = null;
+    }
+  }, []);
+
+  const handleCellPointerEnd = useCallback(() => {
+    clearLongPress();
+    if (longPressFiredIndexRef.current !== null) {
+      clearLongPressFiredResetTimer();
+      longPressClearTimerRef.current = window.setTimeout(() => {
+        longPressClearTimerRef.current = null;
+        longPressFiredIndexRef.current = null;
+      }, LONG_PRESS_CLEAR_DELAY_MS);
+    }
+  }, [clearLongPress, clearLongPressFiredResetTimer]);
+
   const handleVoiceSpeakingChange = useCallback(
     (speaking: boolean) => {
       if (!speaking) {
@@ -202,13 +225,15 @@ export const PhoebeSweeperPage: React.FC = () => {
     phoebeVoice.preloadIntro();
     return () => {
       clearLongPress();
+      clearLongPressFiredResetTimer();
       releaseSweeperAudioSession();
       if (didSpeakRef.current) {
         phoebeVoice.stop();
         didSpeakRef.current = false;
+        setDucking(false, 'phoebe');
       }
     };
-  }, [clearLongPress]);
+  }, [clearLongPress, clearLongPressFiredResetTimer, setDucking]);
 
   // 在 touchend 同步预热音频（passive 不阻断棋盘横向滚动），确保安卓/鸿蒙/iOS 均能稳定解锁
   useEffect(() => {
@@ -272,14 +297,14 @@ export const PhoebeSweeperPage: React.FC = () => {
   useEffect(() => {
     if (board.status !== 'playing') return;
     if (startedAtRef.current === null) {
-      startedAtRef.current = performance.now();
+      startedAtRef.current = Date.now();
     }
     const syncElapsed = () => {
       const next = computeElapsedSeconds(startedAtRef.current, 0);
       elapsedRef.current = next;
       setElapsedSeconds((prev) => (prev === next ? prev : next));
     };
-    // 用单调时钟差值替代累加计数，防止后台标签页 setInterval 节流变相停表
+    // 基于时间戳差值同步耗时，防止锁屏或后台标签页 setInterval 节流少算
     const timer = window.setInterval(syncElapsed, 250);
     const handleVisibilityChange = () => {
       if (!document.hidden) syncElapsed();
@@ -307,7 +332,7 @@ export const PhoebeSweeperPage: React.FC = () => {
       if (!result.changed) return;
       const prevBoard = boardRef.current;
       if (prevBoard.status === 'idle' && result.board.status === 'playing') {
-        startedAtRef.current = performance.now();
+        startedAtRef.current = Date.now();
         elapsedRef.current = 0;
         setElapsedSeconds(0);
       }
@@ -361,11 +386,13 @@ export const PhoebeSweeperPage: React.FC = () => {
   const startNewGame = useCallback(
     (nextDifficultyId: SweeperDifficultyId = difficultyId) => {
       clearLongPress();
+      clearLongPressFiredResetTimer();
       resetRoundState();
       if (!mutedRef.current) {
         warmUpSweeperAudio();
       }
       longPressFiredIndexRef.current = null;
+      lastFlagToggleRef.current = null;
       startedAtRef.current = null;
       elapsedRef.current = 0;
       const diff = getSweeperDifficulty(nextDifficultyId);
@@ -377,7 +404,7 @@ export const PhoebeSweeperPage: React.FC = () => {
       setShoutSeq(0);
       setIsPressingCell(false);
     },
-    [clearLongPress, difficultyId, resetRoundState],
+    [clearLongPress, clearLongPressFiredResetTimer, difficultyId, resetRoundState],
   );
 
   const toggleMute = useCallback(() => {
@@ -390,23 +417,40 @@ export const PhoebeSweeperPage: React.FC = () => {
       if (didSpeakRef.current) {
         phoebeVoice.stop();
         didSpeakRef.current = false;
+        setDucking(false, 'phoebe');
       }
     } else {
       warmUpSweeperAudio();
       phoebeVoice.preloadIntro();
     }
-  }, []);
+  }, [setDucking]);
 
-  const handleCellFlag = useCallback(
-    (index: number) => {
-      applyActionResult(toggleSweeperFlag(boardRef.current, index));
+  const toggleFlagDebounced = useCallback(
+    (index: number, fromUserGesture = true, useDebounce = false) => {
+      const now = Date.now();
+      const last = lastFlagToggleRef.current;
+      if (useDebounce && last && last.index === index && now - last.at < FLAG_DEBOUNCE_MS) {
+        return;
+      }
+      if (useDebounce) {
+        lastFlagToggleRef.current = { index, at: now };
+      }
+      applyActionResult(toggleSweeperFlag(boardRef.current, index), fromUserGesture);
     },
     [applyActionResult],
+  );
+
+  const handleCellFlag = useCallback(
+    (index: number, useDebounce = false) => {
+      toggleFlagDebounced(index, true, useDebounce);
+    },
+    [toggleFlagDebounced],
   );
 
   const handleCellClick = useCallback(
     (cell: SweeperCell) => {
       if (longPressFiredIndexRef.current === cell.index) {
+        clearLongPressFiredResetTimer();
         longPressFiredIndexRef.current = null;
         return;
       }
@@ -428,17 +472,27 @@ export const PhoebeSweeperPage: React.FC = () => {
       }
 
       if (inputMode === 'flag') {
-        applyActionResult(toggleSweeperFlag(current, cell.index));
+        const last = lastFlagToggleRef.current;
+        if (
+          lastPointerTypeRef.current !== 'mouse' &&
+          last &&
+          last.index === cell.index &&
+          Date.now() - last.at < FLAG_DEBOUNCE_MS
+        ) {
+          return;
+        }
+        toggleFlagDebounced(cell.index, true, false);
         return;
       }
 
       applyActionResult(revealSweeperCell(current, cell.index));
     },
-    [applyActionResult, inputMode, shoutWaFeibi],
+    [applyActionResult, clearLongPressFiredResetTimer, inputMode, shoutWaFeibi, toggleFlagDebounced],
   );
 
   const handleCellPointerDown = useCallback(
     (e: React.PointerEvent<HTMLButtonElement>, cell: SweeperCell) => {
+      lastPointerTypeRef.current = e.pointerType;
       if (boardRef.current.status === 'won' || boardRef.current.status === 'lost') return;
 
       if (e.pointerType === 'mouse' && e.button === 0 && !cell.revealed && !cell.flagged) {
@@ -447,17 +501,18 @@ export const PhoebeSweeperPage: React.FC = () => {
 
       if (e.pointerType !== 'mouse' && !cell.revealed) {
         clearLongPress();
+        clearLongPressFiredResetTimer();
         longPressFiredIndexRef.current = null;
         longPressStartRef.current = { x: e.clientX, y: e.clientY, index: cell.index };
         longPressTimerRef.current = window.setTimeout(() => {
           longPressTimerRef.current = null;
           longPressStartRef.current = null;
           longPressFiredIndexRef.current = cell.index;
-          applyActionResult(toggleSweeperFlag(boardRef.current, cell.index), false);
+          toggleFlagDebounced(cell.index, false, true);
         }, LONG_PRESS_MS);
       }
     },
-    [applyActionResult, clearLongPress],
+    [clearLongPress, clearLongPressFiredResetTimer, toggleFlagDebounced],
   );
 
   const handleCellPointerMove = useCallback(
@@ -838,12 +893,19 @@ export const PhoebeSweeperPage: React.FC = () => {
                       onClick={() => handleCellClick(cell)}
                       onContextMenu={(e) => {
                         e.preventDefault();
-                        handleCellFlag(cell.index);
+                        if (longPressFiredIndexRef.current === cell.index) return;
+                        const pointerType =
+                          'pointerType' in e.nativeEvent &&
+                          typeof e.nativeEvent.pointerType === 'string' &&
+                          e.nativeEvent.pointerType
+                            ? e.nativeEvent.pointerType
+                            : lastPointerTypeRef.current;
+                        handleCellFlag(cell.index, pointerType !== 'mouse');
                       }}
                       onPointerDown={(e) => handleCellPointerDown(e, cell)}
                       onPointerMove={handleCellPointerMove}
-                      onPointerUp={clearLongPress}
-                      onPointerCancel={clearLongPress}
+                      onPointerUp={handleCellPointerEnd}
+                      onPointerCancel={handleCellPointerEnd}
                       onPointerLeave={clearLongPress}
                       className={`relative flex aspect-square items-center justify-center rounded-[0.55rem] p-0 leading-none transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--color-rose-deep)] sm:rounded-[0.65rem] ${cellClass} ${
                         cell.revealed && !cell.isMine ? 'sweeper-cell-reveal' : ''
@@ -896,7 +958,10 @@ export const PhoebeSweeperPage: React.FC = () => {
             {/* 通关上榜栏（不遮挡棋盘，方便欣赏全部插满旗的菲比） */}
             {board.status === 'won' && !leaderboardHidden && (
               <div className="mt-4 rounded-2xl border border-[#e6be73]/55 bg-[#fff8ea]/85 px-4 py-3 text-center">
-                {!leaderboardReadOnly && !playerName && submitState.phase === 'idle' && (
+                {!leaderboardReadOnly &&
+                  !playerName &&
+                  (submitState.phase === 'idle' ||
+                    submitState.phase === 'unavailable') && (
                   <form
                     onSubmit={handleWinSubmitName}
                     className="mx-auto flex max-w-[340px] flex-col items-center gap-2"
@@ -950,10 +1015,12 @@ export const PhoebeSweeperPage: React.FC = () => {
                   </p>
                 )}
                 {submitState.phase === 'unavailable' && (
-                  <p className="text-xs text-[var(--color-ink-soft)]">{lb.submitUnavailable}</p>
+                  <p className="mt-1.5 text-xs text-[var(--color-ink-soft)]">{lb.submitUnavailable}</p>
                 )}
-                {leaderboardReadOnlyNotice && (
-                  <p className="text-xs font-medium text-[#9a6318]">{leaderboardReadOnlyNotice}</p>
+                {(leaderboardReadOnlyNotice || submitState.phase === 'readonly') && (
+                  <p className="mt-1.5 text-xs font-medium text-[#9a6318]">
+                    {leaderboardReadOnlyNotice || t.common.leaderboardReadOnlyNotice}
+                  </p>
                 )}
               </div>
             )}

@@ -766,6 +766,7 @@ export const MergeTarokikiPage: React.FC = () => {
               onPointerMove={handlePointerMove}
               onPointerUp={(e) => finishPointer(e, false)}
               onPointerCancel={(e) => finishPointer(e, true)}
+              onLostPointerCapture={(e) => finishPointer(e, true)}
               onContextMenu={(e) => e.preventDefault()}
               onDragStart={(e) => e.preventDefault()}
               onKeyDown={handleKeyDown}
@@ -817,7 +818,12 @@ export const MergeTarokikiPage: React.FC = () => {
                 </div>
 
                 {/* 排行榜提交 / 首次索要昵称 */}
-                {!leaderboardHidden && !leaderboardReadOnly && hud.score > 0 && !playerName && submitState.phase === 'idle' && (
+                {!leaderboardHidden &&
+                  !leaderboardReadOnly &&
+                  hud.score > 0 &&
+                  !playerName &&
+                  (submitState.phase === 'idle' ||
+                    submitState.phase === 'unavailable') && (
                   <form
                     onSubmit={handleGameOverSubmitName}
                     className="mt-4 w-full max-w-[260px] space-y-2"
@@ -874,14 +880,14 @@ export const MergeTarokikiPage: React.FC = () => {
                   </p>
                 )}
                 {submitState.phase === 'unavailable' && (
-                  <p className="mt-3.5 text-[11px] text-[var(--color-ink-soft)]">
+                  <p className="mt-2.5 text-[11px] text-[var(--color-ink-soft)]">
                     {t.mergeTarokiki.leaderboard.submitUnavailable}
                   </p>
                 )}
 
-                {!leaderboardHidden && leaderboardReadOnlyNotice && (
-                  <p className="mt-3.5 rounded-full bg-[#fff8e8] px-3 py-1 text-[11px] font-medium text-[#9a6318]">
-                    {leaderboardReadOnlyNotice}
+                {!leaderboardHidden && (leaderboardReadOnlyNotice || submitState.phase === 'readonly') && (
+                  <p className="mt-2.5 rounded-full bg-[#fff8e8] px-3 py-1 text-[11px] font-medium text-[#9a6318]">
+                    {leaderboardReadOnlyNotice || t.common.leaderboardReadOnlyNotice}
                   </p>
                 )}
 
