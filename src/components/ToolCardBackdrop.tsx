@@ -52,6 +52,11 @@ const THEME_MAP: Record<ManagedToolId, Omit<ToolCardTheme, 'isDark'>> = {
     subtitleClass: 'text-[#b2e4f4]/92',
     titleClass: 'text-[#f7f6fc] group-hover:text-[#d5f4ff]',
   },
+  'answers-book': {
+    cardClass: 'tool-card--light tool-card--answers-book',
+    subtitleClass: 'text-[#9b6a7c]/92',
+    titleClass: 'text-[#3d2a4d] group-hover:text-[#8c4f72]',
+  },
 };
 
 export function getToolCardTheme(toolId: ManagedToolId): ToolCardTheme {
@@ -76,6 +81,7 @@ export const ToolCardBackdrop: React.FC<{ toolId: ManagedToolId }> = ({ toolId }
       {toolId === 'feiba-pomodoro' && <PomodoroBackdrop />}
       {toolId === 'ambient-noise' && <AmbientBackdrop />}
       {toolId === 'radix-lab' && <RadixBackdrop />}
+      {toolId === 'answers-book' && <AnswersBookBackdrop />}
     </span>
   );
 };
@@ -477,5 +483,53 @@ const RadixBackdrop: React.FC = () => (
       <circle cx="316" cy="70" r="2" fill="#efb1c9" fillOpacity="0.55" />
     </svg>
     <span className="absolute inset-y-0 left-0 w-[60%] bg-gradient-to-r from-[#0d0b19]/90 via-[#120e24]/56 to-transparent" />
+  </>
+);
+
+const AnswersBookBackdrop: React.FC = () => (
+  <>
+    <span className="tool-card-bg--answers-book absolute inset-0" />
+    <svg
+      viewBox="0 0 360 100"
+      preserveAspectRatio="xMaxYMid slice"
+      className="tool-card-motif tool-card-motif--book absolute inset-0 h-full w-full"
+    >
+      <defs>
+        <linearGradient id="ab-cover-grad" x1="0%" y1="0%" x2="100%" y2="100%">
+          <stop offset="0%" stopColor="#5b3a60" stopOpacity="0.88" />
+          <stop offset="100%" stopColor="#351f3b" stopOpacity="0.92" />
+        </linearGradient>
+      </defs>
+      {/* 柔和星芒轨迹环 */}
+      <circle cx="298" cy="52" r="54" fill="none" stroke="#c9a273" strokeOpacity="0.16" strokeWidth="0.9" strokeDasharray="2 5" />
+      <circle cx="298" cy="52" r="38" fill="none" stroke="#c97595" strokeOpacity="0.14" strokeWidth="0.8" />
+      {/* 倾斜精装小典籍 */}
+      <g transform="rotate(-7 308 56)">
+        {/* 底部叠纸厚度 */}
+        <rect x="275" y="15" width="60" height="78" rx="4" fill="#f3e8d8" stroke="#cbb298" strokeOpacity="0.55" strokeWidth="0.8" />
+        {/* 深梅子布面封面 */}
+        <rect x="271" y="12" width="60" height="78" rx="4" fill="url(#ab-cover-grad)" />
+        {/* 书脊高光与凹槽 */}
+        <rect x="271" y="12" width="8" height="78" rx="2" fill="#221227" fillOpacity="0.35" />
+        <line x1="281" y1="13" x2="281" y2="89" stroke="#f0d29c" strokeOpacity="0.28" strokeWidth="0.8" />
+        {/* 烫金内框 */}
+        <rect x="284" y="19" width="41" height="64" rx="2" fill="none" stroke="#f0d29c" strokeOpacity="0.55" strokeWidth="0.9" />
+        {/* 中心星芒徽章 */}
+        <path
+          d="M304.5 36 L306.6 47.5 L318 49.5 L306.6 51.5 L304.5 63 L302.4 51.5 L291 49.5 L302.4 47.5 Z"
+          fill="#f6e0b5"
+          fillOpacity="0.88"
+        />
+        {/* 底部两行极细烫金字纹 */}
+        <line x1="293" y1="70" x2="316" y2="70" stroke="#f0d29c" strokeOpacity="0.45" strokeWidth="1" strokeLinecap="round" />
+        <line x1="297" y1="74.5" x2="312" y2="74.5" stroke="#f0d29c" strokeOpacity="0.3" strokeWidth="0.8" strokeLinecap="round" />
+        {/* 丝带书签 */}
+        <path d="M316 12 H322 V28 L319 25 L316 28 Z" fill="#c97595" fillOpacity="0.92" />
+      </g>
+      {/* 漂浮星尘 */}
+      <circle cx="246" cy="24" r="1.4" fill="#d4a46a" fillOpacity="0.48" />
+      <circle cx="256" cy="76" r="1.1" fill="#c97595" fillOpacity="0.42" />
+    </svg>
+    <span className="absolute inset-0 bg-gradient-to-r from-[#fffdf9]/92 via-[#fcf4ee]/66 to-transparent" />
   </>
 );

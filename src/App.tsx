@@ -18,6 +18,7 @@ import {
   AboutPage,
   AdminPage,
   AmbientNoisePage,
+  AnswersBookPage,
   FeibaPomodoroPage,
   LivePage,
   MergeTarokikiPage,
@@ -231,6 +232,7 @@ const AppShell: React.FC = () => {
                 <Route path="/tools/ambient-noise" element={guardTool('ambient-noise', <AmbientNoisePage />)} />
                 <Route path="/tools/feiba-pomodoro" element={guardTool('feiba-pomodoro', <FeibaPomodoroPage />)} />
                 <Route path="/tools/radix-lab" element={guardTool('radix-lab', <RadixLabPage />)} />
+                <Route path="/tools/answers-book" element={guardTool('answers-book', <AnswersBookPage />)} />
                 <Route path="/tools/receipt-printer" element={guardTool('receipt-printer', <ReceiptPrinterPage />)} />
                 <Route path="/tools/merge-tarokiki" element={guardTool('merge-tarokiki', <MergeTarokikiPage />)} />
                 <Route path="/tools/phoebe-sweeper" element={guardTool('phoebe-sweeper', <PhoebeSweeperPage />)} />

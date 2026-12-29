@@ -72,6 +72,12 @@ export const ToolsPage: React.FC = () => {
         usePortalTransition: true,
       },
       {
+        id: 'answers-book',
+        to: '/tools/answers-book',
+        title: t.tools.cards.answersBook.title,
+        subtitle: t.tools.cards.answersBook.subtitle,
+      },
+      {
         id: 'radix-lab',
         to: '/tools/radix-lab',
         title: t.tools.cards.radixLab.title,

@@ -7,6 +7,7 @@ export const MANAGED_TOOL_IDS = [
   'feiba-pomodoro',
   'ambient-noise',
   'radix-lab',
+  'answers-book',
 ];
 
 export const SITE_CONFIG_KEY = 'global';

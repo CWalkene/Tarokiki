@@ -6,7 +6,8 @@ export type ManagedToolId =
   | 'receipt-printer'
   | 'merge-tarokiki'
   | 'phoebe-sweeper'
-  | 'phoebe-pinball';
+  | 'phoebe-pinball'
+  | 'answers-book';
 
 export type AnnouncementTone = 'rose' | 'gold' | 'sky';
 export type HolidayOverrideMode = 'auto' | 'on' | 'off';

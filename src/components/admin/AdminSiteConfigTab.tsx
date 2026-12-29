@@ -47,6 +47,7 @@ export const TOOL_LABELS: Record<ManagedToolId, string> = {
   'merge-tarokiki': '合成芋圆子',
   'phoebe-sweeper': '菲比扫雷',
   'phoebe-pinball': 'ki维弹球',
+  'answers-book': '答案之书',
 };
 
 export const AdminSiteConfigTab: React.FC<AdminSiteConfigTabProps> = ({

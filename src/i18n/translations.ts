@@ -142,6 +142,33 @@ export interface TranslationDictionary {
         title: string;
         subtitle: string;
       };
+      answersBook: {
+        title: string;
+        subtitle: string;
+      };
+    };
+  };
+  answersBook: {
+    backToTools: string;
+    eyebrow: string;
+    title: string;
+    subtitle: string;
+    stageAria: string;
+    coverAria: string;
+    coverTitle: string;
+    holdHint: string;
+    focusingHint: string;
+    rightPageLabel: string;
+    pageTurnAria: string;
+    keyboardHint: string;
+    openHint: string;
+    muteAria: string;
+    unmuteAria: string;
+    tones: {
+      affirm: string;
+      pause: string;
+      action: string;
+      special: string;
     };
   };
   phoebeSweeper: {
@@ -708,6 +735,33 @@ export const TRANSLATIONS: Record<Locale, TranslationDictionary> = {
           title: 'ki维弹球',
           subtitle: 'Ki-D Pinball',
         },
+        answersBook: {
+          title: '答案之书',
+          subtitle: 'Book of Answers',
+        },
+      },
+    },
+    answersBook: {
+      backToTools: '返回工具集',
+      eyebrow: 'Tarokiki Press · 答案之书',
+      title: '答案之书',
+      subtitle: '在心里默念，按住书封，让停下的那一页给你回音。',
+      stageAria: '答案之书交互区',
+      coverAria: '按住翻开答案之书',
+      coverTitle: '答案之书',
+      holdHint: '按住封面 · 翻开',
+      focusingHint: '继续按住…',
+      rightPageLabel: 'Answer · 答案',
+      pageTurnAria: '按住书页继续翻页',
+      keyboardHint: '按住书本翻开 · 也可按空格键',
+      openHint: '按住书页继续翻页 · 空格翻页 · Esc 合上',
+      muteAria: '静音翻书音效',
+      unmuteAria: '开启翻书音效',
+      tones: {
+        affirm: '笃定',
+        pause: '留白',
+        action: '行动',
+        special: '藏书彩蛋',
       },
     },
     phoebeSweeper: {
@@ -1304,6 +1358,33 @@ export const TRANSLATIONS: Record<Locale, TranslationDictionary> = {
           title: 'Ki-D Pinball',
           subtitle: 'Chibi Arcade Table',
         },
+        answersBook: {
+          title: 'Book of Answers',
+          subtitle: 'Flip for a Sign',
+        },
+      },
+    },
+    answersBook: {
+      backToTools: 'Back to Tools',
+      eyebrow: 'Tarokiki Press · Oracle',
+      title: 'The Book of Answers',
+      subtitle: 'Pause for a moment, press and hold the cover, and read whichever page stays open.',
+      stageAria: 'Book of Answers stage',
+      coverAria: 'Press and hold to open the Book of Answers',
+      coverTitle: 'Answers',
+      holdHint: 'Hold the cover to open',
+      focusingHint: 'Keep holding…',
+      rightPageLabel: 'Answer',
+      pageTurnAria: 'Press and hold the page to turn again',
+      keyboardHint: 'Hold the book to open · or press Space',
+      openHint: 'Hold the page to turn again · Space to flip · Esc to close',
+      muteAria: 'Mute book sounds',
+      unmuteAria: 'Unmute book sounds',
+      tones: {
+        affirm: 'Affirming',
+        pause: 'Pause',
+        action: 'Action',
+        special: 'Hidden Leaf',
       },
     },
     phoebeSweeper: {

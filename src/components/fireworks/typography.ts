@@ -1,4 +1,10 @@
 import { resolveAsset } from '../../utils/assets';
+import {
+  CLAUSE_BREAK_PUNCT_RE,
+  CLOSING_PUNCT_RE,
+  computeBalancedBreaks,
+  zhWordSegmenter,
+} from '../../utils/balancedWrap';
 import { clamp } from '../../utils/random';
 import {
   MESSAGE_FLIGHT_SEC,
@@ -134,16 +140,6 @@ function createSpatialPointSelector(size: number, cellSize: number, maxPts = Inf
 
   return { selected, tryAdd };
 }
-
-const CLOSING_PUNCT_RE = /^[，。！？、；：～,.!?;:]$/u;
-const CLAUSE_BREAK_PUNCT_RE = /^[，。！？、；：,!?;:]$/u;
-const TRAILING_AVOID_RE = /^[这那每各在和与为向从把被将给祝愿场个位份次段首]$/u;
-const LEADING_AVOID_RE = /^[的了着过吧呀呢啊嘛吗来地得]$/u;
-
-const zhWordSegmenter =
-  typeof Intl !== 'undefined' && typeof Intl.Segmenter === 'function'
-    ? new Intl.Segmenter('zh-CN', { granularity: 'word' })
-    : null;
 
 interface RasterGlyphConfig {
   char: string;
@@ -573,53 +569,9 @@ export function layoutMessageRows(
       continue;
     }
 
-    const minLines = Math.max(2, Math.ceil(singleRow.units / maxRowUnits));
-    const idealUnits = singleRow.units / minLines;
-    const dp = new Float64Array(n + 1).fill(Infinity);
-    const nextBreak = new Int32Array(n + 1).fill(n);
-    dp[n] = 0;
-
-    for (let i = n - 1; i >= 0; i--) {
-      for (let j = i + 1; j <= n; j++) {
-        const lineUnits = measureTokens(i, j);
-        if (j > i + 1 && lineUnits > maxRowUnits) break;
-        const isLastLine = j === n;
-        const diff = lineUnits - idealUnits;
-        let cost = 18 + diff * diff * 1.15;
-        if (lineUnits < 2.2) cost += 14;
-        for (let k = i; k < j - 1; k++) {
-          if (tokens[k].preferBreakAfter && measureTokens(i, k + 1) >= 3.5) {
-            cost += 8;
-          }
-        }
-        if (!isLastLine) {
-          if (diff < 0) cost += 0.45;
-          const lastTok = tokens[j - 1];
-          const nextTok = tokens[j];
-          if (lastTok.preferBreakAfter) {
-            cost -= lineUnits >= 3.5 ? 12 : 5;
-          }
-          if (lastTok.isLatinWord !== nextTok.isLatinWord) {
-            cost -= 2.5;
-          }
-          if (TRAILING_AVOID_RE.test(lastTok.text)) {
-            cost += 8;
-          }
-          if (LEADING_AVOID_RE.test(nextTok.text)) {
-            cost += 10;
-          }
-        }
-        const total = cost + dp[j];
-        if (total < dp[i]) {
-          dp[i] = total;
-          nextBreak[i] = j;
-        }
-      }
-    }
-
+    const breaks = computeBalancedBreaks(tokens, measureTokens, maxRowUnits, singleRow.units);
     let start = 0;
-    while (start < n) {
-      const end = Math.max(start + 1, nextBreak[start]);
+    for (const end of breaks) {
       pushTokenSlice(start, end);
       start = end;
     }

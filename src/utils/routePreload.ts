@@ -72,6 +72,9 @@ const feibaPomodoroPageEntry = createPreloadablePage(() =>
 const radixLabPageEntry = createPreloadablePage(() =>
   import('../pages/RadixLabPage').then((m) => ({ default: m.RadixLabPage })),
 );
+const answersBookPageEntry = createPreloadablePage(() =>
+  import('../pages/AnswersBookPage').then((m) => ({ default: m.AnswersBookPage })),
+);
 const receiptPrinterPageEntry = createPreloadablePage(() =>
   import('../pages/ReceiptPrinterPage').then((m) => ({ default: m.ReceiptPrinterPage })),
 );
@@ -99,6 +102,7 @@ export const NewYearStarfield = newYearStarfieldEntry.Component;
 export const AmbientNoisePage = ambientNoisePageEntry.Component;
 export const FeibaPomodoroPage = feibaPomodoroPageEntry.Component;
 export const RadixLabPage = radixLabPageEntry.Component;
+export const AnswersBookPage = answersBookPageEntry.Component;
 export const ReceiptPrinterPage = receiptPrinterPageEntry.Component;
 export const MergeTarokikiPage = mergeTarokikiPageEntry.Component;
 export const PhoebeSweeperPage = phoebeSweeperPageEntry.Component;
@@ -114,6 +118,7 @@ const ROUTE_ENTRIES: Record<string, PreloadablePage> = {
   '/tools/ambient-noise': ambientNoisePageEntry,
   '/tools/feiba-pomodoro': feibaPomodoroPageEntry,
   '/tools/radix-lab': radixLabPageEntry,
+  '/tools/answers-book': answersBookPageEntry,
   '/tools/receipt-printer': receiptPrinterPageEntry,
   '/tools/merge-tarokiki': mergeTarokikiPageEntry,
   '/tools/phoebe-sweeper': phoebeSweeperPageEntry,
