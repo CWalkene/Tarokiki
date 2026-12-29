@@ -7,6 +7,8 @@ import {
 } from '../../shared/playerNameGuard';
 import { resolveAsset } from './assets';
 import {
+  MAX_EXACT_RANK,
+  formatLeaderboardRank,
   isReadonlyErrorResponse,
   isRecord,
   parseCommonEntryFields,
@@ -16,7 +18,7 @@ import {
   readJsonResponse,
   validateNameRemotely,
 } from './leaderboardShared';
-import { formatLeaderboardRank, MAX_EXACT_RANK, type LeaderboardEntry, type PlayerStanding, type DevLeaderboardMode } from './mergeLeaderboard';
+import { type LeaderboardEntry, type PlayerStanding, type DevLeaderboardMode } from './mergeLeaderboard';
 
 export {
   MAX_PLAYER_NAME_LENGTH,
@@ -57,6 +59,20 @@ export type SubmitPinballScoreOutcome =
   | { status: 'readonly' }
   | { status: 'unavailable' };
 
+const DEV_MOCK_SEED: readonly LeaderboardEntry[] = [
+  { displayName: '菲八弹珠王', score: 28650, updatedAt: '2026-12-26T15:12:00Z' },
+  { displayName: '芋圆头号粉丝', score: 21400, updatedAt: '2026-12-26T14:40:00Z' },
+  { displayName: '夜航听歌机', score: 17280, updatedAt: '2026-12-26T13:58:00Z' },
+  { displayName: '菲比啾比', score: 13950, updatedAt: '2026-12-26T12:15:00Z' },
+  { displayName: '星光台下', score: 10800, updatedAt: '2026-12-26T11:44:00Z' },
+  { displayName: '奶油小票', score: 8420, updatedAt: '2026-12-26T10:31:00Z' },
+  { displayName: '纸飞机乘客', score: 6350, updatedAt: '2026-12-26T09:12:00Z' },
+  { displayName: '蓝调晚风', score: 4820, updatedAt: '2026-12-26T08:55:00Z' },
+];
+
+const DEV_PREVIEW_LIMIT = 100;
+const DEV_MOCK_TOTAL = 1060;
+const DEV_DEFAULT_SELF_RANK = 1020;
 const DEV_MODE_STORAGE_KEY = 'tarokiki-pinball-lb-mode-dev';
 let devMockEntries: LeaderboardEntry[] | null = null;
 
@@ -87,18 +103,31 @@ export function setDevPinballLeaderboardMode(mode: DevLeaderboardMode): void {
 
 function getDevMockEntries(): LeaderboardEntry[] {
   if (!devMockEntries) {
-    devMockEntries = [
-      { displayName: '菲八弹珠王', score: 28650, updatedAt: '2026-12-26T15:12:00Z' },
-      { displayName: '芋圆头号粉丝', score: 21400, updatedAt: '2026-12-26T14:40:00Z' },
-      { displayName: '夜航听歌机', score: 17280, updatedAt: '2026-12-26T13:58:00Z' },
-      { displayName: '菲比啾比', score: 13950, updatedAt: '2026-12-26T12:15:00Z' },
-      { displayName: '星光台下', score: 10800, updatedAt: '2026-12-26T11:44:00Z' },
-      { displayName: '奶油小票', score: 8420, updatedAt: '2026-12-26T10:31:00Z' },
-      { displayName: '纸飞机乘客', score: 6350, updatedAt: '2026-12-26T09:12:00Z' },
-      { displayName: '蓝调晚风', score: 4820, updatedAt: '2026-12-26T08:55:00Z' },
-    ];
+    const list: LeaderboardEntry[] = DEV_MOCK_SEED.map((item) => ({ ...item }));
+    const baseTime = Date.parse('2026-12-26T08:00:00Z');
+    for (let rank = list.length + 1; rank <= DEV_MOCK_TOTAL; rank += 1) {
+      let score: number;
+      if (rank <= 100) {
+        score = Math.max(1200, 4600 - (rank - DEV_MOCK_SEED.length) * 35);
+      } else if (rank <= MAX_EXACT_RANK) {
+        score = Math.max(100, 1200 - (rank - 100));
+      } else {
+        score = Math.max(10, 99 - (rank - (MAX_EXACT_RANK + 1)));
+      }
+      list.push({
+        displayName: `占位玩家${String(rank).padStart(3, '0')}`,
+        score,
+        updatedAt: new Date(baseTime + rank * 60_000).toISOString(),
+      });
+    }
+    devMockEntries = list;
   }
   return devMockEntries;
+}
+
+function toMockRank(idx: number): number | null {
+  if (idx < 0) return null;
+  return Math.min(idx + 1, MAX_EXACT_RANK + 1);
 }
 
 function sortMockEntries(list: LeaderboardEntry[]): void {
@@ -108,16 +137,39 @@ function sortMockEntries(list: LeaderboardEntry[]): void {
 function getMockSnapshot(playerName?: string) {
   const list = getDevMockEntries();
   sortMockEntries(list);
+  const entries = list.slice(0, DEV_PREVIEW_LIMIT);
   const key = playerName ? normalizePlayerKey(playerName) : '';
-  const idx = key ? list.findIndex((i) => normalizePlayerKey(i.displayName) === key) : -1;
+  const selfIdx = DEV_DEFAULT_SELF_RANK - 1;
+  const selfSlot = list[selfIdx];
+  const fallbackRank = toMockRank(selfIdx);
+  if (!key) {
+    return {
+      entries,
+      player: {
+        displayName: '示例玩家（我）',
+        score: selfSlot?.score ?? 80,
+        rank: fallbackRank,
+      },
+    };
+  }
+  const idx = list.findIndex((i) => normalizePlayerKey(i.displayName) === key);
+  if (idx >= 0) {
+    const found = list[idx];
+    return {
+      entries,
+      player: { displayName: found.displayName, score: found.score, rank: toMockRank(idx) },
+    };
+  }
+  const cleaned = sanitizePlayerName(playerName || '');
+  if (cleaned && selfSlot) {
+    return {
+      entries,
+      player: { displayName: cleaned, score: selfSlot.score, rank: fallbackRank },
+    };
+  }
   return {
-    entries: list.slice(0, 100),
-    player:
-      idx >= 0
-        ? { displayName: list[idx].displayName, score: list[idx].score, rank: idx + 1 }
-        : key
-          ? { displayName: sanitizePlayerName(playerName || ''), score: 0, rank: null }
-          : null,
+    entries,
+    player: { displayName: cleaned, score: 0, rank: null },
   };
 }
 
@@ -308,7 +360,7 @@ function submitMockScore(name: string, score: number): SubmitPinballScoreOutcome
     status: 'ok',
     updated,
     entry,
-    rank: rankIdx >= 0 ? Math.min(rankIdx + 1, MAX_EXACT_RANK + 1) : null,
-    entries: list.slice(0, 100),
+    rank: toMockRank(rankIdx),
+    entries: list.slice(0, DEV_PREVIEW_LIMIT),
   };
 }

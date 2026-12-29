@@ -85,6 +85,8 @@ export const AdminPage: React.FC = () => {
   const [statusLoading, setStatusLoading] = useState(false);
 
   const [toast, setToast] = useState<ToastMessage | null>(null);
+  const toastIdRef = React.useRef(0);
+  const toastTimerRef = React.useRef<number | null>(null);
   const siteConfig = useSiteConfig();
 
   const switchTab = useCallback(
@@ -114,6 +116,9 @@ export const AdminPage: React.FC = () => {
     return () => {
       if (tabSwitchTimerRef.current !== null) {
         window.clearTimeout(tabSwitchTimerRef.current);
+      }
+      if (toastTimerRef.current !== null) {
+        window.clearTimeout(toastTimerRef.current);
       }
     };
   }, []);
@@ -147,9 +152,14 @@ export const AdminPage: React.FC = () => {
   );
 
   const showToast = useCallback((type: 'success' | 'error', text: string) => {
-    const id = Date.now();
+    const id = ++toastIdRef.current;
+    if (toastTimerRef.current !== null) {
+      window.clearTimeout(toastTimerRef.current);
+      toastTimerRef.current = null;
+    }
     setToast({ id, type, text });
-    window.setTimeout(() => {
+    toastTimerRef.current = window.setTimeout(() => {
+      toastTimerRef.current = null;
       setToast((curr) => (curr && curr.id === id ? null : curr));
     }, 3600);
   }, []);
@@ -213,13 +223,13 @@ export const AdminPage: React.FC = () => {
         }
       } catch (err) {
         if (!cancelled) {
-          if (err instanceof AdminApiError && (err.status === 401 || err.status === 403)) {
+          if (err instanceof AdminApiError && err.status === 401) {
             saveStoredAdminToken('');
             setToken('');
             setAuthenticated(false);
             setLoginError(formatAdminError(err));
           } else {
-            // 网络波动/5xx/429/静态预览回退时保留本地口令，便于用户重试验证
+            // 403 forbidden-origin、网络波动/5xx/429/静态预览回退时保留本地口令，便于用户重试验证
             setAuthenticated(false);
             setLoginError(`会话验证失败，已保留本地口令：${formatAdminError(err)}`);
           }

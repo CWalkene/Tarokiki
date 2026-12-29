@@ -156,15 +156,10 @@ export function usePinballLeaderboard({
         setPlayerName('');
         setNameError(outcome.reason);
         setSubmitState({ phase: 'idle' });
-      } else if (outcome.status === 'unavailable' || outcome.status === 'readonly') {
-        if (persistName && !nameChanged) {
-          playerNameSeqRef.current += 1;
-          const saved = savePinballPlayerName(cleaned);
-          playerNameRef.current = saved;
-          setPlayerName(saved);
-          setNameInput('');
-        }
+      } else if (outcome.status === 'unavailable') {
         setSubmitState({ phase: 'unavailable' });
+      } else if (outcome.status === 'readonly') {
+        setSubmitState({ phase: 'readonly' });
       } else {
         setSubmitState({ phase: 'idle' });
       }
@@ -234,6 +229,8 @@ export function usePinballLeaderboard({
     return () => {
       mountedRef.current = false;
       abortRef.current?.abort();
+      abortRef.current = null;
+      reqSeqRef.current += 1;
     };
   }, []);
 

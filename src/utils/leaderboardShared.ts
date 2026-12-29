@@ -5,6 +5,14 @@ import {
 } from '../../shared/playerNameGuard';
 import { isJsonResponse } from './http';
 
+export const MAX_EXACT_RANK = 999;
+
+export function formatLeaderboardRank(rank: number | null | undefined): string {
+  if (typeof rank !== 'number' || !Number.isFinite(rank) || rank <= 0) return '—';
+  const normalized = Math.floor(rank);
+  return normalized > MAX_EXACT_RANK ? `${MAX_EXACT_RANK}+` : String(normalized);
+}
+
 export function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null;
 }

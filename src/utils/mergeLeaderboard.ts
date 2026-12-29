@@ -7,6 +7,8 @@ import {
 } from '../../shared/playerNameGuard';
 import { resolveAsset } from './assets';
 import {
+  MAX_EXACT_RANK,
+  formatLeaderboardRank,
   isReadonlyErrorResponse,
   isRecord,
   parseCommonEntryFields,
@@ -18,7 +20,9 @@ import {
 } from './leaderboardShared';
 
 export {
+  MAX_EXACT_RANK,
   MAX_PLAYER_NAME_LENGTH,
+  formatLeaderboardRank,
   normalizePlayerKey,
   sanitizePlayerName,
   validatePlayerName,
@@ -27,13 +31,6 @@ export {
 
 export const PLAYER_NAME_STORAGE_KEY = 'tarokiki-merge-player-name-v1';
 export const LEADERBOARD_API_PATH = resolveAsset('api/merge-leaderboard');
-export const MAX_EXACT_RANK = 999;
-
-export function formatLeaderboardRank(rank: number | null | undefined): string {
-  if (typeof rank !== 'number' || !Number.isFinite(rank) || rank <= 0) return '—';
-  const normalized = Math.floor(rank);
-  return normalized > MAX_EXACT_RANK ? `${MAX_EXACT_RANK}+` : String(normalized);
-}
 
 export interface LeaderboardEntry {
   displayName: string;

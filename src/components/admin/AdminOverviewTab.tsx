@@ -224,7 +224,13 @@ export const AdminOverviewTab: React.FC<AdminOverviewTabProps> = ({
   const hasAnyLeaderboardReady = Boolean(lb?.ready || slb?.ready || plb?.ready);
 
   const missingMigration = Boolean(
-    status?.supabaseConfigured && (!sc?.ready || !bw?.ready || (np !== undefined && !np.ready)),
+    status?.supabaseConfigured &&
+      (!lb?.ready ||
+        (slb !== undefined && !slb.ready) ||
+        (plb !== undefined && !plb.ready) ||
+        !sc?.ready ||
+        !bw?.ready ||
+        (np !== undefined && !np.ready)),
   );
   const databaseProviderLabel = demoMode
     ? 'DEV 演示模式'

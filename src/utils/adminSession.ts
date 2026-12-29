@@ -163,8 +163,8 @@ export async function verifyStoredAdminSessionOnce(): Promise<boolean> {
         body: JSON.stringify({ action: 'verify' }),
       });
 
-      // 口令失效时清理本地会话，避免后续页面重复请求
-      if (res.status === 401 || res.status === 403) {
+      // 仅口令失效（401）时清理本地会话；403 forbidden-origin 保留本地口令避免误退登
+      if (res.status === 401) {
         if (loadStoredAdminToken() === token) {
           saveStoredAdminToken('');
         }

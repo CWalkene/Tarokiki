@@ -9,6 +9,7 @@ import { PomodoroTabSync } from './components/PomodoroTabSync';
 import { RadioDock } from './components/RadioDock';
 import { SiteLockdownScreen } from './components/SiteLockdownScreen';
 import { ToolMaintenanceScreen } from './components/ToolMaintenanceScreen';
+import { useLocale } from './context/LocaleContext';
 import { RadioProvider, useRadioActions } from './context/RadioContext';
 import { type GatePhase, HomePage } from './pages/HomePage';
 import { useAdminSessionState } from './utils/adminSession';
@@ -39,22 +40,25 @@ const PhoebePet = lazy(loadPhoebePet);
 
 const TOOL_CONFIG_WAIT_TIMEOUT_MS = 1200;
 
-const ToolRouteLoading: React.FC = () => (
-  <div
-    role="status"
-    aria-busy="true"
-    aria-live="polite"
-    className="flex min-h-[60dvh] flex-1 items-center justify-center px-4 py-12"
-  >
-    <div className="flex flex-col items-center gap-3 text-[var(--color-ink-soft)]">
-      <span
-        className="h-7 w-7 rounded-full border-2 border-[var(--color-rose-soft)] border-t-[var(--color-rose-deep)] motion-safe:animate-spin"
-        aria-hidden="true"
-      />
-      <span className="sr-only">正在加载…</span>
+const ToolRouteLoading: React.FC = () => {
+  const { t } = useLocale();
+  return (
+    <div
+      role="status"
+      aria-busy="true"
+      aria-live="polite"
+      className="flex min-h-[60dvh] flex-1 items-center justify-center px-4 py-12"
+    >
+      <div className="flex flex-col items-center gap-3 text-[var(--color-ink-soft)]">
+        <span
+          className="h-7 w-7 rounded-full border-2 border-[var(--color-rose-soft)] border-t-[var(--color-rose-deep)] motion-safe:animate-spin"
+          aria-hidden="true"
+        />
+        <span className="sr-only">{t.common.loading}</span>
+      </div>
     </div>
-  </div>
-);
+  );
+};
 
 const AppShell: React.FC = () => {
   const { pathname } = useLocation();

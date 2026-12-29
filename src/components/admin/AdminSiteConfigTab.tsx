@@ -155,13 +155,11 @@ export const AdminSiteConfigTab: React.FC<AdminSiteConfigTabProps> = ({
         announcement: {
           ...latest.config.announcement,
           ...draft.announcement,
-          linkLabelEn: latest.config.announcement.linkLabelEn,
         },
         holidays: { ...latest.config.holidays, ...draft.holidays },
         leaderboard: {
           ...latest.config.leaderboard,
           ...draft.leaderboard,
-          noticeEn: latest.config.leaderboard.noticeEn,
         },
         newYearShow: latest.config.newYearShow,
         toolOrder: draft.toolOrder,
@@ -442,7 +440,7 @@ export const AdminSiteConfigTab: React.FC<AdminSiteConfigTabProps> = ({
               className="w-full rounded-2xl border border-[var(--color-line)] bg-white/95 px-3.5 py-2 outline-none focus:border-[var(--color-rose)]"
             />
           </div>
-          <div className="grid grid-cols-2 gap-2">
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
             <div>
               <label className="mb-1 block text-[var(--color-ink-soft)]">链接文字（中）</label>
               <input
@@ -455,6 +453,22 @@ export const AdminSiteConfigTab: React.FC<AdminSiteConfigTabProps> = ({
                   }))
                 }
                 placeholder="去看看"
+                className="w-full rounded-2xl border border-[var(--color-line)] bg-white/95 px-3.5 py-2 outline-none focus:border-[var(--color-rose)]"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-[var(--color-ink-soft)]">链接文字（英，可选）</label>
+              <input
+                type="text"
+                maxLength={32}
+                value={draft.announcement.linkLabelEn}
+                onChange={(e) =>
+                  setDraft((d) => ({
+                    ...d,
+                    announcement: { ...d.announcement, linkLabelEn: e.target.value },
+                  }))
+                }
+                placeholder="Learn more"
                 className="w-full rounded-2xl border border-[var(--color-line)] bg-white/95 px-3.5 py-2 outline-none focus:border-[var(--color-rose)]"
               />
             </div>
@@ -521,7 +535,7 @@ export const AdminSiteConfigTab: React.FC<AdminSiteConfigTabProps> = ({
             <span>全网排行榜状态</span>
           </div>
           <p className="-mt-1.5 text-[11px] text-[var(--color-ink-soft)]">
-            同时控制合成芋圆子与菲比扫雷排行榜。
+            同时控制合成芋圆子、菲比扫雷与 ki维弹球排行榜。
           </p>
           <div className="grid grid-cols-3 gap-2 text-xs">
             {(
@@ -551,18 +565,33 @@ export const AdminSiteConfigTab: React.FC<AdminSiteConfigTabProps> = ({
             ))}
           </div>
           {draft.leaderboard.mode === 'readonly' && (
-            <input
-              type="text"
-              value={draft.leaderboard.noticeZh}
-              onChange={(e) =>
-                setDraft((d) => ({
-                  ...d,
-                  leaderboard: { ...d.leaderboard, noticeZh: e.target.value },
-                }))
-              }
-              placeholder="只读提示语（例：排行榜维护中，暂停新成绩提交）"
-              className="w-full rounded-2xl border border-[var(--color-line)] bg-white/95 px-3.5 py-2 text-xs outline-none focus:border-[var(--color-rose)]"
-            />
+            <div className="space-y-2">
+              <input
+                type="text"
+                value={draft.leaderboard.noticeZh}
+                onChange={(e) =>
+                  setDraft((d) => ({
+                    ...d,
+                    leaderboard: { ...d.leaderboard, noticeZh: e.target.value },
+                  }))
+                }
+                placeholder="只读提示语（例：排行榜维护中，暂停新成绩提交）"
+                className="w-full rounded-2xl border border-[var(--color-line)] bg-white/95 px-3.5 py-2 text-xs outline-none focus:border-[var(--color-rose)]"
+              />
+              <input
+                type="text"
+                maxLength={180}
+                value={draft.leaderboard.noticeEn}
+                onChange={(e) =>
+                  setDraft((d) => ({
+                    ...d,
+                    leaderboard: { ...d.leaderboard, noticeEn: e.target.value },
+                  }))
+                }
+                placeholder="Readonly notice in English (optional)"
+                className="w-full rounded-2xl border border-[var(--color-line)] bg-white/95 px-3.5 py-2 text-xs outline-none focus:border-[var(--color-rose)]"
+              />
+            </div>
           )}
         </section>
       </div>

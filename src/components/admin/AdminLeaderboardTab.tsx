@@ -58,6 +58,8 @@ export const AdminLeaderboardTab: React.FC<AdminLeaderboardTabProps> = ({
   onUnauthorized,
 }) => {
   const [board, setBoard] = useState<AdminLeaderboardBoardId>('merge');
+  const activeBoardRef = useRef<AdminLeaderboardBoardId>(board);
+  activeBoardRef.current = board;
   const boardDef = getAdminLeaderboardBoard(board);
   const invalidMetricCode = boardDef.ascending ? 'invalid-time' : 'invalid-score';
 
@@ -89,12 +91,14 @@ export const AdminLeaderboardTab: React.FC<AdminLeaderboardTabProps> = ({
   const [editScore, setEditScore] = useState('');
   const [editHidden, setEditHidden] = useState(false);
   const [editSaving, setEditSaving] = useState(false);
+  const editSaveSeqRef = useRef(0);
 
   const [createOpen, setCreateOpen] = useState(false);
   const [createName, setCreateName] = useState('');
   const [createScore, setCreateScore] = useState('0');
   const [createHidden, setCreateHidden] = useState(false);
   const [createSaving, setCreateSaving] = useState(false);
+  const createSaveSeqRef = useRef(0);
 
   const [pendingDelete, setPendingDelete] = useState<string | null>(null);
 
@@ -123,33 +127,41 @@ export const AdminLeaderboardTab: React.FC<AdminLeaderboardTabProps> = ({
   useEffect(() => {
     return () => {
       loadSeqRef.current += 1;
+      editSaveSeqRef.current += 1;
+      createSaveSeqRef.current += 1;
     };
   }, []);
 
   const loadList = useCallback(
     async (overridePage?: number) => {
+      const originBoard = board;
       const seq = ++loadSeqRef.current;
       setLoading(true);
       try {
         const nextPage = overridePage ?? page;
         const res = await adminListLeaderboard(token, {
-          board,
+          board: originBoard,
           q: appliedQuery,
           filter,
           sort,
           limit: pageSize,
           offset: nextPage * pageSize,
         });
-        if (seq !== loadSeqRef.current) return;
+        if (seq !== loadSeqRef.current || originBoard !== activeBoardRef.current) return;
         setTableReady(res.tableReady);
         setItems(res.items);
         setTotal(res.total);
         setSelected(new Set());
       } catch (err) {
-        if (seq !== loadSeqRef.current) return;
+        if (seq !== loadSeqRef.current || originBoard !== activeBoardRef.current) {
+          if (err instanceof AdminApiError && err.status === 401) {
+            handleRequestError(err);
+          }
+          return;
+        }
         handleRequestError(err);
       } finally {
-        if (seq === loadSeqRef.current) {
+        if (seq === loadSeqRef.current && originBoard === activeBoardRef.current) {
           setLoading(false);
         }
       }
@@ -178,9 +190,11 @@ export const AdminLeaderboardTab: React.FC<AdminLeaderboardTabProps> = ({
   };
 
   const handleScan = async () => {
+    const originBoard = board;
     setScanning(true);
     try {
-      const res = await adminScanLeaderboard(token, board);
+      const res = await adminScanLeaderboard(token, originBoard);
+      if (originBoard !== activeBoardRef.current) return;
       setScanResult(res);
       if (res.flagged.length > 0) {
         setOnlyFlagged(true);
@@ -190,9 +204,17 @@ export const AdminLeaderboardTab: React.FC<AdminLeaderboardTabProps> = ({
         onNotify('success', `扫描完成：共检测 ${res.scannedCount} 条，未发现异常昵称`);
       }
     } catch (err) {
+      if (originBoard !== activeBoardRef.current) {
+        if (err instanceof AdminApiError && err.status === 401) {
+          handleRequestError(err);
+        }
+        return;
+      }
       handleRequestError(err);
     } finally {
-      setScanning(false);
+      if (originBoard === activeBoardRef.current) {
+        setScanning(false);
+      }
     }
   };
 
@@ -203,138 +225,204 @@ export const AdminLeaderboardTab: React.FC<AdminLeaderboardTabProps> = ({
     setEditHidden(row.isHidden);
   };
 
+  const parseStrictInteger = (raw: string, max: number): number | null => {
+    const trimmed = raw.trim();
+    if (!/^\d+$/.test(trimmed)) return null;
+    const value = Number(trimmed);
+    if (!Number.isSafeInteger(value) || value < 0 || value > max) return null;
+    return value;
+  };
+
   const handleSaveEdit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editingRow) return;
+    const originBoard = board;
+    const originRow = editingRow;
     const nameCheck = validatePlayerName(editName);
     if (!nameCheck.ok) {
       onNotify('error', formatAdminError(new AdminApiError('invalid-name', 400, nameCheck.reason)));
       return;
     }
-    const parsedScore = Number.parseInt(editScore, 10);
-    if (!Number.isFinite(parsedScore) || parsedScore < 0 || parsedScore > boardDef.maxValue) {
+    const parsedScore = parseStrictInteger(editScore, boardDef.maxValue);
+    if (parsedScore === null) {
       onNotify('error', formatAdminError(new AdminApiError(invalidMetricCode, 400)));
       return;
     }
 
+    const saveSeq = ++editSaveSeqRef.current;
     setEditSaving(true);
     try {
       const res = await adminUpdateLeaderboard(token, {
-        board,
-        nameNorm: editingRow.nameNorm,
+        board: originBoard,
+        nameNorm: originRow.nameNorm,
         displayName: nameCheck.name,
         score: parsedScore,
         isHidden: editHidden,
       });
       const renamedHint =
-        editingRow.nameNorm !== res.item.nameNorm
+        originRow.nameNorm !== res.item.nameNorm
           ? `（已改名，方式：${res.method === 'rpc' ? '事务 RPC' : res.method}）`
           : '';
       onNotify('success', `已保存「${res.item.displayName}」${renamedHint}`);
+      onDataChanged();
+      if (originBoard !== activeBoardRef.current) return;
       setEditingRow(null);
       setScanResult((prev) =>
         prev
           ? {
               ...prev,
-              flagged: prev.flagged.filter((f) => f.nameNorm !== editingRow.nameNorm),
+              flagged: prev.flagged.filter((f) => f.nameNorm !== originRow.nameNorm),
             }
           : null,
       );
-      onDataChanged();
       void loadList();
     } catch (err) {
+      if (originBoard !== activeBoardRef.current) {
+        if (err instanceof AdminApiError && err.status === 401) {
+          handleRequestError(err);
+        }
+        return;
+      }
       handleRequestError(err);
     } finally {
-      setEditSaving(false);
+      if (saveSeq === editSaveSeqRef.current) {
+        setEditSaving(false);
+      }
     }
   };
 
   const handleToggleHidden = async (row: AdminLeaderboardRow) => {
+    const originBoard = board;
     try {
       const nextHidden = !row.isHidden;
       await adminUpdateLeaderboard(token, {
-        board,
+        board: originBoard,
         nameNorm: row.nameNorm,
         isHidden: nextHidden,
       });
       onNotify('success', nextHidden ? `已隐藏「${row.displayName}」` : `已恢复展示「${row.displayName}」`);
       onDataChanged();
+      if (originBoard !== activeBoardRef.current) return;
       void loadList();
-      if (scanResult) {
-        setScanResult({
-          ...scanResult,
-          flagged: scanResult.flagged.map((f) =>
-            f.nameNorm === row.nameNorm ? { ...f, isHidden: nextHidden } : f,
-          ),
-        });
-      }
+      setScanResult((prev) =>
+        prev
+          ? {
+              ...prev,
+              flagged: prev.flagged.map((f) =>
+                f.nameNorm === row.nameNorm ? { ...f, isHidden: nextHidden } : f,
+              ),
+            }
+          : null,
+      );
     } catch (err) {
+      if (originBoard !== activeBoardRef.current) {
+        if (err instanceof AdminApiError && err.status === 401) {
+          handleRequestError(err);
+        }
+        return;
+      }
       handleRequestError(err);
     }
   };
 
   const handleDelete = async (row: AdminLeaderboardRow) => {
+    const originBoard = board;
     try {
-      await adminDeleteLeaderboard(token, row.nameNorm, board);
-      setPendingDelete(null);
+      await adminDeleteLeaderboard(token, row.nameNorm, originBoard);
       onNotify('success', `已彻底删除「${row.displayName}」`);
-      if (scanResult) {
-        setScanResult({
-          ...scanResult,
-          flagged: scanResult.flagged.filter((f) => f.nameNorm !== row.nameNorm),
-        });
-      }
       onDataChanged();
+      if (originBoard !== activeBoardRef.current) return;
+      setPendingDelete(null);
+      setScanResult((prev) =>
+        prev
+          ? {
+              ...prev,
+              flagged: prev.flagged.filter((f) => f.nameNorm !== row.nameNorm),
+            }
+          : null,
+      );
       void loadList();
     } catch (err) {
+      if (originBoard !== activeBoardRef.current) {
+        if (err instanceof AdminApiError && err.status === 401) {
+          handleRequestError(err);
+        }
+        return;
+      }
       handleRequestError(err);
     }
   };
 
   const handleBulkHide = async (hidden: boolean) => {
     if (selected.size === 0) return;
+    const originBoard = board;
+    const targetList = Array.from(selected);
+    const truncated = targetList.length > 100;
+    const submitted = truncated ? targetList.slice(0, 100) : targetList;
     try {
-      await adminBulkHideLeaderboard(token, Array.from(selected), hidden, board);
-      onNotify('success', `已批量${hidden ? '隐藏' : '恢复'} ${selected.size} 条记录`);
-      setSelected(new Set());
+      const res = await adminBulkHideLeaderboard(token, submitted, hidden, originBoard);
+      const truncatedHint = truncated ? '（单次最多处理 100 条，已截断）' : '';
+      onNotify(
+        'success',
+        `已批量${hidden ? '隐藏' : '恢复'} ${res.count} 条记录${truncatedHint}`,
+      );
       onDataChanged();
+      if (originBoard !== activeBoardRef.current) return;
+      setSelected(new Set());
       void loadList();
     } catch (err) {
+      if (originBoard !== activeBoardRef.current) {
+        if (err instanceof AdminApiError && err.status === 401) {
+          handleRequestError(err);
+        }
+        return;
+      }
       handleRequestError(err);
     }
   };
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
+    const originBoard = board;
     const check = validatePlayerName(createName);
     if (!check.ok) {
       onNotify('error', formatAdminError(new AdminApiError('invalid-name', 400, check.reason)));
       return;
     }
-    const parsedScore = Number.parseInt(createScore, 10);
-    if (!Number.isFinite(parsedScore) || parsedScore < 0 || parsedScore > boardDef.maxValue) {
+    const parsedScore = parseStrictInteger(createScore, boardDef.maxValue);
+    if (parsedScore === null) {
       onNotify('error', formatAdminError(new AdminApiError(invalidMetricCode, 400)));
       return;
     }
+    const saveSeq = ++createSaveSeqRef.current;
     setCreateSaving(true);
     try {
       await adminCreateLeaderboard(token, {
-        board,
+        board: originBoard,
         displayName: check.name,
         score: parsedScore,
         isHidden: createHidden,
       });
       onNotify('success', `已添加「${check.name}」`);
+      onDataChanged();
+      if (originBoard !== activeBoardRef.current) return;
       setCreateOpen(false);
       setCreateName('');
       setCreateScore('0');
       setCreateHidden(false);
-      onDataChanged();
       void loadList(0);
     } catch (err) {
+      if (originBoard !== activeBoardRef.current) {
+        if (err instanceof AdminApiError && err.status === 401) {
+          handleRequestError(err);
+        }
+        return;
+      }
       handleRequestError(err);
     } finally {
-      setCreateSaving(false);
+      if (saveSeq === createSaveSeqRef.current) {
+        setCreateSaving(false);
+      }
     }
   };
 
@@ -439,16 +527,24 @@ export const AdminLeaderboardTab: React.FC<AdminLeaderboardTabProps> = ({
               aria-pressed={active}
               onClick={() => {
                 if (item.id === board) return;
+                activeBoardRef.current = item.id;
+                loadSeqRef.current += 1;
+                editSaveSeqRef.current += 1;
+                createSaveSeqRef.current += 1;
                 setBoard(item.id);
                 setItems([]);
                 setTotal(0);
                 setLoading(true);
+                setScanning(false);
+                setEditSaving(false);
+                setCreateSaving(false);
                 setPage(0);
                 setSelected(new Set());
                 setScanResult(null);
                 setOnlyFlagged(false);
                 setPendingDelete(null);
                 setEditingRow(null);
+                setCreateOpen(false);
               }}
               className={`cursor-pointer whitespace-nowrap rounded-full px-3.5 py-1.5 text-xs font-medium transition-all ${
                 active
@@ -873,6 +969,7 @@ export const AdminLeaderboardTab: React.FC<AdminLeaderboardTabProps> = ({
                 </label>
                 <input
                   type="number"
+                  step={1}
                   min={0}
                   max={boardDef.maxValue}
                   value={editScore}
@@ -955,6 +1052,7 @@ export const AdminLeaderboardTab: React.FC<AdminLeaderboardTabProps> = ({
                 </label>
                 <input
                   type="number"
+                  step={1}
                   min={0}
                   max={boardDef.maxValue}
                   value={createScore}

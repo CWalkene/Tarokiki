@@ -21,7 +21,8 @@ export type ScoreSubmitState =
   | { phase: 'submitting' }
   | { phase: 'updated'; rank: number | null; playerName: string }
   | { phase: 'kept'; bestScore: number; playerName: string }
-  | { phase: 'unavailable' };
+  | { phase: 'unavailable' }
+  | { phase: 'readonly' };
 
 interface UseMergeLeaderboardOptions {
   leaderboardHidden: boolean;
@@ -183,15 +184,10 @@ export function useMergeLeaderboard({
         setPlayerName('');
         setNameError(outcome.reason);
         setSubmitState({ phase: 'idle' });
-      } else if (outcome.status === 'unavailable' || outcome.status === 'readonly') {
-        if (persistName && !nameChanged) {
-          playerNameSeqRef.current += 1;
-          const saved = savePlayerName(cleaned);
-          playerNameRef.current = saved;
-          setPlayerName(saved);
-          setNameInput('');
-        }
+      } else if (outcome.status === 'unavailable') {
         setSubmitState({ phase: 'unavailable' });
+      } else if (outcome.status === 'readonly') {
+        setSubmitState({ phase: 'readonly' });
       } else {
         setSubmitState({ phase: 'idle' });
       }

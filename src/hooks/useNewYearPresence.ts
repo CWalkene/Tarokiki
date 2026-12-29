@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { useLocation } from 'react-router-dom';
 import { resolveAsset } from '../utils/assets';
 
 const STORAGE_KEY = 'tarokiki-ny-presence-id-v1';
@@ -35,9 +36,8 @@ function getOrCreateClientId(): string {
   }
 }
 
-function parsePresenceOverride(): number | null {
-  if (typeof window === 'undefined') return null;
-  const raw = new URLSearchParams(window.location.search).get('presence');
+function parsePresenceOverride(search: string): number | null {
+  const raw = new URLSearchParams(search).get('presence');
   if (!raw) return null;
   const parsed = Number.parseInt(raw, 10);
   if (!Number.isFinite(parsed) || parsed < 1) return null;
@@ -63,7 +63,8 @@ function nextDriftStep(baseCount: number): number {
 
 export function useNewYearPresence(options: UseNewYearPresenceOptions = {}): number | null {
   const { paused = false, simulateDrift = false, previewBaseCount = null } = options;
-  const presenceOverride = parsePresenceOverride();
+  const { search } = useLocation();
+  const presenceOverride = useMemo(() => parsePresenceOverride(search), [search]);
   const [count, setCount] = useState<number | null>(presenceOverride);
   // 首次拿到可漂移的真实基数（>=2）时唤醒 simulateDrift 副作用，避免开启漂移时首包未归导致永不启动
   const [hasDriftBase, setHasDriftBase] = useState<boolean>(
@@ -80,8 +81,14 @@ export function useNewYearPresence(options: UseNewYearPresenceOptions = {}): num
     if (presenceOverride !== null) {
       realCountRef.current = presenceOverride;
       setCount(presenceOverride);
+      setHasDriftBase(presenceOverride >= 2);
       return;
     }
+
+    // 从带 ?presence=... 切回无参数时复位覆盖值与漂移基数标记，重新启动真实心跳
+    realCountRef.current = null;
+    setCount(null);
+    setHasDriftBase(false);
 
     if (!clientIdRef.current) {
       clientIdRef.current = getOrCreateClientId();

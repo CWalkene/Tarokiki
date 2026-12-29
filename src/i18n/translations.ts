@@ -1,5 +1,13 @@
-import { formatLeaderboardRank } from '../utils/mergeLeaderboard';
 import type { Locale } from './locale';
+
+// 保持内联以避免首屏词典反向引入排行榜工具链及 playerNameGuard，防止增大主包体积
+const MAX_EXACT_RANK = 999;
+
+function formatLeaderboardRank(rank: number | null | undefined): string {
+  if (typeof rank !== 'number' || !Number.isFinite(rank) || rank <= 0) return '—';
+  const normalized = Math.floor(rank);
+  return normalized > MAX_EXACT_RANK ? `${MAX_EXACT_RANK}+` : String(normalized);
+}
 
 export interface TranslationDictionary {
   common: {
@@ -10,6 +18,8 @@ export interface TranslationDictionary {
     switchToZh: string;
     switchToEn: string;
     backToTools: string;
+    loading: string;
+    leaderboardReadOnlyNotice: string;
   };
   nav: {
     home: string;
@@ -584,6 +594,8 @@ export interface TranslationDictionary {
     eyebrow: string;
     title: string;
     description: string;
+    adminNotice: string;
+    adminConsoleLink: string;
   };
   toolMaintenance: {
     eyebrow: string;
@@ -602,6 +614,8 @@ export const TRANSLATIONS: Record<Locale, TranslationDictionary> = {
       switchToZh: '切换为中文',
       switchToEn: 'Switch to English',
       backToTools: '返回工具集',
+      loading: '正在加载…',
+      leaderboardReadOnlyNotice: '排行榜暂休中，当前暂不支持提交成绩。',
     },
     nav: {
       home: '首页',
@@ -945,7 +959,7 @@ export const TRANSLATIONS: Record<Locale, TranslationDictionary> = {
       deskTitle: '桌面票据堆',
       deskCount: (count) => (count === 0 ? '桌面上还没有撕下的小票' : `已收集 ${count} 张小票`),
       clearDesk: '清空桌面',
-      deskEmpty: '点击「按下打印小票」，出纸后按住斜向拖拽，就能一点一点把小票扯到这里。',
+      deskEmpty: '点击「打印小票」，出纸后按住斜向拖拽，就能一点一点把小票扯到这里。',
       savePng: '保存 PNG',
       discardOne: '丢弃这张小票',
       relaxBtn: '连撕',
@@ -1205,6 +1219,8 @@ export const TRANSLATIONS: Record<Locale, TranslationDictionary> = {
       eyebrow: '紧急维护中',
       title: '站点暂时封锁维护中',
       description: '当前已临时关闭对外访问，请稍后再来。',
+      adminNotice: '全站紧急封锁中（仅管理员可见）',
+      adminConsoleLink: '管理面板',
     },
     toolMaintenance: {
       eyebrow: '维护中',
@@ -1222,6 +1238,8 @@ export const TRANSLATIONS: Record<Locale, TranslationDictionary> = {
       switchToZh: '切换为中文',
       switchToEn: 'Switch to English',
       backToTools: 'Back to Tools',
+      loading: 'Loading…',
+      leaderboardReadOnlyNotice: 'Leaderboard is temporarily read-only; submissions are paused.',
     },
     nav: {
       home: 'Home',
@@ -1850,6 +1868,8 @@ export const TRANSLATIONS: Record<Locale, TranslationDictionary> = {
       eyebrow: 'Emergency Maintenance',
       title: 'Site Temporarily Locked',
       description: 'Public access is temporarily paused. Please check back later.',
+      adminNotice: 'Site lockdown active (visible to admins only)',
+      adminConsoleLink: 'Admin Console',
     },
     toolMaintenance: {
       eyebrow: 'Maintenance',
