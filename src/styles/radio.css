@@ -152,6 +152,21 @@
   animation: radio-buffer-spin 0.9s linear infinite;
 }
 
+@keyframes radio-peek-pulse {
+  0% {
+    opacity: 0.78;
+    transform: scale(1);
+  }
+  70%, 100% {
+    opacity: 0;
+    transform: scale(1.5);
+  }
+}
+
+.radio-peek-ring {
+  animation: radio-peek-pulse 1.5s cubic-bezier(0.22, 1, 0.36, 1) 0.18s 2 both;
+}
+
 /* 右侧常驻主控球：收起态素雅声波 <-> 展开态粉紫渐变播放/暂停就地变形 */
 .radio-orb-bg {
   opacity: 0;
@@ -327,6 +342,9 @@ input[type="range"].dream-range--compact::-moz-range-thumb {
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .radio-peek-ring {
+    display: none;
+  }
   .marquee-track,
   .radio-disc-spin,
   .radio-buffer-ring,

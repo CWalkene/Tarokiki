@@ -24,6 +24,9 @@ import { SantaHat } from './SantaHat';
 
 const POPOVER_EXIT_MS = 230;
 const NOTICE_EXIT_MS = 260;
+const PEEK_ENTER_DELAY_MS = 220;
+const PEEK_START_DURATION_MS = 3800;
+const PEEK_SWITCH_DURATION_MS = 3000;
 
 const SoundWaveBars: React.FC<{
   isPlaying: boolean;
@@ -219,7 +222,11 @@ const RadioVolumeSlider: React.FC<{
   );
 };
 
-export const RadioDock: React.FC = () => {
+interface RadioDockProps {
+  isGateEntered?: boolean;
+}
+
+export const RadioDock: React.FC<RadioDockProps> = ({ isGateEntered = true }) => {
   const { locale, t } = useLocale();
   const isChristmas = useHoliday('christmas');
   const {
@@ -246,6 +253,7 @@ export const RadioDock: React.FC = () => {
   } = useRadio();
 
   const [isExpanded, setIsExpanded] = useState(false);
+  const [isPeeking, setIsPeeking] = useState(false);
   const [isOverflowing, setIsOverflowing] = useState(false);
   const [displayedNotice, setDisplayedNotice] = useState<string | null>(statusNotice);
 
@@ -253,11 +261,22 @@ export const RadioDock: React.FC = () => {
   const capsuleRef = useRef<HTMLDivElement | null>(null);
   const activeTrackBtnRef = useRef<HTMLButtonElement | null>(null);
   const collapseTimerRef = useRef<number | null>(null);
+  const peekDelayTimerRef = useRef<number | null>(null);
   const isMouseInsideCapsuleRef = useRef(false);
+  const isDrawerOpenRef = useRef(isDrawerOpen);
+  const isExpandedRef = useRef(isExpanded);
+  const isPeekingRef = useRef(isPeeking);
+  const prevIsPlayingRef = useRef(false);
+  const prevTrackIdRef = useRef<string | null>(null);
+  const deferredGatePeekRef = useRef(!isGateEntered);
   const wasDrawerOpenRef = useRef(false);
   const lastOrbPointerTypeRef = useRef<string>('mouse');
   const titleBoxRef = useRef<HTMLDivElement | null>(null);
   const titleMeasureRef = useRef<HTMLSpanElement | null>(null);
+
+  isDrawerOpenRef.current = isDrawerOpen;
+  isExpandedRef.current = isExpanded;
+  isPeekingRef.current = isPeeking;
 
   const { mounted: panelMounted, visible: panelVisible } = useAnimatedMount(isDrawerOpen, {
     exitMs: POPOVER_EXIT_MS,
@@ -286,21 +305,91 @@ export const RadioDock: React.FC = () => {
     }
   }, []);
 
+  const clearPeekDelayTimer = useCallback(() => {
+    if (peekDelayTimerRef.current !== null) {
+      window.clearTimeout(peekDelayTimerRef.current);
+      peekDelayTimerRef.current = null;
+    }
+  }, []);
+
+  const hasKeyboardFocusInside = useCallback(() => {
+    const active = document.activeElement;
+    return Boolean(
+      active instanceof HTMLElement &&
+        dockRef.current?.contains(active) &&
+        active.matches(':focus-visible'),
+    );
+  }, []);
+
+  const cancelPeekAndTimers = useCallback(() => {
+    clearPeekDelayTimer();
+    clearCollapseTimer();
+    if (isPeekingRef.current) {
+      isPeekingRef.current = false;
+      setIsPeeking(false);
+    }
+  }, [clearCollapseTimer, clearPeekDelayTimer]);
+
   const scheduleCollapse = useCallback(
     (delay = 280) => {
-      clearCollapseTimer();
+      cancelPeekAndTimers();
       collapseTimerRef.current = window.setTimeout(() => {
-        setIsExpanded(false);
         collapseTimerRef.current = null;
+        if (isDrawerOpenRef.current || isMouseInsideCapsuleRef.current || hasKeyboardFocusInside()) {
+          return;
+        }
+        isPeekingRef.current = false;
+        setIsPeeking(false);
+        setIsExpanded(false);
       }, delay);
     },
-    [clearCollapseTimer],
+    [cancelPeekAndTimers, hasKeyboardFocusInside],
+  );
+
+  const triggerPeek = useCallback(
+    (holdMs: number, delayMs = 0) => {
+      clearPeekDelayTimer();
+      clearCollapseTimer();
+
+      const openAndSchedule = () => {
+        if (
+          document.documentElement.classList.contains('ny-countdown-chrome-hidden') ||
+          isDrawerOpenRef.current ||
+          isMouseInsideCapsuleRef.current ||
+          hasKeyboardFocusInside()
+        ) {
+          return;
+        }
+        isPeekingRef.current = true;
+        setIsPeeking(true);
+        setIsExpanded(true);
+        collapseTimerRef.current = window.setTimeout(() => {
+          collapseTimerRef.current = null;
+          if (isDrawerOpenRef.current || isMouseInsideCapsuleRef.current || hasKeyboardFocusInside()) {
+            return;
+          }
+          isPeekingRef.current = false;
+          setIsPeeking(false);
+          setIsExpanded(false);
+        }, holdMs);
+      };
+
+      if (delayMs > 0) {
+        peekDelayTimerRef.current = window.setTimeout(() => {
+          peekDelayTimerRef.current = null;
+          openAndSchedule();
+        }, delayMs);
+      } else {
+        openAndSchedule();
+      }
+    },
+    [clearCollapseTimer, clearPeekDelayTimer, hasKeyboardFocusInside],
   );
 
   const handleCapsulePointerEnter = (e: React.PointerEvent<HTMLDivElement>) => {
     if (e.pointerType !== 'mouse') return;
     isMouseInsideCapsuleRef.current = true;
-    clearCollapseTimer();
+    cancelPeekAndTimers();
     setIsExpanded(true);
   };
 
@@ -317,7 +406,7 @@ export const RadioDock: React.FC = () => {
 
   const handleCapsuleFocus = (e: React.FocusEvent<HTMLDivElement>) => {
     if (e.target instanceof HTMLElement && !e.target.matches(':focus-visible')) return;
-    clearCollapseTimer();
+    cancelPeekAndTimers();
     setIsExpanded(true);
   };
 
@@ -334,7 +423,7 @@ export const RadioDock: React.FC = () => {
 
   // 右侧主控球：触屏收起态首点仅展开胶囊防误停；展开后或桌面鼠标点击直接切换播放/暂停
   const handleMainOrbClick = () => {
-    clearCollapseTimer();
+    cancelPeekAndTimers();
     const pointerType = lastOrbPointerTypeRef.current;
     if (!effectiveExpanded && pointerType !== 'mouse') {
       setIsExpanded(true);
@@ -348,14 +437,54 @@ export const RadioDock: React.FC = () => {
 
   useEffect(() => {
     return () => {
+      clearPeekDelayTimer();
       clearCollapseTimer();
     };
-  }, [clearCollapseTimer]);
+  }, [clearCollapseTimer, clearPeekDelayTimer]);
+
+  // 起播与切歌时自动轻展悬浮胶囊，引导用户识别播放/暂停与切歌位置
+  useEffect(() => {
+    if (!isGateEntered) {
+      deferredGatePeekRef.current = true;
+      return;
+    }
+
+    const currentTrackId = currentTrack?.id ?? null;
+    const prevIsPlaying = prevIsPlayingRef.current;
+    const prevTrackId = prevTrackIdRef.current;
+    prevIsPlayingRef.current = isPlaying;
+    prevTrackIdRef.current = currentTrackId;
+
+    const shouldDelay = deferredGatePeekRef.current;
+    deferredGatePeekRef.current = false;
+
+    const startedPlaying = !prevIsPlaying && isPlaying;
+    const switchedWhilePlaying =
+      prevTrackId !== null &&
+      currentTrackId !== null &&
+      currentTrackId !== prevTrackId &&
+      isPlaying;
+
+    if (!startedPlaying && !switchedWhilePlaying) return;
+    if (
+      document.documentElement.classList.contains('ny-countdown-chrome-hidden') ||
+      isDrawerOpenRef.current ||
+      isMouseInsideCapsuleRef.current ||
+      hasKeyboardFocusInside()
+    ) {
+      return;
+    }
+    if (isExpandedRef.current && !isPeekingRef.current) return;
+
+    const holdMs = startedPlaying ? PEEK_START_DURATION_MS : PEEK_SWITCH_DURATION_MS;
+    const delayMs = shouldDelay && startedPlaying ? PEEK_ENTER_DELAY_MS : 0;
+    triggerPeek(holdMs, delayMs);
+  }, [currentTrack?.id, hasKeyboardFocusInside, isGateEntered, isPlaying, triggerPeek]);
 
   useEffect(() => {
     if (isDrawerOpen) {
       wasDrawerOpenRef.current = true;
-      clearCollapseTimer();
+      cancelPeekAndTimers();
       setIsExpanded(true);
       return;
     }
@@ -364,7 +493,7 @@ export const RadioDock: React.FC = () => {
     if (!isMouseInsideCapsuleRef.current) {
       scheduleCollapse(220);
     }
-  }, [isDrawerOpen, clearCollapseTimer, scheduleCollapse]);
+  }, [isDrawerOpen, cancelPeekAndTimers, scheduleCollapse]);
 
   // 浮层打开及切歌时自动将当前曲目平滑滚入列表可视区
   useEffect(() => {
@@ -390,6 +519,7 @@ export const RadioDock: React.FC = () => {
         setDrawerOpen(false);
       }
       if (e.pointerType !== 'mouse') {
+        cancelPeekAndTimers();
         setIsExpanded(false);
       }
     },
@@ -772,6 +902,12 @@ export const RadioDock: React.FC = () => {
                     ? 'border-white/30 border-t-white/95'
                     : 'border-[var(--color-rose-soft)]/50 border-t-[var(--color-rose)]'
                 }`}
+              />
+            )}
+            {isPeeking && isPlaying && (
+              <span
+                aria-hidden="true"
+                className="radio-peek-ring pointer-events-none absolute inset-0 rounded-full ring-2 ring-[var(--color-rose)]/70"
               />
             )}
 

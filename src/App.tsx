@@ -244,7 +244,7 @@ const AppShell: React.FC = () => {
             </Suspense>
           </ErrorBoundary>
         </Layout>
-        <RadioDock />
+        <RadioDock isGateEntered={gatePhase === 'entered'} />
         <PomodoroTabSync />
         {gatePhase === 'entered' && (
           <Suspense fallback={null}>
