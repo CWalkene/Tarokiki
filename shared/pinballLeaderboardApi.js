@@ -16,6 +16,7 @@ import { normalizePlayerKey, validatePlayerName } from './playerNameGuard.js';
 import { normalizeForServerWordFilter } from './serverWordFilter.js';
 import {
   MAX_SCORE,
+  cancelResponseBody,
   getClientIp,
   getSupabaseConfig,
   jsonResponse,
@@ -23,8 +24,8 @@ import {
   supabaseFetch,
 } from './supabaseClient.js';
 
-// 公开提交上限与管理端/数据库 CHECK (999999) 对齐，不人为卡死高玩成绩
-const MAX_SUBMIT_SCORE = 999999;
+// 公开提交上限独立于管理端 MAX_SCORE：单局 3 球+多球常规 5k–50k，199999 足以覆盖超长耐力局（≥40 次 5× 满额清场）
+const MAX_SUBMIT_SCORE = 199999;
 
 const { getRateLimiter, postRateLimiter } = createLeaderboardRateLimiters();
 
@@ -48,7 +49,7 @@ async function fetchTopEntries(config) {
     const errBody = await readJsonSafe(res);
     throw createUpstreamError('Supabase pinball top query failed', res, errBody);
   }
-  const rows = await res.json();
+  const rows = await readJsonSafe(res);
   return Array.isArray(rows) ? rows.map(mapRow) : [];
 }
 
@@ -59,7 +60,10 @@ async function fetchPlayerRow(config, nameNorm) {
     `&name_norm=eq.${encodeURIComponent(nameNorm)}` +
     `&limit=1`;
   const rowRes = await supabaseFetch(config, rowQuery);
-  if (!rowRes.ok) return null;
+  if (!rowRes.ok) {
+    await cancelResponseBody(rowRes);
+    return null;
+  }
 
   const rows = await readJsonSafe(rowRes);
   const row = Array.isArray(rows) ? rows[0] : null;
@@ -95,6 +99,8 @@ async function resolvePlayerStanding(config, nameNorm, entries, prefetchedRowPro
           ? LEADERBOARD_MAX_EXACT_RANK + 1
           : aheadRows.length + 1;
     }
+  } else {
+    await cancelResponseBody(aheadRes);
   }
   return {
     displayName: String(row.display_name ?? ''),
@@ -191,7 +197,7 @@ export async function handlePinballLeaderboardRequest(request, env, options) {
       throw createUpstreamError('Supabase pinball RPC failed', rpcRes, errBody);
     }
 
-    const rpcRows = await rpcRes.json();
+    const rpcRows = await readJsonSafe(rpcRes);
     const row = Array.isArray(rpcRows) ? rpcRows[0] : rpcRows;
     const entries = await fetchTopEntries(config);
 

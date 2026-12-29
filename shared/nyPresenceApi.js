@@ -4,6 +4,7 @@ import {
   updateNewYearShowCache,
 } from './siteConfigApi.js';
 import {
+  cancelResponseBody,
   createSlidingWindowLimiter,
   getClientIp,
   getSupabaseConfig,
@@ -166,6 +167,39 @@ function parseOnlineCount(payload) {
   return Math.floor(num);
 }
 
+async function countActiveRowsByPagination(config, cutoffIso) {
+  const pageSize = 500;
+  const maxRows = 50000;
+  let totalCount = 0;
+  for (let offset = 0; offset < maxRows; offset += pageSize) {
+    const pageQuery =
+      `/rest/v1/ny_presence` +
+      `?select=client_id` +
+      `&last_seen_at=gte.${encodeURIComponent(cutoffIso)}` +
+      `&order=client_id.asc` +
+      `&limit=${pageSize}&offset=${offset}`;
+    const pageRes = await supabaseFetch(config, pageQuery);
+    if (!pageRes.ok) {
+      const errBody = await readJsonSafe(pageRes);
+      if (isMissingTableError(pageRes.status, errBody)) {
+        return { ready: false, count: null };
+      }
+      throw new Error(
+        `Supabase ny_presence pagination count failed: ${pageRes.status} ${errBody?.code ?? ''}`.trim(),
+      );
+    }
+    const rows = await readJsonSafe(pageRes);
+    if (!Array.isArray(rows)) {
+      throw new Error('Supabase ny_presence pagination count returned invalid payload');
+    }
+    totalCount += rows.length;
+    if (rows.length < pageSize) {
+      break;
+    }
+  }
+  return { ready: true, count: totalCount };
+}
+
 async function fetchActiveCountFromDb(config) {
   const cutoffIso = new Date(Date.now() - PRESENCE_TTL_SECONDS * 1000).toISOString();
   const query =
@@ -180,6 +214,7 @@ async function fetchActiveCountFromDb(config) {
   });
   if (res.status === 416) {
     const total = parseContentRangeTotal(res.headers.get('Content-Range')) ?? 0;
+    await cancelResponseBody(res);
     updateCachedCount(total);
     return { ready: true, count: total };
   }
@@ -191,18 +226,19 @@ async function fetchActiveCountFromDb(config) {
     throw new Error(`Supabase ny_presence count failed: ${res.status} ${errBody?.code ?? ''}`.trim());
   }
   const total = parseContentRangeTotal(res.headers.get('Content-Range'));
+  await cancelResponseBody(res);
   if (total !== null) {
     updateCachedCount(total);
     await recordPeakPresenceIfNeeded(config, total);
     return { ready: true, count: total };
   }
-  const rows = await readJsonSafe(res);
-  const count = Array.isArray(rows) ? rows.length : null;
-  updateCachedCount(count);
-  if (count !== null) {
-    await recordPeakPresenceIfNeeded(config, count);
+  // Content-Range 缺失时不能直接用 limit=1 响应的 rows.length 当总数，改为按 client_id 分页计数
+  const fallback = await countActiveRowsByPagination(config, cutoffIso);
+  if (fallback.ready && fallback.count !== null) {
+    updateCachedCount(fallback.count);
+    await recordPeakPresenceIfNeeded(config, fallback.count);
   }
-  return { ready: true, count };
+  return fallback;
 }
 
 async function fetchActiveCountCached(config) {

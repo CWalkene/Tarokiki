@@ -10,9 +10,12 @@ const FILTER_ZERO_WIDTH_RE = /[\u200d\ufe0e\ufe0f]/g;
 const OBFUSCATION_STRIP_RE =
   /[\s._\-*~`!@#$%^&()+=[\]{}|\\;:'",<>/?·，。！？、；：（）【】「」『』《》—…]+/g;
 
-// 拦截明显外链、域名引流与联系方式广告
+// 拦截明显外链、域名引流与联系方式广告（兼容全角/中文句号与常见谐音）
 const SPAM_LINK_RE =
-  /(https?:\/\/|www\.|\b[a-z0-9-]+\.(com|cn|net|org|top|vip|xyz|cc|tv|me|io|app)\b|t\.me\/|(?:qq|扣扣|企鹅)\s*群|(?:^|[^a-z])(?:qq|q|扣扣|企鹅)\s*群?\s*[:：]?\s*\d{5,}|(?:加|进)\s*群\s*[:：]?\s*\d{5,}|群\s*号\s*[:：]?\s*\d{5,}|加\s*v\s*[:：]?|加\s*微|vx\s*[:：]|微信号|微信\s*[:：]|v信|扣扣群)/i;
+  /(https?:\/\/|www[.。]|\b[a-z0-9-]+\s*[.。]\s*(com|cn|net|org|top|vip|xyz|cc|tv|me|io|app)(?![a-z0-9])|t[.。]me\/|(?:qq|扣扣|企鹅|球球)\s*群|(?:^|[^a-z])(?:qq|q|扣扣|企鹅|球球)\s*群?\s*[:：]?\s*\d{5,}|(?:加|进)\s*群\s*[:：]?\s*\d{5,}|群\s*号\s*[:：]?\s*\d{5,}|加\s*vx|加\s*v\s*[:：]?|加\s*微|vx\s*[:：]|wx\s*[:：]|微\s*[:：]|微信号|微信\s*[:：]|v\s*[信芯]|威\s*信|围\s*信|徽\s*信|扣扣群)/i;
+
+const KEYCAP_MARK_RE = /\u20e3/g;
+const DIGIT_SEPARATOR_RE = /(\d)[\s._\-*~+|/\\·,，、。；：()（）【】「」『』\[\]{}<>《》]+(?=\d)/g;
 
 // 中文数字与圆圈数字转阿拉伯数字，拦截 "一二三四五六七八九" / "①②③④⑤⑥⑦⑧⑨" 类群号变体
 const DIGIT_CHAR_MAP = {
@@ -52,13 +55,16 @@ const VALID_DATE_RE = /^(?:19|20)\d{2}(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])$/
 const SAFE_NUMERIC_MEMES = new Set(['5201314', '1314520']);
 const CN_MOBILE_RE = /^1[3-9]\d{9}$/;
 
-function hasContactNumber(normalizedKey) {
+function mapDigitsForContactCheck(normalizedKey) {
   let mapped = '';
-  for (const ch of normalizedKey) {
+  for (const ch of normalizedKey.replace(KEYCAP_MARK_RE, '')) {
     mapped += DIGIT_CHAR_MAP[ch] ?? ch;
   }
-  // 去掉数字间的常见分隔符号，防止 "123 456 789" / "846*914*128" / "123+123+123" 拆分绕过
-  const compactDigits = mapped.replace(/(\d)[\s._\-*~+|/\\·,，、。；：]+(?=\d)/g, '$1');
+  // 去掉数字间的常见分隔符号，防止 "123 456 789" / "846*914*128" / "(123)456789" 拆分绕过
+  return mapped.replace(DIGIT_SEPARATOR_RE, '$1');
+}
+
+function hasContactNumber(compactDigits) {
   const runs = compactDigits.match(/\d{6,}/g);
   if (!runs) return false;
 
@@ -115,6 +121,10 @@ export function normalizeForWordFilter(name) {
  * 校验昵称是否可用（前后端共用，仅执行轻量格式与外链校验；敏感词过滤由服务端数据库词表负责）。
  */
 export function validatePlayerName(raw) {
+  if (typeof raw === 'string' && raw.length > 512) {
+    return { ok: false, reason: 'too-long' };
+  }
+
   const name = sanitizePlayerName(raw);
   if (!name) {
     return { ok: false, reason: 'empty' };
@@ -132,7 +142,12 @@ export function validatePlayerName(raw) {
   if (!normalizedKey) {
     return { ok: false, reason: 'empty' };
   }
-  if (SPAM_LINK_RE.test(normalizedKey) || hasContactNumber(normalizedKey)) {
+  const compactDigits = mapDigitsForContactCheck(normalizedKey);
+  if (
+    SPAM_LINK_RE.test(normalizedKey) ||
+    SPAM_LINK_RE.test(compactDigits) ||
+    hasContactNumber(compactDigits)
+  ) {
     return { ok: false, reason: 'spam-link' };
   }
 

@@ -1,4 +1,4 @@
--- Tarokiki DB 初始化 1/2：5 张核心表 + 状态/心跳/峰值 RPC（无前置，可幂等重跑）
+-- Tarokiki DB 1/3：核心表与状态/心跳/峰值 RPC（幂等）
 
 -- 1. 合成芋圆子排行榜
 CREATE TABLE IF NOT EXISTS public.merge_leaderboard (
@@ -36,7 +36,7 @@ ALTER TABLE public.sweeper_leaderboard ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON TABLE public.sweeper_leaderboard FROM PUBLIC, anon, authenticated;
 GRANT ALL ON TABLE public.sweeper_leaderboard TO service_role;
 
--- 3. 昵称违禁词库（明文词表不提交至公开仓库，需在数据库控制台导入）
+-- 3. 违禁词库（词条在控制台导入，不入库）
 CREATE TABLE IF NOT EXISTS public.merge_banned_words (
   word TEXT PRIMARY KEY,
   category TEXT NOT NULL DEFAULT 'custom',
@@ -59,7 +59,7 @@ ALTER TABLE public.site_config ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON TABLE public.site_config FROM PUBLIC, anon, authenticated;
 GRANT ALL ON TABLE public.site_config TO service_role;
 
--- 10. 跨年页在线同频心跳表（仅记录匿名随机 client_id 与最近心跳时间）
+-- 10. 在线同频心跳表（仅存匿名 client_id 与时间戳）
 CREATE TABLE IF NOT EXISTS public.ny_presence (
   client_id TEXT PRIMARY KEY CHECK (char_length(client_id) BETWEEN 8 AND 64),
   last_seen_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
@@ -72,7 +72,7 @@ ALTER TABLE public.ny_presence ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON TABLE public.ny_presence FROM PUBLIC, anon, authenticated;
 GRANT ALL ON TABLE public.ny_presence TO service_role;
 
--- 9. RPC：管理后台状态聚合统计
+-- 9. 管理后台状态聚合 RPC
 CREATE OR REPLACE FUNCTION public.admin_get_status(
   p_config_key TEXT DEFAULT 'global'
 )
@@ -89,6 +89,10 @@ DECLARE
   v_slb_ready BOOLEAN := FALSE;
   v_slb_total INTEGER := 0;
   v_slb_hidden INTEGER := 0;
+  v_plb_ready BOOLEAN := FALSE;
+  v_plb_total INTEGER := 0;
+  v_plb_hidden INTEGER := 0;
+  v_plb_top_score INTEGER := 0;
   v_bw_ready BOOLEAN := FALSE;
   v_bw_total INTEGER := 0;
   v_sc_ready BOOLEAN := FALSE;
@@ -114,6 +118,16 @@ BEGIN
       COUNT(*) FILTER (WHERE is_hidden)::INTEGER
     INTO v_slb_total, v_slb_hidden
     FROM public.sweeper_leaderboard;
+  END IF;
+
+  IF to_regclass('public.pinball_leaderboard') IS NOT NULL THEN
+    v_plb_ready := TRUE;
+    SELECT
+      COUNT(*)::INTEGER,
+      COUNT(*) FILTER (WHERE is_hidden)::INTEGER,
+      COALESCE(MAX(score) FILTER (WHERE NOT is_hidden), 0)::INTEGER
+    INTO v_plb_total, v_plb_hidden, v_plb_top_score
+    FROM public.pinball_leaderboard;
   END IF;
 
   IF to_regclass('public.merge_banned_words') IS NOT NULL THEN
@@ -155,6 +169,13 @@ BEGIN
       'visible', GREATEST(0, v_slb_total - v_slb_hidden),
       'hidden', v_slb_hidden
     ),
+    'pinballLeaderboard', jsonb_build_object(
+      'ready', v_plb_ready,
+      'total', v_plb_total,
+      'visible', GREATEST(0, v_plb_total - v_plb_hidden),
+      'hidden', v_plb_hidden,
+      'topScore', v_plb_top_score
+    ),
     'bannedWords', jsonb_build_object(
       'ready', v_bw_ready,
       'total', v_bw_total
@@ -175,7 +196,7 @@ $$;
 REVOKE ALL ON FUNCTION public.admin_get_status(TEXT) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.admin_get_status(TEXT) TO service_role;
 
--- 11. RPC：跨年页在线心跳上报（支持按需跳过 COUNT，消除高并发全范围统计与清理锁争用）
+-- 11. 在线心跳 RPC（按需跳过 COUNT）
 DROP FUNCTION IF EXISTS public.heartbeat_ny_presence(TEXT, INTEGER);
 
 CREATE OR REPLACE FUNCTION public.heartbeat_ny_presence(
@@ -203,21 +224,21 @@ BEGIN
   v_ttl := LEAST(GREATEST(COALESCE(p_ttl_seconds, 100), 30), 300);
   v_cutoff := NOW() - make_interval(secs => v_ttl);
 
-  -- 10 秒内重复上报跳过更新，减少无意义的 WAL 与死元组写入
+  -- 10s 内跳过重复更新
   INSERT INTO public.ny_presence (client_id, last_seen_at)
   VALUES (v_client_id, NOW())
   ON CONFLICT (client_id) DO UPDATE
     SET last_seen_at = NOW()
     WHERE public.ny_presence.last_seen_at < NOW() - INTERVAL '10 seconds';
 
-  -- 低频小批量非阻塞清理陈旧记录，避免高并发时争抢行锁
-  IF random() < 0.005 THEN
+  -- 低频小批量非阻塞清理
+  IF random() < 0.02 THEN
     DELETE FROM public.ny_presence
     WHERE ctid IN (
       SELECT ctid
       FROM public.ny_presence
       WHERE last_seen_at < NOW() - INTERVAL '5 minutes'
-      LIMIT 200
+      LIMIT 500
       FOR UPDATE SKIP LOCKED
     );
   END IF;
@@ -236,7 +257,7 @@ $$;
 REVOKE ALL ON FUNCTION public.heartbeat_ny_presence(TEXT, INTEGER, BOOLEAN) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.heartbeat_ny_presence(TEXT, INTEGER, BOOLEAN) TO service_role;
 
--- 12. RPC：原子更新当前场次在线观看峰值人数（仅在 runId 匹配且新人数更大时递增，不覆写其他配置字段）
+-- 12. 原子更新当前场次在线峰值 RPC
 CREATE OR REPLACE FUNCTION public.update_ny_show_peak_presence(
   p_config_key TEXT,
   p_run_id BIGINT,
@@ -260,12 +281,12 @@ BEGIN
 
   SELECT
     CASE
-      WHEN COALESCE(sc.value->'newYearShow'->>'runId', '') ~ '^\d+$'
+      WHEN COALESCE(sc.value->'newYearShow'->>'runId', '') ~ '^\d{1,18}$'
         THEN (sc.value->'newYearShow'->>'runId')::BIGINT
       ELSE 0
     END,
     CASE
-      WHEN COALESCE(sc.value->'newYearShow'->>'peakPresence', '') ~ '^\d+$'
+      WHEN COALESCE(sc.value->'newYearShow'->>'peakPresence', '') ~ '^\d{1,9}$'
         THEN (sc.value->'newYearShow'->>'peakPresence')::INTEGER
       ELSE 0
     END

@@ -11,6 +11,16 @@ import {
 
 export const LEADERBOARD_TOP_LIMIT = 100;
 export const LEADERBOARD_MAX_EXACT_RANK = 999;
+const MAX_POST_BODY_BYTES = 1024;
+const MODE_CACHE_TTL_MS = 10 * 1000;
+
+const modeCache = {
+  key: '',
+  value: 'open',
+  fetchedAt: 0,
+  inFlight: null,
+  inFlightKey: '',
+};
 
 export const ALLOWED_METHODS_HEADERS = {
   Allow: 'GET, POST, OPTIONS',
@@ -66,16 +76,36 @@ export function normalizeRankForClient(rawRank) {
 }
 
 export async function fetchLeaderboardMode(config) {
-  try {
-    const result = await fetchSiteConfigFromDb(config);
-    const mode = result.config?.leaderboard?.mode;
-    if (mode === 'readonly' || mode === 'hidden') {
-      return mode;
-    }
-  } catch {
-    // 动态配置异常时不阻断主流程
+  const cacheKey = String(config?.url ?? '');
+  const now = Date.now();
+  if (modeCache.key === cacheKey && now - modeCache.fetchedAt < MODE_CACHE_TTL_MS) {
+    return modeCache.value;
   }
-  return 'open';
+  if (modeCache.inFlight && modeCache.inFlightKey === cacheKey) {
+    return modeCache.inFlight;
+  }
+  const requestPromise = (async () => {
+    try {
+      const result = await fetchSiteConfigFromDb(config);
+      const rawMode = result.config?.leaderboard?.mode;
+      const mode = rawMode === 'readonly' || rawMode === 'hidden' ? rawMode : 'open';
+      modeCache.key = cacheKey;
+      modeCache.value = mode;
+      modeCache.fetchedAt = Date.now();
+      return mode;
+    } catch {
+      // 动态配置异常时不阻断主流程，且不缓存失败状态
+      return 'open';
+    } finally {
+      if (modeCache.inFlight === requestPromise) {
+        modeCache.inFlight = null;
+        modeCache.inFlightKey = '';
+      }
+    }
+  })();
+  modeCache.inFlight = requestPromise;
+  modeCache.inFlightKey = cacheKey;
+  return requestPromise;
 }
 
 export async function isBannedPlayerName(config, displayName) {
@@ -91,6 +121,49 @@ export async function handleValidateName(config, displayName) {
     return jsonResponse({ error: 'invalid-name', reason: 'banned-word' }, 400);
   }
   return jsonResponse({ ok: true, name: displayName }, 200);
+}
+
+async function readBodyTextWithLimit(request, maxBytes) {
+  const contentLength = request?.headers?.get('Content-Length');
+  if (contentLength) {
+    const parsedLen = Number.parseInt(contentLength, 10);
+    if (Number.isFinite(parsedLen) && parsedLen > maxBytes) {
+      return { tooLarge: true, text: '' };
+    }
+  }
+
+  const reader = request?.body?.getReader?.();
+  if (!reader) {
+    const text = await request.text();
+    const byteLength = new TextEncoder().encode(text).byteLength;
+    return byteLength > maxBytes ? { tooLarge: true, text: '' } : { tooLarge: false, text };
+  }
+
+  const chunks = [];
+  let totalBytes = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      const chunk = value instanceof Uint8Array ? value : new Uint8Array(value);
+      totalBytes += chunk.byteLength;
+      if (totalBytes > maxBytes) {
+        await reader.cancel().catch(() => {});
+        return { tooLarge: true, text: '' };
+      }
+      chunks.push(chunk);
+    }
+  } finally {
+    reader.releaseLock?.();
+  }
+
+  const merged = new Uint8Array(totalBytes);
+  let offset = 0;
+  for (const chunk of chunks) {
+    merged.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return { tooLarge: false, text: new TextDecoder('utf-8').decode(merged) };
 }
 
 export async function prepareLeaderboardPost(request, env, postRateLimiter, clientIp) {
@@ -109,7 +182,11 @@ export async function prepareLeaderboardPost(request, env, postRateLimiter, clie
 
   let body;
   try {
-    body = await request.json();
+    const { tooLarge, text } = await readBodyTextWithLimit(request, MAX_POST_BODY_BYTES);
+    if (tooLarge) {
+      return { response: jsonResponse({ error: 'payload-too-large' }, 413) };
+    }
+    body = JSON.parse(text);
   } catch {
     return { response: jsonResponse({ error: 'invalid-json' }, 400) };
   }

@@ -19,6 +19,7 @@ import {
 import { fetchSiteConfigFromDb, updateNewYearShowCache } from './siteConfigApi.js';
 import {
   MAX_SCORE,
+  cancelResponseBody,
   createSlidingWindowLimiter,
   extractBearerToken,
   getClientIp,
@@ -129,6 +130,12 @@ const adminAuthFailLimiter = createSlidingWindowLimiter({
   maxRequests: 10,
   windowMs: 5 * 60 * 1000,
 });
+// 平台 IP 头缺失落入 'unknown' 时使用独立桶，避免未授权探测锁定真实管理员
+const adminUnknownAuthFailLimiter = createSlidingWindowLimiter({
+  maxRequests: 30,
+  windowMs: 5 * 60 * 1000,
+  maxEntries: 4,
+});
 
 function extractAdminToken(request) {
   return extractBearerToken(request) || (request.headers.get('X-Admin-Token') || '').trim();
@@ -148,6 +155,7 @@ async function countTableRows(config, table, filter = '', selectCol = '*') {
   });
   if (res.ok) {
     const total = parseContentRangeTotal(res.headers.get('Content-Range'));
+    await cancelResponseBody(res);
     if (total !== null) {
       return { ready: true, count: total };
     }
@@ -300,7 +308,10 @@ async function fetchRecentLeaderboardEntries(config, { mergeReady, sweeperReady,
         config,
         `/rest/v1/merge_leaderboard?select=name_norm,display_name,score,is_hidden,updated_at&order=updated_at.desc&limit=${MAX_RECENT_ENTRIES}`,
       ).then(async (res) => {
-        if (!res.ok) throw new Error(`recent merge_leaderboard failed: ${res.status}`);
+        if (!res.ok) {
+          await cancelResponseBody(res);
+          throw new Error(`recent merge_leaderboard failed: ${res.status}`);
+        }
         const rows = await readJsonSafe(res);
         return Array.isArray(rows)
           ? rows.map((r) => mapRecentLeaderboardRow(r, 'merge', 'score'))
@@ -314,7 +325,10 @@ async function fetchRecentLeaderboardEntries(config, { mergeReady, sweeperReady,
         config,
         `/rest/v1/pinball_leaderboard?select=name_norm,display_name,score,is_hidden,updated_at&order=updated_at.desc&limit=${MAX_RECENT_ENTRIES}`,
       ).then(async (res) => {
-        if (!res.ok) throw new Error(`recent pinball_leaderboard failed: ${res.status}`);
+        if (!res.ok) {
+          await cancelResponseBody(res);
+          throw new Error(`recent pinball_leaderboard failed: ${res.status}`);
+        }
         const rows = await readJsonSafe(res);
         return Array.isArray(rows)
           ? rows.map((r) => mapRecentLeaderboardRow(r, 'pinball', 'score'))
@@ -328,7 +342,10 @@ async function fetchRecentLeaderboardEntries(config, { mergeReady, sweeperReady,
         config,
         `/rest/v1/sweeper_leaderboard?select=difficulty,name_norm,display_name,elapsed_seconds,is_hidden,updated_at&order=updated_at.desc&limit=${MAX_RECENT_ENTRIES}`,
       ).then(async (res) => {
-        if (!res.ok) throw new Error(`recent sweeper_leaderboard failed: ${res.status}`);
+        if (!res.ok) {
+          await cancelResponseBody(res);
+          throw new Error(`recent sweeper_leaderboard failed: ${res.status}`);
+        }
         const rows = await readJsonSafe(res);
         if (!Array.isArray(rows)) return [];
         return rows
@@ -375,16 +392,23 @@ async function fetchPinballLeaderboardSummary(config) {
     ),
   ]);
   if (totalRes.status !== 'fulfilled' || !totalRes.value.ready) {
+    if (topRes.status === 'fulfilled') {
+      await cancelResponseBody(topRes.value);
+    }
     return { ready: false, total: 0, visible: 0, hidden: 0, topScore: 0 };
   }
   const total = totalRes.value.count;
   const hidden =
     hiddenRes.status === 'fulfilled' && hiddenRes.value.ready ? hiddenRes.value.count : 0;
   let topScore = 0;
-  if (topRes.status === 'fulfilled' && topRes.value.ok) {
-    const rows = await readJsonSafe(topRes.value);
-    if (Array.isArray(rows) && rows[0]) {
-      topScore = Number(rows[0].score ?? 0);
+  if (topRes.status === 'fulfilled') {
+    if (topRes.value.ok) {
+      const rows = await readJsonSafe(topRes.value);
+      if (Array.isArray(rows) && rows[0]) {
+        topScore = Number(rows[0].score ?? 0);
+      }
+    } else {
+      await cancelResponseBody(topRes.value);
     }
   }
   return {
@@ -490,10 +514,14 @@ async function fetchAdminStatus(config) {
     const total = lbTotal.value.count;
     const hidden = lbHidden.status === 'fulfilled' && lbHidden.value.ready ? lbHidden.value.count : 0;
     let topScore = 0;
-    if (topRes.status === 'fulfilled' && topRes.value.ok) {
-      const rows = await readJsonSafe(topRes.value);
-      if (Array.isArray(rows) && rows[0]) {
-        topScore = Number(rows[0].score ?? 0);
+    if (topRes.status === 'fulfilled') {
+      if (topRes.value.ok) {
+        const rows = await readJsonSafe(topRes.value);
+        if (Array.isArray(rows) && rows[0]) {
+          topScore = Number(rows[0].score ?? 0);
+        }
+      } else {
+        await cancelResponseBody(topRes.value);
       }
     }
     status.tables.leaderboard = {
@@ -503,6 +531,8 @@ async function fetchAdminStatus(config) {
       visible: Math.max(0, total - hidden),
       topScore,
     };
+  } else if (topRes.status === 'fulfilled') {
+    await cancelResponseBody(topRes.value);
   }
 
   if (slbTotal.status === 'fulfilled' && slbTotal.value.ready) {
@@ -630,6 +660,7 @@ async function fetchAllLeaderboardRows(config, spec) {
       `/rest/v1/${spec.table}?select=name_norm,display_name,${spec.valueCol},is_hidden,updated_at${scope ? `&${scope}` : ''}&order=${spec.defaultOrder}&limit=${pageSize}&offset=${offset}`,
     );
     if (!res.ok) {
+      await cancelResponseBody(res);
       throw new Error(`Supabase leaderboard scan fetch failed: ${res.status}`);
     }
     const rows = await readJsonSafe(res);
@@ -694,6 +725,7 @@ async function handleLeaderboardUpdate(config, body) {
       },
     );
     if (!res.ok) {
+      await cancelResponseBody(res);
       throw new Error(`Supabase leaderboard patch failed: ${res.status}`);
     }
     const rows = await readJsonSafe(res);
@@ -773,6 +805,8 @@ async function handleLeaderboardCreate(config, body) {
     if (Array.isArray(conflictRows) && conflictRows.length > 0) {
       return jsonResponse({ error: 'name-conflict' }, 409);
     }
+  } else {
+    await cancelResponseBody(conflictRes);
   }
 
   const insertBody = {
@@ -816,9 +850,19 @@ async function handleLeaderboardDelete(config, body) {
     { method: 'DELETE' },
   );
   if (!res.ok) {
+    await cancelResponseBody(res);
     throw new Error(`Supabase leaderboard delete failed: ${res.status}`);
   }
+  await cancelResponseBody(res);
   return jsonResponse({ ok: true }, 200);
+}
+
+const BULK_HIDE_BATCH_MAX_ITEMS = 50;
+const BULK_HIDE_BATCH_MAX_URL_LEN = 2500;
+
+function formatPostgrestInValue(raw) {
+  const escaped = String(raw).replace(/\\/g, '\\\\').replace(/"/g, '\\"');
+  return encodeURIComponent(`"${escaped}"`);
 }
 
 async function handleLeaderboardBulkHide(config, body) {
@@ -827,29 +871,59 @@ async function handleLeaderboardBulkHide(config, body) {
     return jsonResponse({ error: 'invalid-board' }, 400);
   }
   const rawList = Array.isArray(body?.nameNorms) ? body.nameNorms : [];
-  const targets = rawList
-    .filter((item) => typeof item === 'string' && item.trim())
-    .map((item) => item.trim())
-    .slice(0, 100);
+  const unique = new Set();
+  for (const item of rawList) {
+    if (typeof item === 'string' && item.trim()) {
+      unique.add(item.trim());
+    }
+  }
+  const targets = Array.from(unique).slice(0, 100);
   if (targets.length === 0) {
     return jsonResponse({ error: 'empty-targets' }, 400);
   }
   const isHidden = typeof body?.isHidden === 'boolean' ? body.isHidden : true;
-  const quoted = targets.map((t) => `"${t.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`).join(',');
   const scope = boardScopeQuery(spec);
-  const res = await supabaseFetch(
-    config,
-    `/rest/v1/${spec.table}?${scope ? `${scope}&` : ''}name_norm=in.(${encodeURIComponent(quoted)})`,
-    {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ is_hidden: isHidden }),
-    },
-  );
-  if (!res.ok) {
-    throw new Error(`Supabase bulk hide failed: ${res.status}`);
+  const batches = [];
+  let current = [];
+  let currentLen = 0;
+  for (const target of targets) {
+    const encodedVal = formatPostgrestInValue(target);
+    if (
+      current.length > 0 &&
+      (current.length >= BULK_HIDE_BATCH_MAX_ITEMS ||
+        currentLen + encodedVal.length + 1 > BULK_HIDE_BATCH_MAX_URL_LEN)
+    ) {
+      batches.push(current);
+      current = [];
+      currentLen = 0;
+    }
+    current.push(encodedVal);
+    currentLen += encodedVal.length + 1;
   }
-  return jsonResponse({ ok: true, count: targets.length }, 200);
+  if (current.length > 0) batches.push(current);
+
+  let affected = 0;
+  for (const batch of batches) {
+    const res = await supabaseFetch(
+      config,
+      `/rest/v1/${spec.table}?${scope ? `${scope}&` : ''}name_norm=in.(${batch.join(',')})`,
+      {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          Prefer: 'return=representation',
+        },
+        body: JSON.stringify({ is_hidden: isHidden }),
+      },
+    );
+    if (!res.ok) {
+      await cancelResponseBody(res);
+      throw new Error(`Supabase bulk hide failed: ${res.status}`);
+    }
+    const rows = await readJsonSafe(res);
+    affected += Array.isArray(rows) ? rows.length : 0;
+  }
+  return jsonResponse({ ok: true, count: affected }, 200);
 }
 
 async function handleLeaderboardScan(config, body) {
@@ -957,6 +1031,7 @@ async function handleBannedWordBulkAdd(config, body) {
     }
     throw new Error(`Supabase banned word bulk upsert failed: ${res.status}`);
   }
+  await cancelResponseBody(res);
   invalidateBannedWordsCache();
   return jsonResponse({ ok: true, count: list.length }, 200);
 }
@@ -970,8 +1045,10 @@ async function handleBannedWordDelete(config, body) {
     { method: 'DELETE' },
   );
   if (!res.ok) {
+    await cancelResponseBody(res);
     throw new Error(`Supabase banned word delete failed: ${res.status}`);
   }
+  await cancelResponseBody(res);
   invalidateBannedWordsCache();
   return jsonResponse({ ok: true }, 200);
 }
@@ -997,33 +1074,65 @@ async function handleBannedWordTest(config, body) {
   );
 }
 
-async function persistSiteConfig(config, nextConfig) {
-  const updatedAt = new Date().toISOString();
-  const res = await supabaseFetch(config, '/rest/v1/site_config?on_conflict=key', {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Prefer: 'resolution=merge-duplicates,return=representation',
-    },
-    body: JSON.stringify({
-      key: SITE_CONFIG_KEY,
-      value: nextConfig,
-      updated_at: updatedAt,
-    }),
-  });
+const MAX_SITE_CONFIG_RETRIES = 3;
+
+async function persistSiteConfigOptimistic(config, nextConfig, expectedUpdatedAt) {
+  const prevMs = expectedUpdatedAt ? Date.parse(expectedUpdatedAt) : NaN;
+  const nextMs = Number.isFinite(prevMs) ? Math.max(Date.now(), prevMs + 1) : Date.now();
+  const updatedAt = new Date(nextMs).toISOString();
+
+  let res;
+  if (expectedUpdatedAt) {
+    res = await supabaseFetch(
+      config,
+      `/rest/v1/site_config?key=eq.${encodeURIComponent(SITE_CONFIG_KEY)}&updated_at=eq.${encodeURIComponent(expectedUpdatedAt)}`,
+      {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          Prefer: 'return=representation',
+        },
+        body: JSON.stringify({
+          value: nextConfig,
+          updated_at: updatedAt,
+        }),
+      },
+    );
+  } else {
+    res = await supabaseFetch(config, '/rest/v1/site_config', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Prefer: 'return=representation',
+      },
+      body: JSON.stringify({
+        key: SITE_CONFIG_KEY,
+        value: nextConfig,
+        updated_at: updatedAt,
+      }),
+    });
+  }
+
   if (!res.ok) {
     const err = await readJsonSafe(res);
     if (isMissingTableError(res.status, err)) {
-      return { missingTable: true };
+      return { missingTable: true, conflict: false };
+    }
+    if (!expectedUpdatedAt && (res.status === 409 || String(err?.code ?? '') === '23505')) {
+      return { missingTable: false, conflict: true };
     }
     throw new Error(`Supabase site_config save failed: ${res.status}`);
   }
   const rows = await readJsonSafe(res);
   const saved = Array.isArray(rows) ? rows[0] : null;
-  const finalConfig = saved ? sanitizeSiteConfig(saved.value) : nextConfig;
+  if (!saved) {
+    return { missingTable: false, conflict: true };
+  }
+  const finalConfig = sanitizeSiteConfig(saved.value);
   updateNewYearShowCache(finalConfig.newYearShow);
   return {
     missingTable: false,
+    conflict: false,
     config: finalConfig,
     updatedAt: saved?.updated_at ? String(saved.updated_at) : updatedAt,
   };
@@ -1034,9 +1143,16 @@ async function handleSiteConfigSave(config, body) {
   if (!rawConfig || typeof rawConfig !== 'object' || Array.isArray(rawConfig)) {
     return jsonResponse({ error: 'invalid-config' }, 400);
   }
-  const nextConfig = sanitizeSiteConfig(rawConfig);
-  const latest = await fetchSiteConfigFromDb(config);
-  if (latest.tableReady) {
+  const baseNextConfig = sanitizeSiteConfig(rawConfig);
+  for (let attempt = 0; attempt < MAX_SITE_CONFIG_RETRIES; attempt += 1) {
+    const latest = await fetchSiteConfigFromDb(config);
+    if (!latest.tableReady) {
+      return jsonResponse({ error: 'table-missing', table: 'site_config' }, 503);
+    }
+    const nextConfig = {
+      ...baseNextConfig,
+      newYearShow: { ...baseNextConfig.newYearShow },
+    };
     const dbShow = latest.config.newYearShow;
     if (
       dbShow.runId === nextConfig.newYearShow.runId &&
@@ -1044,50 +1160,55 @@ async function handleSiteConfigSave(config, body) {
       (nextConfig.newYearShow.peakPresence === null ||
         dbShow.peakPresence > nextConfig.newYearShow.peakPresence)
     ) {
-      nextConfig.newYearShow = {
-        ...nextConfig.newYearShow,
-        peakPresence: dbShow.peakPresence,
-      };
+      nextConfig.newYearShow.peakPresence = dbShow.peakPresence;
+    }
+    const saved = await persistSiteConfigOptimistic(config, nextConfig, latest.updatedAt);
+    if (saved.missingTable) {
+      return jsonResponse({ error: 'table-missing', table: 'site_config' }, 503);
+    }
+    if (!saved.conflict) {
+      return jsonResponse({ config: saved.config, updatedAt: saved.updatedAt }, 200);
     }
   }
-  const saved = await persistSiteConfig(config, nextConfig);
-  if (saved.missingTable) {
-    return jsonResponse({ error: 'table-missing', table: 'site_config' }, 503);
-  }
-  return jsonResponse({ config: saved.config, updatedAt: saved.updatedAt }, 200);
+  return jsonResponse({ error: 'config-conflict' }, 409);
 }
 
 async function handleNewYearShowAction(config, mode) {
-  const latest = await fetchSiteConfigFromDb(config);
-  if (!latest.tableReady) {
-    return jsonResponse({ error: 'table-missing', table: 'site_config' }, 503);
+  for (let attempt = 0; attempt < MAX_SITE_CONFIG_RETRIES; attempt += 1) {
+    const latest = await fetchSiteConfigFromDb(config);
+    if (!latest.tableReady) {
+      return jsonResponse({ error: 'table-missing', table: 'site_config' }, 503);
+    }
+    const serverNowMs = Date.now();
+    const prevRunId = latest.config.newYearShow?.runId ?? 0;
+    const nextRunId = Math.max(prevRunId + 1, serverNowMs);
+    const nextTriggerAtMs =
+      mode === 'triggerNextMinute' ? computeNextMinuteTriggerMs(serverNowMs) : null;
+    const nextConfig = sanitizeSiteConfig({
+      ...latest.config,
+      newYearShow: {
+        triggerAtMs: nextTriggerAtMs,
+        runId: nextRunId,
+        peakPresence: null,
+      },
+    });
+    const saved = await persistSiteConfigOptimistic(config, nextConfig, latest.updatedAt);
+    if (saved.missingTable) {
+      return jsonResponse({ error: 'table-missing', table: 'site_config' }, 503);
+    }
+    if (!saved.conflict) {
+      return jsonResponse(
+        {
+          config: saved.config,
+          updatedAt: saved.updatedAt,
+          serverNowMs,
+          leadMs: nextTriggerAtMs !== null ? Math.max(0, nextTriggerAtMs - serverNowMs) : null,
+        },
+        200,
+      );
+    }
   }
-  const serverNowMs = Date.now();
-  const prevRunId = latest.config.newYearShow?.runId ?? 0;
-  const nextRunId = Math.max(prevRunId + 1, serverNowMs);
-  const nextTriggerAtMs =
-    mode === 'triggerNextMinute' ? computeNextMinuteTriggerMs(serverNowMs) : null;
-  const nextConfig = sanitizeSiteConfig({
-    ...latest.config,
-    newYearShow: {
-      triggerAtMs: nextTriggerAtMs,
-      runId: nextRunId,
-      peakPresence: null,
-    },
-  });
-  const saved = await persistSiteConfig(config, nextConfig);
-  if (saved.missingTable) {
-    return jsonResponse({ error: 'table-missing', table: 'site_config' }, 503);
-  }
-  return jsonResponse(
-    {
-      config: saved.config,
-      updatedAt: saved.updatedAt,
-      serverNowMs,
-      leadMs: nextTriggerAtMs !== null ? Math.max(0, nextTriggerAtMs - serverNowMs) : null,
-    },
-    200,
-  );
+  return jsonResponse({ error: 'config-conflict' }, 409);
 }
 
 export async function handleAdminRequest(request, env, options) {
@@ -1112,9 +1233,17 @@ export async function handleAdminRequest(request, env, options) {
     return jsonResponse({ error: 'admin-unconfigured' }, 503);
   }
 
+  // 先校验凭证基本格式，缺失或格式非法时不扣减限流桶（防止无头探测锁定 unknown 共享桶）
+  const providedToken = extractAdminToken(request);
+  if (!providedToken || /\s/.test(providedToken)) {
+    return jsonResponse({ error: 'unauthorized' }, 401);
+  }
+
   const clientIp = getClientIp(request, options);
-  // 鉴权前先预占额度，避免并发请求在 verifyAdminToken 的异步窗口内绕过失败限流
-  const authRate = adminAuthFailLimiter.consume(clientIp);
+  const authLimiter =
+    clientIp === 'unknown' ? adminUnknownAuthFailLimiter : adminAuthFailLimiter;
+  // 鉴权前先预占额度，避免并发请求在 verifySecretToken 的异步窗口内绕过失败限流
+  const authRate = authLimiter.consume(clientIp);
   if (!authRate.allowed) {
     return jsonResponse(
       { error: 'rate-limited', retryAfter: authRate.retryAfter },
@@ -1123,12 +1252,11 @@ export async function handleAdminRequest(request, env, options) {
     );
   }
 
-  const providedToken = extractAdminToken(request);
   const valid = await verifySecretToken(providedToken, adminToken);
   if (!valid) {
     return jsonResponse({ error: 'unauthorized' }, 401);
   }
-  adminAuthFailLimiter.reset(clientIp);
+  authLimiter.reset(clientIp);
 
   const config = getSupabaseConfig(env);
 

@@ -15,6 +15,7 @@ import {
 import { normalizePlayerKey, validatePlayerName } from './playerNameGuard.js';
 import { normalizeForServerWordFilter } from './serverWordFilter.js';
 import {
+  cancelResponseBody,
   getClientIp,
   getSupabaseConfig,
   jsonResponse,
@@ -62,7 +63,7 @@ async function fetchTopEntries(config, difficulty) {
     const errBody = await readJsonSafe(res);
     throw createUpstreamError('Supabase sweeper top query failed', res, errBody);
   }
-  const rows = await res.json();
+  const rows = await readJsonSafe(res);
   return Array.isArray(rows) ? rows.map(mapRow) : [];
 }
 
@@ -74,7 +75,10 @@ async function fetchPlayerRow(config, difficulty, nameNorm) {
     `&name_norm=eq.${encodeURIComponent(nameNorm)}` +
     `&limit=1`;
   const rowRes = await supabaseFetch(config, rowQuery);
-  if (!rowRes.ok) return null;
+  if (!rowRes.ok) {
+    await cancelResponseBody(rowRes);
+    return null;
+  }
 
   const rows = await readJsonSafe(rowRes);
   const row = Array.isArray(rows) ? rows[0] : null;
@@ -110,6 +114,8 @@ async function resolvePlayerStanding(config, difficulty, nameNorm, entries, pref
           ? LEADERBOARD_MAX_EXACT_RANK + 1
           : aheadRows.length + 1;
     }
+  } else {
+    await cancelResponseBody(aheadRes);
   }
   return {
     displayName: String(row.display_name ?? ''),
@@ -224,7 +230,7 @@ export async function handleSweeperLeaderboardRequest(request, env, options) {
       throw createUpstreamError('Supabase sweeper RPC failed', rpcRes, errBody);
     }
 
-    const rpcRows = await rpcRes.json();
+    const rpcRows = await readJsonSafe(rpcRes);
     const row = Array.isArray(rpcRows) ? rpcRows[0] : rpcRows;
     const entries = await fetchTopEntries(config, difficulty);
 

@@ -23,12 +23,11 @@ export function matchBannedWords(displayName, bannedWords, normalizeFn = normali
     const word = cleanWord(item.word);
     if (!word) continue;
     const compactWord = normalizeFn(word);
-    if (!compactWord) continue;
     if (item.exactOnly) {
-      if (compact === compactWord || normalizedKey === word) {
+      if ((compactWord && compact === compactWord) || normalizedKey === word) {
         matched.push({ word: item.word, category: item.category, exactOnly: true });
       }
-    } else if (compact.includes(compactWord) || normalizedKey.includes(word)) {
+    } else if ((compactWord && compact.includes(compactWord)) || normalizedKey.includes(word)) {
       matched.push({ word: item.word, category: item.category, exactOnly: false });
     }
   }

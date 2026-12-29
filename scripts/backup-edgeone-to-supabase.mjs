@@ -37,6 +37,8 @@ function parseOptions(argv) {
     noPrune: args.has('--no-prune') || isTruthyEnv(process.env.BACKUP_NO_PRUNE),
     allowEmptyPrune:
       args.has('--allow-empty-prune') || isTruthyEnv(process.env.BACKUP_ALLOW_EMPTY_PRUNE),
+    allowMassPrune:
+      args.has('--allow-mass-prune') || isTruthyEnv(process.env.BACKUP_ALLOW_MASS_PRUNE),
   };
 }
 

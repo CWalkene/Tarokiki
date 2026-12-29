@@ -109,6 +109,33 @@ export function hasJsonContentType(request) {
   return mimeType === 'application/json';
 }
 
+const MISSING_IP_WARN_INTERVAL_MS = 10 * 60 * 1000;
+const lastMissingIpWarnAt = {
+  edgeone: 0,
+  cloudflare: 0,
+};
+let lastPartialPgWarnAt = 0;
+
+const responseTimers = new WeakMap();
+
+export function clearResponseTimeout(res) {
+  if (!res || typeof res !== 'object') return;
+  const timer = responseTimers.get(res);
+  if (timer !== undefined) {
+    clearTimeout(timer);
+    responseTimers.delete(res);
+  }
+}
+
+export async function cancelResponseBody(res) {
+  clearResponseTimeout(res);
+  try {
+    await res?.body?.cancel?.();
+  } catch {
+    // 忽略连接已关闭时的取消异常
+  }
+}
+
 export function getClientIp(request, options = {}) {
   const headers = request?.headers;
   if (!headers) return 'unknown';
@@ -127,6 +154,16 @@ export function getClientIp(request, options = {}) {
     const ip = typeof raw === 'string' ? raw.trim() : '';
     if (ip) {
       return ip.toLowerCase() === 'unknown' ? 'unknown' : ip.slice(0, 64);
+    }
+  }
+  if (platform === 'edgeone' || platform === 'cloudflare') {
+    const now = Date.now();
+    if (now - lastMissingIpWarnAt[platform] >= MISSING_IP_WARN_INTERVAL_MS) {
+      lastMissingIpWarnAt[platform] = now;
+      const expectedHeader = platform === 'edgeone' ? 'EO-Connecting-IP' : 'CF-Connecting-IP';
+      console.warn(
+        `[supabaseClient] Missing ${expectedHeader} header on platform="${platform}"; falling back to "unknown" rate-limit bucket.`,
+      );
     }
   }
   return 'unknown';
@@ -263,6 +300,15 @@ export function getSupabaseConfig(env) {
   if (pgUrl && pgSecret) {
     return { url: pgUrl, secretKey: pgSecret, provider: 'edgeone' };
   }
+  if ((pgUrl && !pgSecret) || (!pgUrl && pgSecret)) {
+    const now = Date.now();
+    if (now - lastPartialPgWarnAt >= MISSING_IP_WARN_INTERVAL_MS) {
+      lastPartialPgWarnAt = now;
+      console.warn(
+        '[supabaseClient] Only one of TAROKIKI_PG_URL / TAROKIKI_PG_SECRET_KEY is configured; ignoring incomplete EdgeOne PG config.',
+      );
+    }
+  }
 
   const supabaseUrl = normalizeRestBaseUrl(resolveEnvValue(env, 'SUPABASE_URL'));
   const supabaseSecret =
@@ -293,13 +339,17 @@ export async function supabaseFetch(config, path, init = {}) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), UPSTREAM_TIMEOUT_MS);
   try {
-    return await fetch(`${config.url}${path}`, {
+    const res = await fetch(`${config.url}${path}`, {
       ...init,
       headers: buildSupabaseHeaders(config.secretKey, init.headers),
       signal: controller.signal,
     });
-  } finally {
+    // 保留定时器覆盖响应体读取全链路，由 readJsonSafe / cancelResponseBody / clearResponseTimeout 负责释放
+    responseTimers.set(res, timer);
+    return res;
+  } catch (err) {
     clearTimeout(timer);
+    throw err;
   }
 }
 
@@ -308,6 +358,8 @@ export async function readJsonSafe(res) {
     return await res.json();
   } catch {
     return null;
+  } finally {
+    clearResponseTimeout(res);
   }
 }
 

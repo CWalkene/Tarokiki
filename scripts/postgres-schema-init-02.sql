@@ -197,18 +197,22 @@ BEGIN
     WHERE ml.name_norm = p_old_norm
     RETURNING * INTO v_new;
   ELSE
-    DELETE FROM public.merge_leaderboard AS ml
-    WHERE ml.name_norm = p_old_norm;
+    BEGIN
+      DELETE FROM public.merge_leaderboard AS ml
+      WHERE ml.name_norm = p_old_norm;
 
-    INSERT INTO public.merge_leaderboard (name_norm, display_name, score, is_hidden, updated_at)
-    VALUES (
-      p_new_norm,
-      p_new_display_name,
-      COALESCE(p_score, v_old.score),
-      COALESCE(p_is_hidden, v_old.is_hidden),
-      v_old.updated_at
-    )
-    RETURNING * INTO v_new;
+      INSERT INTO public.merge_leaderboard (name_norm, display_name, score, is_hidden, updated_at)
+      VALUES (
+        p_new_norm,
+        p_new_display_name,
+        COALESCE(p_score, v_old.score),
+        COALESCE(p_is_hidden, v_old.is_hidden),
+        v_old.updated_at
+      )
+      RETURNING * INTO v_new;
+    EXCEPTION WHEN unique_violation THEN
+      RAISE EXCEPTION 'NAME_CONFLICT';
+    END;
   END IF;
 
   RETURN QUERY SELECT v_new.name_norm, v_new.display_name, v_new.score, v_new.is_hidden, v_new.updated_at;
@@ -281,19 +285,23 @@ BEGIN
     WHERE sl.difficulty = p_difficulty AND sl.name_norm = p_old_norm
     RETURNING * INTO v_new;
   ELSE
-    DELETE FROM public.sweeper_leaderboard AS sl
-    WHERE sl.difficulty = p_difficulty AND sl.name_norm = p_old_norm;
+    BEGIN
+      DELETE FROM public.sweeper_leaderboard AS sl
+      WHERE sl.difficulty = p_difficulty AND sl.name_norm = p_old_norm;
 
-    INSERT INTO public.sweeper_leaderboard (difficulty, name_norm, display_name, elapsed_seconds, is_hidden, updated_at)
-    VALUES (
-      p_difficulty,
-      p_new_norm,
-      p_new_display_name,
-      COALESCE(p_elapsed_seconds, v_old.elapsed_seconds),
-      COALESCE(p_is_hidden, v_old.is_hidden),
-      v_old.updated_at
-    )
-    RETURNING * INTO v_new;
+      INSERT INTO public.sweeper_leaderboard (difficulty, name_norm, display_name, elapsed_seconds, is_hidden, updated_at)
+      VALUES (
+        p_difficulty,
+        p_new_norm,
+        p_new_display_name,
+        COALESCE(p_elapsed_seconds, v_old.elapsed_seconds),
+        COALESCE(p_is_hidden, v_old.is_hidden),
+        v_old.updated_at
+      )
+      RETURNING * INTO v_new;
+    EXCEPTION WHEN unique_violation THEN
+      RAISE EXCEPTION 'NAME_CONFLICT';
+    END;
   END IF;
 
   RETURN QUERY

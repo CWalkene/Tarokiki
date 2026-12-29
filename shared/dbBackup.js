@@ -14,11 +14,14 @@ const HTTP_REQUEST_TIMEOUT_MS = 8000;
 const HTTP_DEADLINE_MS = 22000;
 const HTTP_MAX_RETRIES = 2;
 const PAGE_SIZE = 500;
+const MAX_BACKUP_ROWS = 100000;
 const UPSERT_BATCH_SIZE = 500;
 const DELETE_BATCH_MAX_ITEMS = 50;
 const DELETE_BATCH_MAX_URL_LEN = 3000;
 const DELETE_CONCURRENCY = 5;
 const MAX_RETRIES = 3;
+const MASS_PRUNE_MIN_TARGET_ROWS = 20;
+const MASS_PRUNE_MAX_RATIO = 0.5;
 
 const ALLOWED_METHODS_HEADERS = {
   Allow: 'POST',
@@ -31,6 +34,12 @@ const VALID_MODES = new Set(['mirror', 'merge']);
 const backupAuthFailLimiter = createSlidingWindowLimiter({
   maxRequests: 5,
   windowMs: 10 * 60 * 1000,
+});
+// 平台 IP 头缺失落入 'unknown' 时使用独立桶，避免未授权探测锁定真实定时备份
+const backupUnknownAuthFailLimiter = createSlidingWindowLimiter({
+  maxRequests: 20,
+  windowMs: 10 * 60 * 1000,
+  maxEntries: 4,
 });
 
 const TABLES = [
@@ -222,6 +231,9 @@ async function fetchAllRows(config, table, selectCols, options) {
     }
     for (const row of batch) {
       rows.push(row);
+    }
+    if (rows.length > MAX_BACKUP_ROWS) {
+      throw new Error(`${config.label} 读取表 ${table.name} 超过防御上限（${MAX_BACKUP_ROWS} 行）`);
     }
     if (batch.length < PAGE_SIZE) {
       break;
@@ -495,6 +507,15 @@ async function deleteStaleRows(target, table, staleRows, options) {
   return deleted;
 }
 
+function getComparableDbKey(rawUrl) {
+  try {
+    const parsed = new URL(rawUrl);
+    return `${parsed.origin}${parsed.pathname.replace(/\/+$/, '')}`;
+  } catch {
+    return String(rawUrl ?? '').replace(/\/+$/, '');
+  }
+}
+
 export function getBackupConfigs(env, direction = 'edgeone-to-supabase') {
   const edgeoneUrl = normalizeRestBaseUrl(resolveEnvValue(env, 'TAROKIKI_PG_URL'));
   const edgeoneKey = resolveEnvValue(env, 'TAROKIKI_PG_SECRET_KEY');
@@ -513,7 +534,7 @@ export function getBackupConfigs(env, direction = 'edgeone-to-supabase') {
     return { ok: false, error: 'backup-env-missing', missing };
   }
 
-  if (edgeoneUrl === supabaseUrl) {
+  if (getComparableDbKey(edgeoneUrl) === getComparableDbKey(supabaseUrl)) {
     return { ok: false, error: 'backup-same-database' };
   }
 
@@ -550,18 +571,34 @@ async function mirrorTable(source, target, table, options) {
     ? []
     : targetRows.filter((row) => !sourceKeySet.has(makeKey(row, table.pk)));
 
-  const guardTriggered =
+  const emptyGuardTriggered =
     !options.noPrune &&
     sourceRows.length === 0 &&
     targetRows.length > 0 &&
     !options.allowEmptyPrune;
 
-  if (guardTriggered) {
+  const ratioGuardTriggered =
+    !emptyGuardTriggered &&
+    !options.noPrune &&
+    !options.allowMassPrune &&
+    targetRows.length >= MASS_PRUNE_MIN_TARGET_ROWS &&
+    staleRows.length / targetRows.length > MASS_PRUNE_MAX_RATIO;
+
+  const guardTriggered = emptyGuardTriggered || ratioGuardTriggered;
+
+  if (emptyGuardTriggered) {
     onLog?.(
       `[backup] 安全保护：源表 public.${table.name} 为空但目标表存在 ${targetRows.length} 行，跳过清理`,
       'warn',
     );
+  } else if (ratioGuardTriggered) {
+    onLog?.(
+      `[backup] 安全保护：目标表 public.${table.name} 拟清理 ${staleRows.length}/${targetRows.length} 行（超过 50%），跳过清理`,
+      'warn',
+    );
   }
+
+  const guardLabel = emptyGuardTriggered ? '清空保护' : '大比例删除保护';
 
   if (options.dryRun) {
     return {
@@ -572,15 +609,14 @@ async function mirrorTable(source, target, table, options) {
       pruned: 0,
       elapsedMs: Date.now() - tableStart,
       note: guardTriggered
-        ? `dry-run（拟更新 ${toUpsert.length}，无变更 ${unchanged}，跳过清空保护）`
+        ? `dry-run（拟更新 ${toUpsert.length}，无变更 ${unchanged}，跳过${guardLabel}）`
         : `dry-run（拟更新 ${toUpsert.length}，无变更 ${unchanged}，拟清理 ${staleRows.length}）`,
     };
   }
 
-  const [upserted, pruned] = await Promise.all([
-    upsertRows(target, table, toUpsert, options),
-    guardTriggered ? Promise.resolve(0) : deleteStaleRows(target, table, staleRows, options),
-  ]);
+  // 先 upsert 再 delete，避免写入失败时提前删除目标表已有数据
+  const upserted = await upsertRows(target, table, toUpsert, options);
+  const pruned = guardTriggered ? 0 : await deleteStaleRows(target, table, staleRows, options);
 
   return {
     name: table.name,
@@ -589,7 +625,7 @@ async function mirrorTable(source, target, table, options) {
     unchanged,
     pruned,
     elapsedMs: Date.now() - tableStart,
-    note: guardTriggered ? '已同步（跳过清空保护）' : '成功',
+    note: guardTriggered ? `已同步（跳过${guardLabel}）` : '成功',
   };
 }
 
@@ -679,6 +715,7 @@ export async function runEdgeOneToSupabaseBackup(env, options = {}) {
     dryRun: Boolean(options.dryRun),
     noPrune: mode === 'merge' ? true : Boolean(options.noPrune),
     allowEmptyPrune: Boolean(options.allowEmptyPrune),
+    allowMassPrune: Boolean(options.allowMassPrune),
     timeoutMs: Number(options.timeoutMs) > 0 ? Number(options.timeoutMs) : DEFAULT_TIMEOUT_MS,
     deadlineAt:
       Number(options.deadlineMs) > 0 ? startedAt + Number(options.deadlineMs) : Number.POSITIVE_INFINITY,
@@ -691,21 +728,20 @@ export async function runEdgeOneToSupabaseBackup(env, options = {}) {
     'info',
   );
 
-  const tables = await Promise.all(
-    TABLES.map(async (table) => {
-      const result =
-        mode === 'merge'
-          ? await mergeTable(cfg.source, cfg.target, table, normalizedOptions)
-          : await mirrorTable(cfg.source, cfg.target, table, normalizedOptions);
-      normalizedOptions.onLog?.(
-        mode === 'merge'
-          ? `[backup] public.${result.name}: source=${result.sourceCount}, target=${result.targetCount}, inserted=${result.inserted}, updated=${result.updated}, elapsed=${result.elapsedMs}ms (${result.note})`
-          : `[backup] public.${result.name}: source=${result.sourceCount}, upserted=${result.upserted}, unchanged=${result.unchanged}, pruned=${result.pruned}, elapsed=${result.elapsedMs}ms (${result.note})`,
-        'info',
-      );
-      return result;
-    }),
-  );
+  const tables = [];
+  for (const table of TABLES) {
+    const result =
+      mode === 'merge'
+        ? await mergeTable(cfg.source, cfg.target, table, normalizedOptions)
+        : await mirrorTable(cfg.source, cfg.target, table, normalizedOptions);
+    normalizedOptions.onLog?.(
+      mode === 'merge'
+        ? `[backup] public.${result.name}: source=${result.sourceCount}, target=${result.targetCount}, inserted=${result.inserted}, updated=${result.updated}, elapsed=${result.elapsedMs}ms (${result.note})`
+        : `[backup] public.${result.name}: source=${result.sourceCount}, upserted=${result.upserted}, unchanged=${result.unchanged}, pruned=${result.pruned}, elapsed=${result.elapsedMs}ms (${result.note})`,
+      'info',
+    );
+    tables.push(result);
+  }
 
   const summary = {
     ok: true,
@@ -756,8 +792,16 @@ export async function handleDbBackupRequest(request, env, options = {}) {
     return jsonResponse({ error: 'backup-unconfigured' }, 503);
   }
 
+  // 先校验 Authorization 头基本格式，缺失或格式非法时不扣减限流桶（防止无头探测锁定 unknown 共享桶）
+  const providedToken = extractBearerToken(request);
+  if (!providedToken || /\s/.test(providedToken)) {
+    return jsonResponse({ error: 'unauthorized' }, 401);
+  }
+
   const clientIp = getClientIp(request, options);
-  const authRate = backupAuthFailLimiter.consume(clientIp);
+  const authLimiter =
+    clientIp === 'unknown' ? backupUnknownAuthFailLimiter : backupAuthFailLimiter;
+  const authRate = authLimiter.consume(clientIp);
   if (!authRate.allowed) {
     return jsonResponse(
       { error: 'rate-limited', retryAfter: authRate.retryAfter },
@@ -766,12 +810,11 @@ export async function handleDbBackupRequest(request, env, options = {}) {
     );
   }
 
-  const providedToken = extractBearerToken(request);
   const valid = await verifySecretToken(providedToken, expectedSecret);
   if (!valid) {
     return jsonResponse({ error: 'unauthorized' }, 401);
   }
-  backupAuthFailLimiter.reset(clientIp);
+  authLimiter.reset(clientIp);
 
   // 故障切换期间主库不在 EdgeOne 时自动拒绝镜像备份，防止旧数据反向覆盖备用库
   const activeDb = getSupabaseConfig(env);
@@ -795,8 +838,9 @@ export async function handleDbBackupRequest(request, env, options = {}) {
       mode: 'mirror',
       dryRun: reqOpts.dryRun,
       noPrune: reqOpts.noPrune,
-      // HTTP 入口禁止通过远端参数清空备份库
+      // HTTP 入口禁止通过远端参数清空备份库或绕过大比例删除熔断
       allowEmptyPrune: false,
+      allowMassPrune: false,
       timeoutMs: HTTP_REQUEST_TIMEOUT_MS,
       deadlineMs: HTTP_DEADLINE_MS,
       maxRetries: HTTP_MAX_RETRIES,
@@ -808,14 +852,13 @@ export async function handleDbBackupRequest(request, env, options = {}) {
   } catch (err) {
     console.error('[db-backup]', err);
     if (err?.code === 'backup-env-missing' || err?.code === 'backup-same-database') {
-      return jsonResponse({ ok: false, error: err.code, message: err.message }, 503);
+      return jsonResponse({ ok: false, error: err.code }, 503);
     }
     const status = err?.code === 'backup-timeout' ? 504 : 502;
     return jsonResponse(
       {
         ok: false,
         error: err?.code === 'backup-timeout' ? 'backup-timeout' : 'backup-failed',
-        message: err?.message ? String(err.message).slice(0, 240) : 'backup failed',
       },
       status,
     );

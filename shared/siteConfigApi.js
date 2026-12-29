@@ -32,9 +32,12 @@ const showStateCache = {
   value: null,
   fetchedAt: 0,
   inFlight: null,
+  version: 0,
 };
 
 export function updateNewYearShowCache(nextShow) {
+  showStateCache.version += 1;
+  showStateCache.inFlight = null;
   if (!nextShow || typeof nextShow !== 'object') {
     showStateCache.value = null;
     showStateCache.fetchedAt = 0;
@@ -63,15 +66,22 @@ export async function fetchNewYearShowCached(config) {
     return showStateCache.value;
   }
   if (!showStateCache.inFlight) {
-    showStateCache.inFlight = fetchSiteConfigFromDb(config)
+    const reqVersion = showStateCache.version;
+    const requestPromise = fetchSiteConfigFromDb(config)
       .then((result) => {
-        showStateCache.value = result.config.newYearShow;
-        showStateCache.fetchedAt = Date.now();
-        return result.config.newYearShow;
+        if (showStateCache.version === reqVersion) {
+          showStateCache.value = result.config.newYearShow;
+          showStateCache.fetchedAt = Date.now();
+          return result.config.newYearShow;
+        }
+        return showStateCache.value ?? result.config.newYearShow;
       })
       .finally(() => {
-        showStateCache.inFlight = null;
+        if (showStateCache.inFlight === requestPromise) {
+          showStateCache.inFlight = null;
+        }
       });
+    showStateCache.inFlight = requestPromise;
   }
   return showStateCache.inFlight;
 }
