@@ -16,7 +16,7 @@
    - 在 EdgeOne Makers 项目环境变量中，临时移除或重命名 `TAROKIKI_PG_URL`、`TAROKIKI_PG_SECRET_KEY`（如加上 `_DISABLED` 后缀）。
    - 保留 `SUPABASE_URL`、`SUPABASE_SECRET_KEY`，保存并重新部署。
 3. **验证切换成功**
-   - 打开 `/admin`，确认顶栏徽章显示 **`Supabase`**，4 张表读写正常。
+   - 打开 `/admin`，确认顶栏徽章显示 **`Supabase`**，5 张核心表（含 `pinball_leaderboard`）读写正常。
 4. **记录大致切换时间点**，方便后续复核。
 
 ---
@@ -27,9 +27,10 @@
 
 ### 1. 检查 EdgeOne 数据库状态
 - 确认 EdgeOne 实例可正常查询。
-- 若是全新/重建实例，因 EdgeOne SQL 控制台单次执行限制 10,000 字符，请按顺序执行 2 个幂等分片（索引见 [scripts/postgres-schema-init.sql](../scripts/postgres-schema-init.sql)）：
-  1. [scripts/postgres-schema-init-01.sql](../scripts/postgres-schema-init-01.sql)（5 张核心表、索引、RLS、权限与状态/心跳/峰值 RPC）
-  2. [scripts/postgres-schema-init-02.sql](../scripts/postgres-schema-init-02.sql)（排行榜提交与管理后台原子改名 RPC）
+- 若是全新/重建实例，因 EdgeOne SQL 控制台单次执行限制 10,000 字符，请按顺序执行 3 个幂等脚本（索引见 [scripts/postgres-schema-init.sql](../scripts/postgres-schema-init.sql)）：
+  1. [scripts/postgres-schema-init-01.sql](../scripts/postgres-schema-init-01.sql)（基础 5 张表、索引、RLS、权限与状态/心跳/峰值 RPC）
+  2. [scripts/postgres-schema-init-02.sql](../scripts/postgres-schema-init-02.sql)（合成芋圆子与扫雷排行榜提交及管理后台原子改名 RPC）
+  3. [scripts/pinball-migration.sql](../scripts/pinball-migration.sql)（菲比弹球排行榜表、提交/改名 RPC 及升级版 `admin_get_status`）
 
 ### 2. 执行无损合并回迁
 
@@ -58,9 +59,10 @@ node scripts/backup-edgeone-to-supabase.mjs --direction=supabase-to-edgeone --mo
 Remove-Item Env:TAROKIKI_PG_URL, Env:TAROKIKI_PG_SECRET_KEY, Env:SUPABASE_URL, Env:SUPABASE_SECRET_KEY -ErrorAction SilentlyContinue
 ```
 
-### 合并规则说明（`--mode=merge`）
+### 合并规则说明（`--mode=merge`，覆盖 5 张核心同步表，不含 `ny_presence`）
 - `public.merge_leaderboard`：保留更高 `score`（同分保留更早 `updated_at`）；`is_hidden` 保守取 `OR`（任一侧隐藏则维持隐藏）。
 - `public.sweeper_leaderboard`：保留更短 `elapsed_seconds`（同耗时保留更早 `updated_at`）；`is_hidden` 保守取 `OR`。
+- `public.pinball_leaderboard`：保留更高 `score`（同分保留更早 `updated_at`）；`is_hidden` 保守取 `OR`。
 - `public.merge_banned_words`：按 `word` 取并集，不覆盖已有词条、不删除。
 - `public.site_config`：按 `updated_at` 保留较新配置。
 
@@ -76,6 +78,6 @@ Remove-Item Env:TAROKIKI_PG_URL, Env:TAROKIKI_PG_SECRET_KEY, Env:SUPABASE_URL, E
 ## 三、切回 EdgeOne 主库并恢复日常备份
 
 1. 在 EdgeOne Makers 环境变量中恢复 `TAROKIKI_PG_URL`、`TAROKIKI_PG_SECRET_KEY`（保留 `SUPABASE_*`），保存并重新部署。
-2. 打开 `/admin`，确认顶栏徽章切回 **`EdgeOne`**，核对 4 张表行数与最新记录。
+2. 打开 `/admin`，确认顶栏徽章切回 **`EdgeOne`**，核对 5 张核心表行数与最新记录。
 3. 在 `cron-job.org` 中先用 `https://tarokiki.cn/api/backup?dryRun=true` 点一次 **Test run**，确认返回 `200 OK` 且 `拟清理` 符合预期（通常为 `0`）。
 4. 将 URL 改回 `https://tarokiki.cn/api/backup`，重新开启 **Enable job**。

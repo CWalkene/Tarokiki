@@ -11,6 +11,7 @@
   "secrets": {
     "required": [
       "ADMIN_TOKEN",
+      "BACKUP_CRON_SECRET",
       "SUPABASE_SECRET_KEY",
       "SUPABASE_URL"
     ]

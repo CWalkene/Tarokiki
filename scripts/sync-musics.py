@@ -15,6 +15,12 @@ AUDIO_DIR = ROOT / "public" / "audio"
 COVERS_DIR = ROOT / "public" / "images" / "covers"
 PLAYLIST_JSON = ROOT / "public" / "playlist.json"
 
+# 由代码单独注入、不写入 public/playlist.json 的独立音频文件（如圣诞限定曲目）
+PRESERVED_AUDIO_FILES = {
+    "we-wish-you-a-merry-christmas-phoebe.mp3",
+    "all-i-want-for-christmas-is-you-phoebe.mp3",
+}
+
 
 TRACK_CATALOG = [
     {
@@ -526,12 +532,42 @@ def replace_audio_dir(staging_dir: Path, audio_dir: Path) -> None:
     suffix = staging_dir.name.removeprefix(".audio-sync-")
     backup_dir = audio_dir.parent / f".audio-backup-{suffix}"
     audio_dir.rename(backup_dir)
+    moved_paths: list[tuple[Path, Path]] = []
     try:
         staging_dir.rename(audio_dir)
+        # 保留非曲库同步的子目录（如 phoebe/ 语音资源）及显式白名单文件（如圣诞限定音频），避免替换目录时误删
+        for entry in backup_dir.iterdir():
+            should_preserve = entry.is_dir() or entry.name in PRESERVED_AUDIO_FILES
+            if not should_preserve:
+                continue
+            target = audio_dir / entry.name
+            if not target.exists():
+                shutil.move(str(entry), str(target))
+                moved_paths.append((entry, target))
     except Exception:
-        if backup_dir.exists() and not audio_dir.exists():
-            backup_dir.rename(audio_dir)
+        for src, dst in reversed(moved_paths):
+            if dst.exists() and not src.exists():
+                try:
+                    shutil.move(str(dst), str(src))
+                except Exception:
+                    pass
+        if backup_dir.exists():
+            if audio_dir.exists() and not staging_dir.exists():
+                try:
+                    audio_dir.rename(staging_dir)
+                except Exception:
+                    pass
+            if not audio_dir.exists():
+                backup_dir.rename(audio_dir)
         raise
+
+    remaining_preserved = [
+        p.name for p in backup_dir.iterdir() if p.is_dir() or p.name in PRESERVED_AUDIO_FILES
+    ]
+    if remaining_preserved:
+        print(f"WARNING: Preserved entries still in backup, kept {backup_dir}: {remaining_preserved}")
+        return
+
     shutil.rmtree(backup_dir, ignore_errors=True)
     if backup_dir.exists():
         print(f"WARNING: Failed to remove backup directory: {backup_dir}")
