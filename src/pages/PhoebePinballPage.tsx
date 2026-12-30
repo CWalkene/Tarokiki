@@ -139,7 +139,9 @@ export const PhoebePinballPage: React.FC = () => {
   const leftPointersRef = useRef<Set<number>>(new Set());
   const rightPointersRef = useRef<Set<number>>(new Set());
   const plungerPointersRef = useRef<Set<number>>(new Set());
-  const canvasPointerRoleRef = useRef<Map<number, 'left' | 'right' | 'plunger'>>(new Map());
+  const canvasPointerRoleRef = useRef<
+    Map<number, { role: 'left' | 'right' | 'plunger'; pointerType: string }>
+  >(new Map());
   const mutedRef = useRef(false);
   const bestScoreRef = useRef(0);
   const isNewRecordRef = useRef(false);
@@ -416,6 +418,44 @@ export const PhoebePinballPage: React.FC = () => {
     [syncInputState],
   );
 
+  const releasePointerById = useCallback(
+    (pointerId: number, cancel = false) => {
+      const entry = canvasPointerRoleRef.current.get(pointerId);
+      if (!entry) return;
+      canvasPointerRoleRef.current.delete(pointerId);
+
+      if (entry.role === 'plunger') {
+        if (cancel) {
+          plungerPointersRef.current.delete(pointerId);
+          const stillHeld = plungerKeyRef.current || plungerPointersRef.current.size > 0;
+          if (!stillHeld) {
+            cancelPlungerCharge(worldRef.current);
+          }
+          syncInputState();
+        } else {
+          handlePlungerUp(pointerId);
+        }
+      } else if (entry.role === 'left') {
+        handleSetLeft(false, pointerId);
+      } else {
+        handleSetRight(false, pointerId);
+      }
+    },
+    [handlePlungerUp, handleSetLeft, handleSetRight, syncInputState],
+  );
+
+  const clearTouchPointers = useCallback(() => {
+    const touchIds: number[] = [];
+    canvasPointerRoleRef.current.forEach((entry, pointerId) => {
+      if (entry.pointerType === 'touch') {
+        touchIds.push(pointerId);
+      }
+    });
+    for (const pointerId of touchIds) {
+      releasePointerById(pointerId, true);
+    }
+  }, [releasePointerById]);
+
   const handlePlayZonePointerDown = useCallback(
     (e: React.PointerEvent<HTMLDivElement>) => {
       if (worldRef.current.gameOver || leaderboardOpen) return;
@@ -445,7 +485,9 @@ export const PhoebePinballPage: React.FC = () => {
             ? 'left'
             : 'right';
 
-      canvasPointerRoleRef.current.set(e.pointerId, role);
+      // 若同一 pointerId 上次抬起事件丢失后被复用，先清理旧角色防止集合永久残留
+      releasePointerById(e.pointerId, true);
+      canvasPointerRoleRef.current.set(e.pointerId, { role, pointerType: e.pointerType });
       try {
         e.currentTarget.setPointerCapture(e.pointerId);
       } catch {
@@ -456,33 +498,14 @@ export const PhoebePinballPage: React.FC = () => {
       else if (role === 'left') handleSetLeft(true, e.pointerId);
       else handleSetRight(true, e.pointerId);
     },
-    [handlePlungerDown, handleSetLeft, handleSetRight, leaderboardOpen],
+    [handlePlungerDown, handleSetLeft, handleSetRight, leaderboardOpen, releasePointerById],
   );
 
   const handlePlayZonePointerRelease = useCallback(
     (e: React.PointerEvent<HTMLDivElement>, cancel = false) => {
-      const role = canvasPointerRoleRef.current.get(e.pointerId);
-      if (!role) return;
-      canvasPointerRoleRef.current.delete(e.pointerId);
-
-      if (role === 'plunger') {
-        if (cancel) {
-          plungerPointersRef.current.delete(e.pointerId);
-          const stillHeld = plungerKeyRef.current || plungerPointersRef.current.size > 0;
-          if (!stillHeld) {
-            cancelPlungerCharge(worldRef.current);
-          }
-          syncInputState();
-        } else {
-          handlePlungerUp(e.pointerId);
-        }
-      } else if (role === 'left') {
-        handleSetLeft(false, e.pointerId);
-      } else {
-        handleSetRight(false, e.pointerId);
-      }
+      releasePointerById(e.pointerId, cancel);
     },
-    [handlePlungerUp, handleSetLeft, handleSetRight, syncInputState],
+    [releasePointerById],
   );
 
   const handleNudge = useCallback((dir: 'left' | 'right' | 'up') => {
@@ -504,13 +527,21 @@ export const PhoebePinballPage: React.FC = () => {
 
     const onKeyDown = (e: KeyboardEvent) => {
       if (isInputFocused() || leaderboardOpen) return;
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
       const key = e.key.toLowerCase();
       if (key === 'arrowleft' || key === 'a' || key === 'z' || e.code === 'ShiftLeft') {
         if (!e.repeat) handleSetLeft(true);
         if (key === 'arrowleft') e.preventDefault();
-      } else if (key === 'arrowright' || key === 'd' || key === 'c' || key === '/' || e.code === 'ShiftRight') {
+      } else if (
+        key === 'arrowright' ||
+        key === 'd' ||
+        key === 'c' ||
+        key === '/' ||
+        e.code === 'Slash' ||
+        e.code === 'ShiftRight'
+      ) {
         if (!e.repeat) handleSetRight(true);
-        if (key === 'arrowright' || key === '/') e.preventDefault();
+        if (key === 'arrowright' || key === '/' || e.code === 'Slash') e.preventDefault();
       } else if (key === ' ' || key === 'arrowdown' || key === 's' || key === 'enter') {
         if (worldRef.current.gameOver) return;
         e.preventDefault();
@@ -518,7 +549,7 @@ export const PhoebePinballPage: React.FC = () => {
       } else if (key === 'arrowup' || key === 'w' || key === 'x' || key === '.') {
         e.preventDefault();
         if (!e.repeat) handleNudge('up');
-      } else if (key === 'r' && !e.metaKey && !e.ctrlKey && !e.altKey) {
+      } else if (key === 'r') {
         if (!e.repeat) handleRestart();
       }
     };
@@ -527,10 +558,38 @@ export const PhoebePinballPage: React.FC = () => {
       const key = e.key.toLowerCase();
       if (key === 'arrowleft' || key === 'a' || key === 'z' || e.code === 'ShiftLeft') {
         handleSetLeft(false);
-      } else if (key === 'arrowright' || key === 'd' || key === 'c' || key === '/' || e.code === 'ShiftRight') {
+      } else if (
+        key === 'arrowright' ||
+        key === 'd' ||
+        key === 'c' ||
+        key === '/' ||
+        e.code === 'Slash' ||
+        e.code === 'ShiftRight'
+      ) {
         handleSetRight(false);
       } else if (key === ' ' || key === 'arrowdown' || key === 's' || key === 'enter') {
         handlePlungerUp();
+      }
+    };
+
+    const onWindowPointerUp = (e: PointerEvent) => {
+      releasePointerById(e.pointerId, false);
+    };
+
+    const onWindowPointerCancel = (e: PointerEvent) => {
+      releasePointerById(e.pointerId, true);
+    };
+
+    const onWindowTouchCancel = (e: TouchEvent) => {
+      // Touch.identifier 与 PointerEvent.pointerId 不保证一一对应，仅在无残留触点时清理以避免误断另一指
+      if (e.touches.length === 0) {
+        clearTouchPointers();
+      }
+    };
+
+    const onVisibilityChange = () => {
+      if (document.hidden) {
+        clearAllInputs();
       }
     };
 
@@ -540,13 +599,34 @@ export const PhoebePinballPage: React.FC = () => {
 
     window.addEventListener('keydown', onKeyDown);
     window.addEventListener('keyup', onKeyUp);
+    window.addEventListener('pointerup', onWindowPointerUp, true);
+    window.addEventListener('pointercancel', onWindowPointerCancel, true);
+    window.addEventListener('touchcancel', onWindowTouchCancel, { passive: true });
     window.addEventListener('blur', onBlur);
+    window.addEventListener('pagehide', onBlur);
+    document.addEventListener('visibilitychange', onVisibilityChange);
     return () => {
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
+      window.removeEventListener('pointerup', onWindowPointerUp, true);
+      window.removeEventListener('pointercancel', onWindowPointerCancel, true);
+      window.removeEventListener('touchcancel', onWindowTouchCancel);
       window.removeEventListener('blur', onBlur);
+      window.removeEventListener('pagehide', onBlur);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
     };
-  }, [clearAllInputs, handleNudge, handlePlungerDown, handlePlungerUp, handleRestart, handleSetLeft, handleSetRight, leaderboardOpen]);
+  }, [
+    clearAllInputs,
+    clearTouchPointers,
+    handleNudge,
+    handlePlungerDown,
+    handlePlungerUp,
+    handleRestart,
+    handleSetLeft,
+    handleSetRight,
+    leaderboardOpen,
+    releasePointerById,
+  ]);
 
   const hasComboBadge = hud.combo >= 2;
 
