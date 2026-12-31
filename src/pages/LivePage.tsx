@@ -452,17 +452,26 @@ export const LivePage: React.FC = () => {
       {/* 安可尾声：近期演出预告 */}
       <section className="mt-16 md:mt-20">
         {upcomingConcerts.length === 0 ? (
-          <div className="concert-panel relative overflow-hidden rounded-[2rem] px-8 py-12 text-center md:py-14">
+          <div className="concert-panel relative overflow-hidden rounded-[2rem] px-5 py-12 text-center sm:px-8 md:py-16">
             <div
               aria-hidden="true"
               className="pointer-events-none absolute inset-x-16 top-0 h-px bg-gradient-to-r from-transparent via-[#9ad2ff]/45 to-transparent"
             />
             <StarSparkle size={20} className="twinkle mx-auto text-[#8fd0ff]" />
-            <p className="mt-3 text-xs font-medium tracking-[0.26em] text-[#84c5ff] uppercase">
-              {t.live.nextEncoreEyebrow}
-            </p>
-            <h2 className={`${headingFontClass} mt-2 text-2xl font-medium text-[#f2f8ff] md:text-3xl`}>
-              {t.live.nextEncoreHeadline}
+            <h2
+              className={
+                isEn
+                  ? 'font-script mt-4 text-[clamp(1.5rem,6.4vw,2.75rem)] leading-[1.22] font-medium tracking-[0.02em] text-white [text-shadow:0_2px_20px_rgba(126,196,255,0.28)] sm:text-[3.1rem] md:text-[3.6rem] lg:text-[4rem]'
+                  : 'font-handwriting-cn mt-4 whitespace-nowrap text-[clamp(1.6rem,7.8vw,3.25rem)] leading-[1.25] font-normal tracking-[0.04em] text-white [text-shadow:0_2px_20px_rgba(126,196,255,0.28)] sm:text-[3.5rem] md:text-[4.25rem] lg:text-[4.75rem]'
+              }
+            >
+              {isEn
+                ? t.live.nextEncoreHeadline.split(', ').map((part, idx, arr) => (
+                    <span key={part} className="block">
+                      {idx < arr.length - 1 ? `${part},` : part}
+                    </span>
+                  ))
+                : t.live.nextEncoreHeadline}
             </h2>
           </div>
         ) : (

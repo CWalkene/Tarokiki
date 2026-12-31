@@ -14,6 +14,7 @@ FIREWORK_MESSAGES_JSON = ROOT / "public" / "firework-messages.json"
 FOOTER_SUBSET_TEXT = "".join(
     [
         "德才兼顾芋头琦，你看又唱暖人心",
+        "鸣潮往复，文明不屈",
         "距离年还有已过去",
         "新年快乐倒计时天分秒",
         "留一片夜空，等某人到场",
@@ -58,6 +59,7 @@ def build_subset(text: str, output_path: Path) -> None:
     subsetter.subset(font)
 
     output_path.parent.mkdir(parents=True, exist_ok=True)
+    font.flavor = "woff2"
     font.save(output_path)
 
     verify = TTFont(output_path)
