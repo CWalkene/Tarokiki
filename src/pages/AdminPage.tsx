@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
+  Activity,
   ArrowLeft,
   CheckCircle2,
   Database,
@@ -21,10 +22,15 @@ import { AdminBannedWordsTab } from '../components/admin/AdminBannedWordsTab';
 import { AdminLeaderboardTab } from '../components/admin/AdminLeaderboardTab';
 import { AnimatedPresence } from '../components/admin/AdminMotion';
 import { AdminOverviewTab } from '../components/admin/AdminOverviewTab';
+import {
+  type AdminLeaderboardFocusTarget,
+  AdminRecentActivityTab,
+} from '../components/admin/AdminRecentActivityTab';
 import { AdminSiteConfigTab } from '../components/admin/AdminSiteConfigTab';
 import { StarSparkle } from '../components/EditorialOrnaments';
 import { useSiteConfig } from '../utils/siteConfig';
 import {
+  type AdminLeaderboardBoardId,
   type AdminStatus,
   AdminApiError,
   adminGetStatus,
@@ -47,7 +53,7 @@ function prefersReducedMotion(): boolean {
   );
 }
 
-type AdminTabId = 'overview' | 'leaderboard' | 'banned-words' | 'site-config';
+type AdminTabId = 'overview' | 'recent' | 'leaderboard' | 'banned-words' | 'site-config';
 
 interface ToastMessage {
   id: number;
@@ -57,6 +63,7 @@ interface ToastMessage {
 
 const TABS: readonly { id: AdminTabId; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
   { id: 'overview', label: '全站总览', icon: LayoutDashboard },
+  { id: 'recent', label: '上榜动态', icon: Activity },
   { id: 'leaderboard', label: '排行榜治理', icon: Trophy },
   { id: 'banned-words', label: '违禁词库', icon: ShieldAlert },
   { id: 'site-config', label: '全站配置', icon: Settings2 },
@@ -83,6 +90,12 @@ export const AdminPage: React.FC = () => {
   const tabSwitchTimerRef = React.useRef<number | null>(null);
   const [status, setStatus] = useState<AdminStatus | null>(null);
   const [statusLoading, setStatusLoading] = useState(false);
+  const [leaderboardFocus, setLeaderboardFocus] = useState<{
+    board: AdminLeaderboardBoardId;
+    query: string;
+    seq: number;
+  } | null>(null);
+  const leaderboardFocusSeqRef = React.useRef(0);
 
   const [toast, setToast] = useState<ToastMessage | null>(null);
   const toastIdRef = React.useRef(0);
@@ -91,6 +104,9 @@ export const AdminPage: React.FC = () => {
 
   const switchTab = useCallback(
     (next: AdminTabId) => {
+      if (next !== 'leaderboard') {
+        setLeaderboardFocus(null);
+      }
       if (next === activeTab && !tabExiting) return;
       setActiveTab(next);
       if (tabSwitchTimerRef.current !== null) {
@@ -111,6 +127,23 @@ export const AdminPage: React.FC = () => {
     },
     [activeTab, tabExiting],
   );
+
+  const handleJumpToLeaderboard = useCallback(
+    (target: AdminLeaderboardFocusTarget) => {
+      leaderboardFocusSeqRef.current += 1;
+      setLeaderboardFocus({
+        board: target.board,
+        query: target.query,
+        seq: leaderboardFocusSeqRef.current,
+      });
+      switchTab('leaderboard');
+    },
+    [switchTab],
+  );
+
+  const handleConsumeLeaderboardFocus = useCallback(() => {
+    setLeaderboardFocus(null);
+  }, []);
 
   useEffect(() => {
     return () => {
@@ -143,6 +176,7 @@ export const AdminPage: React.FC = () => {
       saveStoredAdminToken('');
       setToken('');
       setStatus(null);
+      setLeaderboardFocus(null);
       setAuthenticated(false);
       setCheckingSession(false);
       setToast(null);
@@ -290,6 +324,7 @@ export const AdminPage: React.FC = () => {
     setDemoMode(false);
     setToken('');
     setStatus(null);
+    setLeaderboardFocus(null);
     setAuthenticated(false);
     setLoginError('');
   };
@@ -522,9 +557,20 @@ export const AdminPage: React.FC = () => {
             onUnauthorized={handleUnauthorized}
           />
         )}
+        {renderedTab === 'recent' && (
+          <AdminRecentActivityTab
+            token={token}
+            onNotify={showToast}
+            onDataChanged={() => void refreshStatus()}
+            onJumpToLeaderboard={handleJumpToLeaderboard}
+            onUnauthorized={handleUnauthorized}
+          />
+        )}
         {renderedTab === 'leaderboard' && (
           <AdminLeaderboardTab
             token={token}
+            focusTarget={leaderboardFocus}
+            onConsumeFocusTarget={handleConsumeLeaderboardFocus}
             onNotify={showToast}
             onDataChanged={() => void refreshStatus()}
             onUnauthorized={handleUnauthorized}

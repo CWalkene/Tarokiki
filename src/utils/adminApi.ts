@@ -145,6 +145,21 @@ export interface AdminRecentEntry {
   updatedAt: string;
 }
 
+export type AdminRecentBoardFilter = 'all' | 'sweeper' | AdminLeaderboardBoardId;
+
+export interface AdminRecentCursor {
+  before: string;
+  beforeBoard: AdminLeaderboardBoardId;
+  beforeNameNorm: string;
+}
+
+export interface AdminRecentListResponse {
+  anyReady: boolean;
+  items: AdminRecentEntry[];
+  hasMore: boolean;
+  nextCursor: AdminRecentCursor | null;
+}
+
 export interface AdminStatus {
   supabaseConfigured: boolean;
   databaseProvider?: AdminDatabaseProvider | null;
@@ -284,31 +299,33 @@ let devDemoStore: DevDemoStore | null = null;
 
 function getDemoStore(): DevDemoStore {
   if (!devDemoStore) {
+    const now = Date.now();
+    const ago = (minutes: number) => new Date(now - minutes * 60_000).toISOString();
     devDemoStore = {
       leaderboards: {
         merge: [
-          { nameNorm: '芋圆头号粉丝', displayName: '芋圆头号粉丝', score: 1428, isHidden: false, updatedAt: '2026-12-20T05:12:00Z' },
-          { nameNorm: '夜航听歌机', displayName: '夜航听歌机', score: 1186, isHidden: false, updatedAt: '2026-12-20T04:40:00Z' },
-          { nameNorm: '菲八啾比', displayName: '菲八啾比', score: 964, isHidden: false, updatedAt: '2026-12-20T03:58:00Z' },
-          { nameNorm: '示例敏感昵称', displayName: '示例敏感昵称', score: 820, isHidden: false, updatedAt: '2026-12-20T03:15:00Z' },
-          { nameNorm: '已隐藏示例用户', displayName: '已隐藏示例用户', score: 612, isHidden: true, updatedAt: '2026-12-19T22:50:00Z' },
-          { nameNorm: '(∠・ω< )⌒★', displayName: '(∠・ω< )⌒★', score: 540, isHidden: false, updatedAt: '2026-12-19T21:42:00Z' },
+          { nameNorm: '芋圆头号粉丝', displayName: '芋圆头号粉丝', score: 1428, isHidden: false, updatedAt: ago(3) },
+          { nameNorm: '夜航听歌机', displayName: '夜航听歌机', score: 1186, isHidden: false, updatedAt: ago(42) },
+          { nameNorm: '菲八啾比', displayName: '菲八啾比', score: 964, isHidden: false, updatedAt: ago(3 * 60 + 15) },
+          { nameNorm: '示例敏感昵称', displayName: '示例敏感昵称', score: 820, isHidden: false, updatedAt: ago(19 * 60) },
+          { nameNorm: '已隐藏示例用户', displayName: '已隐藏示例用户', score: 612, isHidden: true, updatedAt: ago(2 * 24 * 60) },
+          { nameNorm: '(∠・ω< )⌒★', displayName: '(∠・ω< )⌒★', score: 540, isHidden: false, updatedAt: ago(9 * 24 * 60) },
         ],
         'sweeper:easy': [
-          { nameNorm: '芋圆扫雷王', displayName: '芋圆扫雷王', score: 9, isHidden: false, updatedAt: '2026-12-20T05:10:00Z' },
-          { nameNorm: '菲八啾比', displayName: '菲八啾比', score: 14, isHidden: false, updatedAt: '2026-12-20T04:30:00Z' },
-          { nameNorm: '示例敏感昵称', displayName: '示例敏感昵称', score: 19, isHidden: false, updatedAt: '2026-12-20T03:12:00Z' },
+          { nameNorm: '芋圆扫雷王', displayName: '芋圆扫雷王', score: 9, isHidden: false, updatedAt: ago(12) },
+          { nameNorm: '菲八啾比', displayName: '菲八啾比', score: 14, isHidden: false, updatedAt: ago(5 * 60) },
+          { nameNorm: '示例敏感昵称', displayName: '示例敏感昵称', score: 19, isHidden: false, updatedAt: ago(4 * 24 * 60) },
         ],
         'sweeper:medium': [
-          { nameNorm: '蓝调晚风', displayName: '蓝调晚风', score: 42, isHidden: false, updatedAt: '2026-12-20T04:41:00Z' },
-          { nameNorm: '奶油小票', displayName: '奶油小票', score: 58, isHidden: false, updatedAt: '2026-12-20T02:35:00Z' },
+          { nameNorm: '蓝调晚风', displayName: '蓝调晚风', score: 42, isHidden: false, updatedAt: ago(2 * 60 + 5) },
+          { nameNorm: '奶油小票', displayName: '奶油小票', score: 58, isHidden: false, updatedAt: ago(6 * 24 * 60) },
         ],
         'sweeper:hard': [
-          { nameNorm: '黑海岸指挥官', displayName: '黑海岸指挥官', score: 88, isHidden: false, updatedAt: '2026-12-20T05:05:00Z' },
+          { nameNorm: '黑海岸指挥官', displayName: '黑海岸指挥官', score: 88, isHidden: false, updatedAt: ago(26) },
         ],
         pinball: [
-          { nameNorm: '菲八弹珠王', displayName: '菲八弹珠王', score: 28650, isHidden: false, updatedAt: '2026-12-26T15:12:00Z' },
-          { nameNorm: '芋圆头号粉丝', displayName: '芋圆头号粉丝', score: 21400, isHidden: false, updatedAt: '2026-12-26T14:40:00Z' },
+          { nameNorm: '菲八弹珠王', displayName: '菲八弹珠王', score: 28650, isHidden: false, updatedAt: ago(0.5) },
+          { nameNorm: '芋圆头号粉丝', displayName: '芋圆头号粉丝', score: 21400, isHidden: false, updatedAt: ago(14 * 24 * 60) },
         ],
       },
       bannedWords: [
@@ -447,6 +464,99 @@ export async function adminGetStatus(token: string): Promise<AdminStatus> {
     return buildDemoStatus();
   }
   return rawAdminRequest(token, 'GET', `${ADMIN_API_PATH}?section=status`);
+}
+
+function compareDemoRecentEntries(
+  a: { updatedAt: string; board: string; nameNorm: string },
+  b: { updatedAt: string; board: string; nameNorm: string },
+): number {
+  const ta = Date.parse(a.updatedAt) || 0;
+  const tb = Date.parse(b.updatedAt) || 0;
+  if (tb !== ta) return tb - ta;
+  if (a.board !== b.board) return a.board < b.board ? -1 : 1;
+  if (a.nameNorm !== b.nameNorm) return a.nameNorm < b.nameNorm ? -1 : 1;
+  return 0;
+}
+
+export async function adminListRecentEntries(
+  token: string,
+  params: {
+    board?: AdminRecentBoardFilter;
+    filter?: 'all' | 'visible' | 'hidden';
+    q?: string;
+    limit?: number;
+    cursor?: AdminRecentCursor | null;
+  } = {},
+): Promise<AdminRecentListResponse> {
+  const board = params.board || 'all';
+  const filter = params.filter || 'all';
+  const limit = Math.min(100, Math.max(1, params.limit ?? 30));
+  if (import.meta.env.DEV && isAdminDemoActive()) {
+    const store = getDemoStore();
+    const targetBoards: AdminLeaderboardBoardId[] =
+      board === 'all'
+        ? ['merge', 'sweeper:easy', 'sweeper:medium', 'sweeper:hard', 'pinball']
+        : board === 'sweeper'
+          ? ['sweeper:easy', 'sweeper:medium', 'sweeper:hard']
+          : [board];
+    const q = (params.q || '').trim().toLowerCase();
+    let list: AdminRecentEntry[] = targetBoards.flatMap((boardId) =>
+      store.leaderboards[boardId]
+        .filter((row) => {
+          if (filter === 'visible' && row.isHidden) return false;
+          if (filter === 'hidden' && !row.isHidden) return false;
+          if (
+            q &&
+            !row.displayName.toLowerCase().includes(q) &&
+            !row.nameNorm.toLowerCase().includes(q)
+          ) {
+            return false;
+          }
+          return true;
+        })
+        .map((row) => ({
+          board: boardId,
+          nameNorm: row.nameNorm,
+          displayName: row.displayName,
+          score: row.score,
+          isHidden: row.isHidden,
+          updatedAt: row.updatedAt,
+        })),
+    );
+    if (params.cursor) {
+      const cursorEntry = {
+        updatedAt: params.cursor.before,
+        board: params.cursor.beforeBoard,
+        nameNorm: params.cursor.beforeNameNorm,
+      };
+      list = list.filter((entry) => compareDemoRecentEntries(entry, cursorEntry) > 0);
+    }
+    list.sort(compareDemoRecentEntries);
+    const hasMore = list.length > limit;
+    const items = list.slice(0, limit);
+    const last = items[items.length - 1];
+    return {
+      anyReady: true,
+      items,
+      hasMore,
+      nextCursor:
+        hasMore && last
+          ? {
+              before: last.updatedAt,
+              beforeBoard: last.board,
+              beforeNameNorm: last.nameNorm,
+            }
+          : null,
+    };
+  }
+  const sp = new URLSearchParams({ section: 'recent', board, filter, limit: String(limit) });
+  if (params.q) sp.set('q', params.q);
+  if (params.cursor) {
+    sp.set('before', params.cursor.before);
+    sp.set('beforeBoard', params.cursor.beforeBoard);
+    sp.set('beforeNameNorm', params.cursor.beforeNameNorm);
+  }
+  return rawAdminRequest(token, 'GET', `${ADMIN_API_PATH}?${sp.toString()}`);
 }
 
 export async function adminListLeaderboard(

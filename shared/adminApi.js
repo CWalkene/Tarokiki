@@ -289,6 +289,30 @@ function mapAdminStatusRpcPayload(payload) {
 }
 
 const MAX_RECENT_ENTRIES = 5;
+const DEFAULT_RECENT_PAGE_SIZE = 30;
+const RECENT_CURSOR_TIE_BUFFER = 20;
+
+function parseIsoSubMs(iso) {
+  const match = /\.(\d+)/.exec(String(iso || ''));
+  if (!match) return 0;
+  const frac = match[1].padEnd(6, '0').slice(0, 6);
+  return Number(frac.slice(3, 6)) || 0;
+}
+
+function compareRecentTimestampsDesc(isoA, isoB) {
+  const ta = Date.parse(isoA) || 0;
+  const tb = Date.parse(isoB) || 0;
+  if (tb !== ta) return tb - ta;
+  return parseIsoSubMs(isoB) - parseIsoSubMs(isoA);
+}
+
+function compareRecentEntries(a, b) {
+  const timeCmp = compareRecentTimestampsDesc(a.updatedAt, b.updatedAt);
+  if (timeCmp !== 0) return timeCmp;
+  if (a.board !== b.board) return a.board < b.board ? -1 : 1;
+  if (a.nameNorm !== b.nameNorm) return a.nameNorm < b.nameNorm ? -1 : 1;
+  return 0;
+}
 
 function mapRecentLeaderboardRow(row, boardKey, valueCol) {
   return {
@@ -298,6 +322,163 @@ function mapRecentLeaderboardRow(row, boardKey, valueCol) {
     score: Number(row[valueCol] ?? 0),
     isHidden: Boolean(row.is_hidden),
     updatedAt: String(row.updated_at ?? ''),
+  };
+}
+
+function resolveRecentFeedTargets(rawBoard) {
+  const key = typeof rawBoard === 'string' && rawBoard.trim() ? rawBoard.trim() : 'all';
+  if (key === 'all') {
+    return [
+      { kind: 'merge', table: 'merge_leaderboard', difficulty: null },
+      { kind: 'pinball', table: 'pinball_leaderboard', difficulty: null },
+      { kind: 'sweeper', table: 'sweeper_leaderboard', difficulty: null },
+    ];
+  }
+  if (key === 'merge') {
+    return [{ kind: 'merge', table: 'merge_leaderboard', difficulty: null }];
+  }
+  if (key === 'pinball') {
+    return [{ kind: 'pinball', table: 'pinball_leaderboard', difficulty: null }];
+  }
+  if (key === 'sweeper') {
+    return [{ kind: 'sweeper', table: 'sweeper_leaderboard', difficulty: null }];
+  }
+  if (key === 'sweeper:easy' || key === 'sweeper:medium' || key === 'sweeper:hard') {
+    return [{ kind: 'sweeper', table: 'sweeper_leaderboard', difficulty: key.slice('sweeper:'.length) }];
+  }
+  return null;
+}
+
+async function fetchRecentLeaderboardFeed(config, params) {
+  const targets = resolveRecentFeedTargets(params.get('board'));
+  if (!targets) {
+    return { invalidBoard: true };
+  }
+
+  const filter = params.get('filter') || 'all';
+  const q = (params.get('q') || '').trim();
+  const limit = Math.min(
+    MAX_PAGE_SIZE,
+    Math.max(
+      1,
+      Number.parseInt(params.get('limit') || String(DEFAULT_RECENT_PAGE_SIZE), 10) ||
+        DEFAULT_RECENT_PAGE_SIZE,
+    ),
+  );
+
+  const beforeRaw = (params.get('before') || '').trim();
+  const hasValidBefore = Boolean(beforeRaw && Number.isFinite(Date.parse(beforeRaw)));
+  const beforeBoard = (params.get('beforeBoard') || '').trim();
+  const beforeNameNorm = (params.get('beforeNameNorm') || '').trim();
+  const perTableLimit = limit + 1 + (hasValidBefore ? RECENT_CURSOR_TIE_BUFFER : 0);
+
+  const sharedClauses = [];
+  if (filter === 'visible') sharedClauses.push('is_hidden=eq.false');
+  if (filter === 'hidden') sharedClauses.push('is_hidden=eq.true');
+  if (q) {
+    const safeQ = q.replace(/[,()]/g, ' ').trim();
+    if (safeQ) {
+      const encoded = encodeURIComponent(`*${safeQ}*`);
+      sharedClauses.push(`or=(display_name.ilike.${encoded},name_norm.ilike.${encoded})`);
+    }
+  }
+  if (hasValidBefore) {
+    sharedClauses.push(`updated_at=lte.${encodeURIComponent(beforeRaw)}`);
+  }
+
+  const results = await Promise.all(
+    targets.map(async (target) => {
+      const clauses = [...sharedClauses];
+      if (target.difficulty) {
+        clauses.push(`difficulty=eq.${encodeURIComponent(target.difficulty)}`);
+      }
+      const selectCols =
+        target.kind === 'sweeper'
+          ? 'difficulty,name_norm,display_name,elapsed_seconds,is_hidden,updated_at'
+          : 'name_norm,display_name,score,is_hidden,updated_at';
+      const orderClause =
+        target.kind === 'sweeper'
+          ? 'updated_at.desc,difficulty.asc,name_norm.asc'
+          : 'updated_at.desc,name_norm.asc';
+      const query =
+        `/rest/v1/${target.table}?select=${selectCols}` +
+        (clauses.length ? `&${clauses.join('&')}` : '') +
+        `&order=${orderClause}&limit=${perTableLimit}`;
+
+      const res = await supabaseFetch(config, query);
+      if (!res.ok) {
+        const errBody = await readJsonSafe(res);
+        if (isMissingTableError(res.status, errBody)) {
+          return { ready: false, items: [] };
+        }
+        throw new Error(`Supabase recent ${target.table} query failed: ${res.status}`);
+      }
+      const rows = await readJsonSafe(res);
+      if (!Array.isArray(rows)) {
+        return { ready: true, items: [] };
+      }
+      if (target.kind === 'sweeper') {
+        const mapped = rows
+          .map((r) => {
+            const diff = String(r.difficulty ?? '');
+            const boardKey =
+              diff === 'easy' || diff === 'medium' || diff === 'hard'
+                ? `sweeper:${diff}`
+                : null;
+            return boardKey
+              ? mapRecentLeaderboardRow(r, boardKey, 'elapsed_seconds')
+              : null;
+          })
+          .filter(Boolean);
+        return { ready: true, items: mapped };
+      }
+      return {
+        ready: true,
+        items: rows.map((r) => mapRecentLeaderboardRow(r, target.kind, 'score')),
+      };
+    }),
+  );
+
+  const anyReady = results.some((r) => r.ready);
+  const combined = [];
+  for (const r of results) {
+    combined.push(...r.items);
+  }
+
+  let filtered = combined;
+  if (hasValidBefore) {
+    if (beforeBoard && beforeNameNorm) {
+      const cursor = {
+        updatedAt: beforeRaw,
+        board: beforeBoard,
+        nameNorm: beforeNameNorm,
+      };
+      filtered = combined.filter((entry) => compareRecentEntries(entry, cursor) > 0);
+    } else {
+      filtered = combined.filter(
+        (entry) => compareRecentTimestampsDesc(entry.updatedAt, beforeRaw) > 0,
+      );
+    }
+  }
+
+  filtered.sort(compareRecentEntries);
+  const hasMore = filtered.length > limit;
+  const items = filtered.slice(0, limit);
+  const last = items[items.length - 1];
+  const nextCursor =
+    hasMore && last
+      ? {
+          before: last.updatedAt,
+          beforeBoard: last.board,
+          beforeNameNorm: last.nameNorm,
+        }
+      : null;
+
+  return {
+    anyReady,
+    items,
+    hasMore,
+    nextCursor,
   };
 }
 
@@ -375,11 +556,7 @@ async function fetchRecentLeaderboardEntries(config, { mergeReady, sweeperReady,
       console.error('[admin/status] recent entries failed:', item.reason);
     }
   }
-  combined.sort((a, b) => {
-    const ta = Date.parse(a.updatedAt) || 0;
-    const tb = Date.parse(b.updatedAt) || 0;
-    return tb - ta;
-  });
+  combined.sort(compareRecentEntries);
   return combined.slice(0, MAX_RECENT_ENTRIES);
 }
 
@@ -1338,6 +1515,14 @@ export async function handleAdminRequest(request, env, options) {
 
       if (!config) {
         return jsonResponse({ error: 'service-unconfigured' }, 503);
+      }
+
+      if (section === 'recent') {
+        const data = await fetchRecentLeaderboardFeed(config, url.searchParams);
+        if (data && data.invalidBoard) {
+          return jsonResponse({ error: 'invalid-board' }, 400);
+        }
+        return jsonResponse(data, 200);
       }
 
       if (section === 'leaderboard') {

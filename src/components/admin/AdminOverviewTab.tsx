@@ -17,7 +17,6 @@ import {
 import { getConcerts, getMilestones, getOfficialPlatforms } from '../../data/siteData';
 import type { Track } from '../../types/music';
 import {
-  type AdminLeaderboardBoardId,
   type AdminStatus,
   AdminApiError,
   adminGetSiteConfig,
@@ -27,50 +26,13 @@ import {
 import { resolveAsset } from '../../utils/assets';
 import { applyLocalSiteConfig, useSiteConfig } from '../../utils/siteConfig';
 import { AdminNewYearShowCard } from './AdminNewYearShowCard';
+import {
+  RECENT_BOARD_META,
+  formatFullDateTime,
+  formatRecentScore,
+  formatRelativeTime,
+} from './adminRecentMeta';
 import { TOOL_LABELS } from './AdminSiteConfigTab';
-
-const RECENT_BOARD_META: Record<
-  AdminLeaderboardBoardId,
-  { label: string; badgeClass: string; isSweeper: boolean }
-> = {
-  merge: {
-    label: '芋圆子',
-    badgeClass: 'bg-[#fdf0f4] text-[#a94d6f]',
-    isSweeper: false,
-  },
-  'sweeper:easy': {
-    label: '扫雷 9×9',
-    badgeClass: 'bg-[#eef6fb] text-[#2f6682]',
-    isSweeper: true,
-  },
-  'sweeper:medium': {
-    label: '扫雷 12×12',
-    badgeClass: 'bg-[#f1effa] text-[#5c4f8f]',
-    isSweeper: true,
-  },
-  'sweeper:hard': {
-    label: '扫雷 16×16',
-    badgeClass: 'bg-[#fff4ea] text-[#9b5b22]',
-    isSweeper: true,
-  },
-  pinball: {
-    label: 'ki维弹球',
-    badgeClass: 'bg-[#fef6e4] text-[#9a6318]',
-    isSweeper: false,
-  },
-};
-
-function formatRelativeTime(iso: string): string {
-  const ts = Date.parse(iso);
-  if (!Number.isFinite(ts)) return '—';
-  const diffSec = Math.max(0, Math.floor((Date.now() - ts) / 1000));
-  if (diffSec < 60) return '刚刚';
-  if (diffSec < 3600) return `${Math.floor(diffSec / 60)} 分钟前`;
-  if (diffSec < 86400) return `${Math.floor(diffSec / 3600)} 小时前`;
-  if (diffSec < 7 * 86400) return `${Math.floor(diffSec / 86400)} 天前`;
-  const d = new Date(ts);
-  return `${d.getMonth() + 1}/${d.getDate()}`;
-}
 
 interface AdminOverviewTabProps {
   token: string;
@@ -79,7 +41,7 @@ interface AdminOverviewTabProps {
   demoMode?: boolean;
   onNotify: (type: 'success' | 'error', text: string) => void;
   onRefreshStatus: () => void;
-  onNavigateTab: (tab: 'leaderboard' | 'banned-words' | 'site-config') => void;
+  onNavigateTab: (tab: 'recent' | 'leaderboard' | 'banned-words' | 'site-config') => void;
   onUnauthorized?: (message?: string) => void;
 }
 
@@ -667,10 +629,10 @@ export const AdminOverviewTab: React.FC<AdminOverviewTabProps> = ({
               </div>
               <button
                 type="button"
-                onClick={() => onNavigateTab('leaderboard')}
+                onClick={() => onNavigateTab('recent')}
                 className="inline-flex cursor-pointer items-center gap-1 text-[11px] font-medium text-[var(--color-ink-soft)] transition-colors hover:text-[var(--color-rose-deep)]"
               >
-                <span>前往治理</span>
+                <span>查看全部</span>
                 <ArrowRight className="h-3 w-3" />
               </button>
             </div>
@@ -694,9 +656,7 @@ export const AdminOverviewTab: React.FC<AdminOverviewTabProps> = ({
                 <ul className="mt-3 space-y-2">
                   {entries.map((entry) => {
                     const meta = RECENT_BOARD_META[entry.board] ?? RECENT_BOARD_META.merge;
-                    const valueText = meta.isSweeper
-                      ? `${entry.score}s`
-                      : `${entry.score.toLocaleString('zh-CN')} 分`;
+                    const valueText = formatRecentScore(entry.board, entry.score);
                     return (
                       <li
                         key={`${entry.board}:${entry.nameNorm}`}
@@ -733,11 +693,7 @@ export const AdminOverviewTab: React.FC<AdminOverviewTabProps> = ({
                           </span>
                           <span
                             className="w-12 text-right text-[10px] text-[var(--color-ink-mute)]"
-                            title={
-                              entry.updatedAt
-                                ? new Date(entry.updatedAt).toLocaleString('zh-CN')
-                                : undefined
-                            }
+                            title={formatFullDateTime(entry.updatedAt)}
                           >
                             {formatRelativeTime(entry.updatedAt)}
                           </span>

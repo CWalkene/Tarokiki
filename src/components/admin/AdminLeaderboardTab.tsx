@@ -37,8 +37,16 @@ import {
 import { AdminCheckbox } from './AdminCheckbox';
 import { AnimatedModal, AnimatedPresence } from './AdminMotion';
 
+interface AdminLeaderboardFocusRequest {
+  board: AdminLeaderboardBoardId;
+  query: string;
+  seq: number;
+}
+
 interface AdminLeaderboardTabProps {
   token: string;
+  focusTarget?: AdminLeaderboardFocusRequest | null;
+  onConsumeFocusTarget?: () => void;
   onNotify: (type: 'success' | 'error', text: string) => void;
   onDataChanged: () => void;
   onUnauthorized?: (message?: string) => void;
@@ -53,11 +61,13 @@ const REASON_LABEL: Record<string, string> = {
 
 export const AdminLeaderboardTab: React.FC<AdminLeaderboardTabProps> = ({
   token,
+  focusTarget,
+  onConsumeFocusTarget,
   onNotify,
   onDataChanged,
   onUnauthorized,
 }) => {
-  const [board, setBoard] = useState<AdminLeaderboardBoardId>('merge');
+  const [board, setBoard] = useState<AdminLeaderboardBoardId>(() => focusTarget?.board ?? 'merge');
   const activeBoardRef = useRef<AdminLeaderboardBoardId>(board);
   activeBoardRef.current = board;
   const boardDef = getAdminLeaderboardBoard(board);
@@ -68,8 +78,9 @@ export const AdminLeaderboardTab: React.FC<AdminLeaderboardTabProps> = ({
   const [loading, setLoading] = useState(false);
   const [tableReady, setTableReady] = useState(true);
 
-  const [searchInput, setSearchInput] = useState('');
-  const [appliedQuery, setAppliedQuery] = useState('');
+  const [searchInput, setSearchInput] = useState(() => focusTarget?.query ?? '');
+  const [appliedQuery, setAppliedQuery] = useState(() => focusTarget?.query.trim() ?? '');
+  const consumedFocusSeqRef = useRef<number | null>(focusTarget?.seq ?? null);
   const [filter, setFilter] = useState<'all' | 'visible' | 'hidden'>('all');
   const [sort, setSort] = useState<'score' | 'updated' | 'name'>('score');
   const [page, setPage] = useState(0);
@@ -112,6 +123,29 @@ export const AdminLeaderboardTab: React.FC<AdminLeaderboardTabProps> = ({
     },
     [onNotify, onUnauthorized],
   );
+
+  useEffect(() => {
+    if (!focusTarget) return;
+    if (focusTarget.seq !== consumedFocusSeqRef.current) {
+      consumedFocusSeqRef.current = focusTarget.seq;
+      activeBoardRef.current = focusTarget.board;
+      loadSeqRef.current += 1;
+      editSaveSeqRef.current += 1;
+      createSaveSeqRef.current += 1;
+      setBoard(focusTarget.board);
+      setSearchInput(focusTarget.query);
+      setAppliedQuery(focusTarget.query.trim());
+      setFilter('all');
+      setPage(0);
+      setSelected(new Set());
+      setScanResult(null);
+      setOnlyFlagged(false);
+      setPendingDelete(null);
+      setEditingRow(null);
+      setCreateOpen(false);
+    }
+    onConsumeFocusTarget?.();
+  }, [focusTarget, onConsumeFocusTarget]);
 
   // 搜索输入防抖 300ms 后再更新生效查询词并回到第一页
   useEffect(() => {
