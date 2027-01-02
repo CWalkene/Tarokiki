@@ -16,14 +16,18 @@ import {
   Trophy,
   Wrench,
 } from 'lucide-react';
-import { MAX_PLAYER_NAME_LENGTH, normalizePlayerKey } from '../../../shared/playerNameGuard';
+import {
+  MAX_PLAYER_NAME_LENGTH,
+  normalizePlayerKey,
+  sanitizePlayerName,
+} from '../../../shared/playerNameGuard';
 import {
   AdminApiError,
   adminGetSiteConfig,
   adminSaveSiteConfig,
   formatAdminError,
 } from '../../utils/adminApi';
-import { LeaderboardPlayerTagBadge } from '../MergeLeaderboardModal';
+import { LeaderboardPlayerTagBadge } from '../LeaderboardPlayerTagBadge';
 import { isOfficialPlayerTag } from '../../utils/leaderboardShared';
 import { AdminCheckbox } from './AdminCheckbox';
 import { useSortableGrid } from './useSortableGrid';
@@ -82,17 +86,6 @@ export const AdminSiteConfigTab: React.FC<AdminSiteConfigTabProps> = ({
       })),
     [],
   );
-
-  const syncTagRows = useCallback((nextRows: EditablePlayerTagRow[]) => {
-    setTagRows(nextRows);
-    setDraft((prev) => ({
-      ...prev,
-      leaderboard: {
-        ...prev.leaderboard,
-        playerTags: nextRows.map(({ name, tagZh, tagEn }) => ({ name, tagZh, tagEn })),
-      },
-    }));
-  }, []);
   const [updatedAt, setUpdatedAt] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -196,6 +189,7 @@ export const AdminSiteConfigTab: React.FC<AdminSiteConfigTabProps> = ({
         leaderboard: {
           ...latest.config.leaderboard,
           ...draft.leaderboard,
+          playerTags: tagRows.map(({ name, tagZh, tagEn }) => ({ name, tagZh, tagEn })),
         },
         newYearShow: latest.config.newYearShow,
         toolOrder: draft.toolOrder,
@@ -643,8 +637,8 @@ export const AdminSiteConfigTab: React.FC<AdminSiteConfigTabProps> = ({
                   type="button"
                   disabled={tagRows.length >= MAX_LEADERBOARD_PLAYER_TAGS}
                   onClick={() =>
-                    syncTagRows([
-                      ...tagRows,
+                    setTagRows((prev) => [
+                      ...prev,
                       { id: ++tagRowIdRef.current, name: '', tagZh: '', tagEn: '' },
                     ])
                   }
@@ -665,11 +659,19 @@ export const AdminSiteConfigTab: React.FC<AdminSiteConfigTabProps> = ({
             ) : (
               <div className="space-y-2">
                 {tagRows.map((row, idx) => {
-                  const key = normalizePlayerKey(row.name);
+                  const cleanedName = sanitizePlayerName(row.name);
+                  const key = normalizePlayerKey(cleanedName);
+                  const previewLabel = row.tagZh.trim() || row.tagEn.trim();
+                  const hasTag = Boolean(previewLabel);
                   const isDup =
                     Boolean(key) &&
-                    tagRows.some((other, otherIdx) => otherIdx < idx && normalizePlayerKey(other.name) === key);
-                  const previewLabel = row.tagZh.trim() || row.tagEn.trim();
+                    tagRows.some(
+                      (other, otherIdx) =>
+                        otherIdx < idx &&
+                        Boolean(other.tagZh.trim() || other.tagEn.trim()) &&
+                        normalizePlayerKey(other.name) === key,
+                    );
+                  const isIncomplete = !key || !hasTag;
                   const isOfficial = isOfficialPlayerTag(row.tagZh);
                   return (
                     <div
@@ -682,8 +684,8 @@ export const AdminSiteConfigTab: React.FC<AdminSiteConfigTabProps> = ({
                           maxLength={MAX_PLAYER_NAME_LENGTH}
                           value={row.name}
                           onChange={(e) =>
-                            syncTagRows(
-                              tagRows.map((item) =>
+                            setTagRows((prev) =>
+                              prev.map((item) =>
                                 item.id === row.id ? { ...item, name: e.target.value } : item,
                               ),
                             )
@@ -699,8 +701,8 @@ export const AdminSiteConfigTab: React.FC<AdminSiteConfigTabProps> = ({
                           maxLength={12}
                           value={row.tagZh}
                           onChange={(e) =>
-                            syncTagRows(
-                              tagRows.map((item) =>
+                            setTagRows((prev) =>
+                              prev.map((item) =>
                                 item.id === row.id ? { ...item, tagZh: e.target.value } : item,
                               ),
                             )
@@ -714,8 +716,8 @@ export const AdminSiteConfigTab: React.FC<AdminSiteConfigTabProps> = ({
                           maxLength={16}
                           value={row.tagEn}
                           onChange={(e) =>
-                            syncTagRows(
-                              tagRows.map((item) =>
+                            setTagRows((prev) =>
+                              prev.map((item) =>
                                 item.id === row.id ? { ...item, tagEn: e.target.value } : item,
                               ),
                             )
@@ -726,7 +728,9 @@ export const AdminSiteConfigTab: React.FC<AdminSiteConfigTabProps> = ({
                         />
                         <button
                           type="button"
-                          onClick={() => syncTagRows(tagRows.filter((item) => item.id !== row.id))}
+                          onClick={() =>
+                            setTagRows((prev) => prev.filter((item) => item.id !== row.id))
+                          }
                           aria-label="删除该玩家标签"
                           title="删除"
                           className="inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center self-center rounded-xl text-[var(--color-ink-mute)] transition-colors hover:bg-[#fdecef] hover:text-[#c93f62]"
@@ -734,20 +738,26 @@ export const AdminSiteConfigTab: React.FC<AdminSiteConfigTabProps> = ({
                           <Trash2 className="h-3.5 w-3.5" />
                         </button>
                       </div>
-                      {(isDup || (row.name.trim() && previewLabel)) && (
-                        <div className="flex flex-wrap items-center justify-between gap-2 px-0.5 text-[11px]">
-                          {isDup ? (
-                            <span className="text-[#c93f62]">昵称与上方重复，保存时将保留前一条</span>
-                          ) : (
-                            <span className="inline-flex items-center gap-1.5 rounded-full border border-[var(--color-line)] bg-white/90 py-1 pl-2.5 pr-1.5 text-[11px] font-medium text-[var(--color-ink)]">
-                              <bdi>{row.name.trim()}</bdi>
-                              <LeaderboardPlayerTagBadge
-                                tag={{ label: previewLabel, isOfficial }}
-                              />
-                            </span>
-                          )}
-                        </div>
-                      )}
+                      <div className="flex flex-wrap items-center justify-between gap-2 px-0.5 text-[11px]">
+                        {isDup ? (
+                          <span className="text-[#c93f62]">昵称与上方重复，保存时将保留前一条</span>
+                        ) : isIncomplete ? (
+                          <span className="text-[#b5741a]">
+                            {!key && !hasTag
+                              ? '请填写玩家昵称与标签，未填写完整时保存将忽略'
+                              : !key
+                                ? '未填写有效昵称，保存时将忽略该条'
+                                : '未填写中英文标签，保存时将忽略该条'}
+                          </span>
+                        ) : (
+                          <span className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-[var(--color-line)] bg-white/90 py-1 pl-2.5 pr-1.5 text-[11px] font-medium text-[var(--color-ink)]">
+                            <bdi className="min-w-0 truncate">{cleanedName}</bdi>
+                            <LeaderboardPlayerTagBadge
+                              tag={{ label: previewLabel, isOfficial }}
+                            />
+                          </span>
+                        )}
+                      </div>
                     </div>
                   );
                 })}

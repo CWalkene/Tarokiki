@@ -91,7 +91,8 @@ export const DEFAULT_SITE_CONFIG = createDefaultSiteConfig();
 
 function cleanText(raw, maxLen) {
   if (typeof raw !== 'string') return '';
-  return raw.replace(/[\u0000-\u001f\u007f-\u009f]/g, '').trim().slice(0, maxLen);
+  const cleaned = raw.replace(/[\u0000-\u001f\u007f-\u009f]/g, '').trim();
+  return Array.from(cleaned).slice(0, maxLen).join('');
 }
 
 function sanitizeLeaderboardPlayerTags(rawList) {

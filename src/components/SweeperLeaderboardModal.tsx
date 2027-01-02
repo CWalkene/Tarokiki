@@ -11,7 +11,10 @@ import {
   buildPlayerTagMap,
   getExternalPinnedRowClass,
   getLeaderboardRowClass,
+  getPlayerNameErrorText,
+  type LeaderboardViewStatus,
 } from '../utils/leaderboardShared';
+import { LeaderboardPlayerTagBadge } from './LeaderboardPlayerTagBadge';
 import { useSiteConfig } from '../utils/siteConfig';
 import {
   MAX_PLAYER_NAME_LENGTH,
@@ -26,11 +29,6 @@ import {
   type SweeperPlayerStanding,
 } from '../utils/sweeperLeaderboard';
 import { SWEEPER_DIFFICULTIES, type SweeperDifficultyId } from '../utils/phoebeSweeper';
-import {
-  LeaderboardPlayerTagBadge,
-  getPlayerNameErrorText,
-  type LeaderboardViewStatus,
-} from './MergeLeaderboardModal';
 
 interface SweeperLeaderboardPanelProps {
   difficulty: SweeperDifficultyId;

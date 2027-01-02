@@ -9,8 +9,35 @@ import type { LeaderboardPlayerTag } from './siteConfig';
 
 export const MAX_EXACT_RANK = 999;
 
+export type LeaderboardViewStatus = 'idle' | 'loading' | 'ready' | 'unavailable';
+
+export interface LeaderboardNameErrorMessages {
+  nameInvalid: string;
+  nameTooLong: string;
+  nameBanned: string;
+  nameSpamLink: string;
+}
+
+export function getPlayerNameErrorText(
+  reason: PlayerNameInvalidReason | null,
+  messages: LeaderboardNameErrorMessages,
+): string {
+  switch (reason) {
+    case 'banned-word':
+      return messages.nameBanned;
+    case 'spam-link':
+      return messages.nameSpamLink;
+    case 'too-long':
+      return messages.nameTooLong;
+    case 'empty':
+      return messages.nameInvalid;
+    default:
+      return '';
+  }
+}
+
 const LEADERBOARD_BADGE_BASE_CLASS =
-  'inline-flex h-5 shrink-0 items-center rounded-full border px-1.5 text-[10px] leading-none font-medium';
+  'inline-flex h-5 shrink-0 items-center whitespace-nowrap rounded-full border px-1.5 text-[10px] leading-none font-medium';
 
 export const LEADERBOARD_SELF_BADGE_CLASS = `${LEADERBOARD_BADGE_BASE_CLASS} border-[var(--color-rose)]/35 bg-white/90 text-[var(--color-rose-deep)]`;
 

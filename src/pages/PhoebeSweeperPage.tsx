@@ -14,7 +14,7 @@ import {
   X,
 } from 'lucide-react';
 import { StarSparkle } from '../components/EditorialOrnaments';
-import { getPlayerNameErrorText } from '../components/MergeLeaderboardModal';
+import { getPlayerNameErrorText } from '../utils/leaderboardShared';
 import {
   SweeperLeaderboardModal,
   SweeperLeaderboardPanel,

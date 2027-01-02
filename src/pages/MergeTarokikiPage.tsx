@@ -5,8 +5,8 @@ import { StarSparkle } from '../components/EditorialOrnaments';
 import {
   LeaderboardPanel,
   MergeLeaderboardModal,
-  getPlayerNameErrorText,
 } from '../components/MergeLeaderboardModal';
+import { getPlayerNameErrorText } from '../utils/leaderboardShared';
 import {
   loadBestScore,
   loadMuted,

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type React from 'react';
-import type { LeaderboardViewStatus } from '../MergeLeaderboardModal';
+import type { LeaderboardViewStatus } from '../../utils/leaderboardShared';
 import type { SweeperDifficultyId } from '../../utils/phoebeSweeper';
 import {
   fetchSweeperLeaderboard,

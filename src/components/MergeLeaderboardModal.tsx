@@ -7,14 +7,14 @@ import {
   useModalDialogSync,
 } from '../hooks/useOverlay';
 import {
-  LEADERBOARD_FEATURED_BADGE_CLASS,
-  LEADERBOARD_PLAYER_TAG_BADGE_CLASS,
   LEADERBOARD_SELF_BADGE_CLASS,
   buildPlayerTagMap,
   getExternalPinnedRowClass,
   getLeaderboardRowClass,
-  type ResolvedLeaderboardPlayerTag,
+  getPlayerNameErrorText,
+  type LeaderboardViewStatus,
 } from '../utils/leaderboardShared';
+import { LeaderboardPlayerTagBadge } from './LeaderboardPlayerTagBadge';
 import { useSiteConfig } from '../utils/siteConfig';
 import {
   MAX_PLAYER_NAME_LENGTH,
@@ -28,45 +28,6 @@ import {
   type PlayerNameInvalidReason,
   type PlayerStanding,
 } from '../utils/mergeLeaderboard';
-
-export type LeaderboardViewStatus = 'idle' | 'loading' | 'ready' | 'unavailable';
-
-export interface LeaderboardNameErrorMessages {
-  nameInvalid: string;
-  nameTooLong: string;
-  nameBanned: string;
-  nameSpamLink: string;
-}
-
-export function getPlayerNameErrorText(
-  reason: PlayerNameInvalidReason | null,
-  messages: LeaderboardNameErrorMessages,
-): string {
-  switch (reason) {
-    case 'banned-word':
-      return messages.nameBanned;
-    case 'spam-link':
-      return messages.nameSpamLink;
-    case 'too-long':
-      return messages.nameTooLong;
-    case 'empty':
-      return messages.nameInvalid;
-    default:
-      return '';
-  }
-}
-
-export const LeaderboardPlayerTagBadge: React.FC<{
-  tag: ResolvedLeaderboardPlayerTag;
-}> = ({ tag }) => (
-  <span
-    className={
-      tag.isOfficial ? LEADERBOARD_FEATURED_BADGE_CLASS : LEADERBOARD_PLAYER_TAG_BADGE_CLASS
-    }
-  >
-    {tag.label}
-  </span>
-);
 
 interface LeaderboardPanelProps {
   status: LeaderboardViewStatus;

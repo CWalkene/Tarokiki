@@ -11,7 +11,10 @@ import {
   buildPlayerTagMap,
   getExternalPinnedRowClass,
   getLeaderboardRowClass,
+  getPlayerNameErrorText,
+  type LeaderboardViewStatus,
 } from '../utils/leaderboardShared';
+import { LeaderboardPlayerTagBadge } from './LeaderboardPlayerTagBadge';
 import { useSiteConfig } from '../utils/siteConfig';
 import {
   MAX_PLAYER_NAME_LENGTH,
@@ -25,11 +28,6 @@ import {
   type PlayerNameInvalidReason,
   type PlayerStanding,
 } from '../utils/pinballLeaderboard';
-import {
-  LeaderboardPlayerTagBadge,
-  getPlayerNameErrorText,
-  type LeaderboardViewStatus,
-} from './MergeLeaderboardModal';
 
 interface PinballLeaderboardPanelProps {
   status: LeaderboardViewStatus;

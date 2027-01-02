@@ -13,7 +13,7 @@ import {
 } from 'lucide-react';
 import { StarSparkle } from '../components/EditorialOrnaments';
 import { LanguageToggle } from '../components/LanguageToggle';
-import { getPlayerNameErrorText } from '../components/MergeLeaderboardModal';
+import { getPlayerNameErrorText } from '../utils/leaderboardShared';
 import {
   PinballLeaderboardModal,
   PinballLeaderboardPanel,
