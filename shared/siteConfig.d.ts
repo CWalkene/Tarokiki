@@ -37,6 +37,7 @@ export interface SiteNewYearShowConfig {
   triggerAtMs: number | null;
   runId: number;
   peakPresence: number | null;
+  standbyReady: boolean;
 }
 
 export interface SiteConfig {

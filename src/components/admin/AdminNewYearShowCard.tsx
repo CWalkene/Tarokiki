@@ -1,9 +1,10 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ExternalLink, Loader2, Play, RotateCcw, Sparkles } from 'lucide-react';
+import { BellRing, ExternalLink, Loader2, Play, RotateCcw, Sparkles } from 'lucide-react';
 import {
   AdminApiError,
   adminResetNewYearShow,
+  adminSetNewYearShowStandby,
   adminTriggerNewYearShowNextMinute,
   formatAdminError,
 } from '../../utils/adminApi';
@@ -62,10 +63,10 @@ export const AdminNewYearShowCard: React.FC<AdminNewYearShowCardProps> = ({
   onUnauthorized,
 }) => {
   const siteConfig = useSiteConfig();
-  const { triggerAtMs, runId } = siteConfig.newYearShow;
+  const { triggerAtMs, runId, standbyReady } = siteConfig.newYearShow;
 
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
-  const [busyAction, setBusyAction] = useState<'trigger' | 'reset' | null>(null);
+  const [busyAction, setBusyAction] = useState<'standby' | 'trigger' | 'reset' | null>(null);
   const [pendingConfirm, setPendingConfirm] = useState<'trigger' | 'reset' | null>(null);
   const [pendingTriggerTargetMs, setPendingTriggerTargetMs] = useState<number | null>(null);
   const confirmTimerRef = useRef<number | null>(null);
@@ -118,7 +119,7 @@ export const AdminNewYearShowCard: React.FC<AdminNewYearShowCardProps> = ({
     }
   }, [onNotify, pendingConfirm, pendingTriggerTargetMs, previewNextMs]);
 
-  let statusKind: 'idle' | 'scheduled' | 'live' | 'ended' = 'idle';
+  let statusKind: 'idle' | 'ready' | 'scheduled' | 'live' | 'ended' = 'idle';
   let remainingSec = 0;
   let elapsedSec = 0;
 
@@ -133,6 +134,8 @@ export const AdminNewYearShowCard: React.FC<AdminNewYearShowCardProps> = ({
       statusKind = 'ended';
       elapsedSec = Math.floor((effectiveNowMs - triggerAtMs) / 1000);
     }
+  } else if (standbyReady) {
+    statusKind = 'ready';
   }
 
   const statusMeta = {
@@ -140,6 +143,11 @@ export const AdminNewYearShowCard: React.FC<AdminNewYearShowCardProps> = ({
       label: '待命中',
       badgeClass: 'bg-[rgba(128,112,130,0.12)] text-[var(--color-ink-soft)]',
       desc: '未下发触发时间，前台页面当前显示「留一片夜空，等某人到场」。',
+    },
+    ready: {
+      label: '已预备',
+      badgeClass: 'bg-[#fef4e6] text-[#9b5b22]',
+      desc: '已切换预备提示，前台页面当前显示「请在此稍等片刻，活动马上开始....」。',
     },
     scheduled: {
       label: `倒数中 · ${remainingSec}s`,
@@ -157,6 +165,33 @@ export const AdminNewYearShowCard: React.FC<AdminNewYearShowCardProps> = ({
       desc: `本轮于 ${beijingDateTimeFmt.format(triggerAtMs!)} 触发，已过 5 分钟窗口，普通访客已停止轮询。重置后刷新或打开「测试入口」可继续复测。`,
     },
   }[statusKind];
+
+  const handleToggleStandby = async () => {
+    if (busyAction || !tableReady || triggerAtMs !== null) return;
+    setPendingConfirm(null);
+    setPendingTriggerTargetMs(null);
+    setBusyAction('standby');
+    const nextReady = !standbyReady;
+    try {
+      const res = await adminSetNewYearShowStandby(token, nextReady);
+      applyLocalSiteConfig(res.config);
+      onNotify(
+        'success',
+        nextReady
+          ? '已切换至预备文案，在线页面将在几秒内更新'
+          : '已取消预备，在线页面将恢复默认待命文案',
+      );
+      onRefreshStatus();
+    } catch (err) {
+      if (err instanceof AdminApiError && err.status === 401) {
+        onUnauthorized?.(formatAdminError(err));
+        return;
+      }
+      onNotify('error', formatAdminError(err));
+    } finally {
+      setBusyAction(null);
+    }
+  };
 
   const handleAction = async (action: 'trigger' | 'reset') => {
     if (busyAction || !tableReady) return;
@@ -204,7 +239,9 @@ export const AdminNewYearShowCard: React.FC<AdminNewYearShowCardProps> = ({
       className={`glass-card rounded-3xl border px-5 py-4 transition-colors sm:px-6 sm:py-5 ${
         statusKind === 'scheduled' || statusKind === 'live'
           ? 'border-[var(--color-rose)]/75 bg-[rgba(255,245,249,0.9)] ring-1 ring-[var(--color-rose)]/25'
-          : 'border-[var(--color-line)]'
+          : statusKind === 'ready'
+            ? 'border-[#e4b67a]/80 bg-[rgba(255,250,242,0.9)] ring-1 ring-[#e4b67a]/25'
+            : 'border-[var(--color-line)]'
       }`}
     >
       <div className="flex flex-wrap items-start justify-between gap-4">
@@ -250,6 +287,25 @@ export const AdminNewYearShowCard: React.FC<AdminNewYearShowCardProps> = ({
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
+            disabled={Boolean(busyAction) || !tableReady || triggerAtMs !== null}
+            onClick={() => void handleToggleStandby()}
+            aria-pressed={standbyReady}
+            className={`inline-flex cursor-pointer items-center gap-1.5 rounded-full border px-4 py-2 text-xs font-semibold transition-all disabled:cursor-not-allowed disabled:opacity-45 ${
+              standbyReady
+                ? 'border-[#d99b4e]/80 bg-[#fff4e3] text-[#8d521a] shadow-sm hover:bg-[#ffebd0]'
+                : 'border-[var(--color-rose)]/45 bg-white/90 text-[var(--color-rose-deep)] hover:border-[var(--color-rose)] hover:bg-[#fff5f8]'
+            }`}
+          >
+            {busyAction === 'standby' ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            ) : (
+              <BellRing className="h-3.5 w-3.5" />
+            )}
+            <span>{standbyReady ? '取消预备' : '预备'}</span>
+          </button>
+
+          <button
+            type="button"
             disabled={Boolean(busyAction) || !tableReady}
             onClick={() => void handleAction('trigger')}
             className={`inline-flex cursor-pointer items-center gap-1.5 rounded-full px-4 py-2 text-xs font-semibold transition-all disabled:cursor-not-allowed disabled:opacity-55 ${
@@ -272,7 +328,7 @@ export const AdminNewYearShowCard: React.FC<AdminNewYearShowCardProps> = ({
 
           <button
             type="button"
-            disabled={Boolean(busyAction) || !tableReady || triggerAtMs === null}
+            disabled={Boolean(busyAction) || !tableReady || (triggerAtMs === null && !standbyReady)}
             onClick={() => void handleAction('reset')}
             className={`inline-flex cursor-pointer items-center gap-1.5 rounded-full border px-4 py-2 text-xs font-semibold transition-all disabled:cursor-not-allowed disabled:opacity-45 ${
               pendingConfirm === 'reset'

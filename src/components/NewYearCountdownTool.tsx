@@ -1185,25 +1185,31 @@ export const NewYearCountdownTool: React.FC = () => {
               }`}
             >
               {isWaitingAdmin
-                ? t.countdown.waitingTitleSegments.map((segment, idx) => (
-                    <React.Fragment key={segment}>
-                      {idx > 0 && (
-                        <>
-                          <span className={`hidden ${isEn ? 'xl:inline' : 'lg:inline'}`}>
-                            {isEn ? ',' : '，'}
-                          </span>
-                          <br className={isEn ? 'xl:hidden' : 'lg:hidden'} />
-                        </>
-                      )}
-                      <span
-                        className={`inline-block ${
-                          isEn ? (idx > 0 ? 'xl:ml-[0.24em]' : '') : 'whitespace-nowrap'
-                        }`}
-                      >
-                        {segment}
-                      </span>
-                    </React.Fragment>
-                  ))
+                ? (remoteShow.standbyReady
+                    ? t.countdown.readyTitleSegments
+                    : t.countdown.waitingTitleSegments
+                  ).map((segment, idx) => {
+                    const inlineAtXl = isEn || remoteShow.standbyReady;
+                    return (
+                      <React.Fragment key={segment}>
+                        {idx > 0 && (
+                          <>
+                            <span className={`hidden ${inlineAtXl ? 'xl:inline' : 'lg:inline'}`}>
+                              {isEn ? ',' : '，'}
+                            </span>
+                            <br className={inlineAtXl ? 'xl:hidden' : 'lg:hidden'} />
+                          </>
+                        )}
+                        <span
+                          className={`inline-block ${
+                            isEn ? (idx > 0 ? 'xl:ml-[0.24em]' : '') : 'whitespace-nowrap'
+                          }`}
+                        >
+                          {segment}
+                        </span>
+                      </React.Fragment>
+                    );
+                  })
                 : isScheduledCounting
                   ? t.countdown.scheduledTitle
                   : isCountingUp

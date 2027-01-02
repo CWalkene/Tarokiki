@@ -3,6 +3,7 @@ import {
   DEFAULT_SITE_CONFIG,
   sanitizeSiteConfig,
   type SiteConfig,
+  type SiteNewYearShowConfig,
 } from '../../shared/siteConfig';
 import { resolveAsset } from './assets';
 import { setHolidayOverride } from './holidays';
@@ -41,11 +42,7 @@ function notifyListeners(): void {
   listeners.forEach((listener) => listener());
 }
 
-export function readDevNewYearShowState(): {
-  triggerAtMs: number | null;
-  runId: number;
-  peakPresence: number | null;
-} | null {
+export function readDevNewYearShowState(): SiteNewYearShowConfig | null {
   if (!import.meta.env.DEV || typeof window === 'undefined') return null;
   try {
     const raw = window.localStorage.getItem(DEV_NY_SHOW_STORAGE_KEY);
@@ -61,6 +58,7 @@ export function writeDevNewYearShowState(nextShow: {
   triggerAtMs: number | null;
   runId: number;
   peakPresence?: number | null;
+  standbyReady?: boolean;
 }): void {
   if (!import.meta.env.DEV || typeof window === 'undefined') return;
   try {
@@ -71,18 +69,15 @@ export function writeDevNewYearShowState(nextShow: {
   }
 }
 
-function applyNewYearShowIfChanged(sanitized: {
-  triggerAtMs: number | null;
-  runId: number;
-  peakPresence: number | null;
-}): void {
+function applyNewYearShowIfChanged(sanitized: SiteNewYearShowConfig): void {
   if (sanitized.runId < currentConfig.newYearShow.runId) {
     return;
   }
   if (
     sanitized.triggerAtMs !== currentConfig.newYearShow.triggerAtMs ||
     sanitized.runId !== currentConfig.newYearShow.runId ||
-    sanitized.peakPresence !== currentConfig.newYearShow.peakPresence
+    sanitized.peakPresence !== currentConfig.newYearShow.peakPresence ||
+    sanitized.standbyReady !== currentConfig.newYearShow.standbyReady
   ) {
     applyLocalSiteConfig({ ...currentConfig, newYearShow: sanitized });
   }
@@ -175,7 +170,7 @@ export function getSiteConfigLoadedSnapshot(): boolean {
 }
 
 export async function fetchNewYearShowState(signal?: AbortSignal): Promise<{
-  newYearShow: { triggerAtMs: number | null; runId: number; peakPresence: number | null };
+  newYearShow: SiteNewYearShowConfig;
   serverNowMs: number | null;
 } | null> {
   try {

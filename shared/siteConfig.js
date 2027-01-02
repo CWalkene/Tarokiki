@@ -76,6 +76,7 @@ function createDefaultSiteConfig() {
       triggerAtMs: null,
       runId: 0,
       peakPresence: null,
+      standbyReady: false,
     },
     toolOrder: [...MANAGED_TOOL_IDS],
     tools,
@@ -158,6 +159,7 @@ export function sanitizeSiteConfig(raw) {
       : null;
   const peakPresence =
     rawPeak !== null && rawPeak >= 2 && rawPeak <= 999_999 ? rawPeak : null;
+  const standbyReady = triggerAtMs === null && Boolean(rawShow.standbyReady);
 
   const rawTools = raw.tools && typeof raw.tools === 'object' ? raw.tools : {};
   const hasExplicitPinned = MANAGED_TOOL_IDS.some((id) => {
@@ -213,6 +215,7 @@ export function sanitizeSiteConfig(raw) {
       triggerAtMs,
       runId,
       peakPresence,
+      standbyReady,
     },
     toolOrder,
     tools,

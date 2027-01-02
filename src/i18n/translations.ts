@@ -459,6 +459,8 @@ export interface TranslationDictionary {
     scheduledTitle: string;
     waitingTitle: string;
     waitingTitleSegments: readonly string[];
+    readyTitle: string;
+    readyTitleSegments: readonly string[];
     unitHours: string;
     unitMinutes: string;
     unitSeconds: string;
@@ -1079,6 +1081,8 @@ export const TRANSLATIONS: Record<Locale, TranslationDictionary> = {
       scheduledTitle: '特别时刻即将开启',
       waitingTitle: '留一片夜空，等某人到场',
       waitingTitleSegments: ['留一片夜空', '等某人到场'],
+      readyTitle: '请在此稍等片刻，活动马上开始....',
+      readyTitleSegments: ['请在此稍等片刻', '活动马上开始....'],
       unitHours: '小时',
       unitMinutes: '分钟',
       unitSeconds: '秒',
@@ -1726,6 +1730,8 @@ export const TRANSLATIONS: Record<Locale, TranslationDictionary> = {
       scheduledTitle: 'Something Special Soon',
       waitingTitle: 'Keeping a quiet sky, waiting for someone to arrive',
       waitingTitleSegments: ['Keeping a quiet sky', 'waiting for someone to arrive'],
+      readyTitle: 'Please wait right here, the event is about to begin....',
+      readyTitleSegments: ['Please wait right here', 'the event is about to begin....'],
       unitHours: ' hours',
       unitMinutes: ' minutes',
       unitSeconds: ' seconds',

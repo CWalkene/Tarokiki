@@ -1173,23 +1173,28 @@ async function handleSiteConfigSave(config, body) {
   return jsonResponse({ error: 'config-conflict' }, 409);
 }
 
-async function handleNewYearShowAction(config, mode) {
+async function handleNewYearShowAction(config, mode, body = null) {
   for (let attempt = 0; attempt < MAX_SITE_CONFIG_RETRIES; attempt += 1) {
     const latest = await fetchSiteConfigFromDb(config);
     if (!latest.tableReady) {
       return jsonResponse({ error: 'table-missing', table: 'site_config' }, 503);
+    }
+    if (mode === 'setStandbyReady' && latest.config.newYearShow?.triggerAtMs !== null) {
+      return jsonResponse({ error: 'show-already-active' }, 409);
     }
     const serverNowMs = Date.now();
     const prevRunId = latest.config.newYearShow?.runId ?? 0;
     const nextRunId = Math.max(prevRunId + 1, serverNowMs);
     const nextTriggerAtMs =
       mode === 'triggerNextMinute' ? computeNextMinuteTriggerMs(serverNowMs) : null;
+    const nextStandbyReady = mode === 'setStandbyReady' ? Boolean(body?.ready) : false;
     const nextConfig = sanitizeSiteConfig({
       ...latest.config,
       newYearShow: {
         triggerAtMs: nextTriggerAtMs,
         runId: nextRunId,
         peakPresence: null,
+        standbyReady: nextStandbyReady,
       },
     });
     const saved = await persistSiteConfigOptimistic(config, nextConfig, latest.updatedAt);
@@ -1334,6 +1339,8 @@ export async function handleAdminRequest(request, env, options) {
         return await handleBannedWordTest(config, body);
       case 'siteConfig.save':
         return await handleSiteConfigSave(config, body);
+      case 'newYearShow.setStandbyReady':
+        return await handleNewYearShowAction(config, 'setStandbyReady', body);
       case 'newYearShow.triggerNextMinute':
         return await handleNewYearShowAction(config, 'triggerNextMinute');
       case 'newYearShow.reset':

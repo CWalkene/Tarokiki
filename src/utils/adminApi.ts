@@ -263,6 +263,8 @@ export function formatAdminError(err: unknown): string {
         return '未检测到需要修改的内容';
       case 'invalid-config':
         return '全站配置数据格式无效，已拒绝保存';
+      case 'show-already-active':
+        return '已预约或正在进行中，如需切回预备态请先完全重置';
       default:
         return `请求失败（${err.code}）`;
     }
@@ -762,6 +764,43 @@ export interface AdminNewYearShowActionResult {
   leadMs: number | null;
 }
 
+export async function adminSetNewYearShowStandby(
+  token: string,
+  ready: boolean,
+): Promise<AdminNewYearShowActionResult> {
+  if (import.meta.env.DEV && isAdminDemoActive()) {
+    const store = getDemoStore();
+    const prevShow = readDevNewYearShowState() ?? store.siteConfig.newYearShow;
+    if (prevShow.triggerAtMs !== null) {
+      throw new AdminApiError('show-already-active', 409);
+    }
+    const serverNowMs = Date.now();
+    const nextRunId = Math.max(prevShow.runId + 1, serverNowMs);
+    const nextShow = {
+      triggerAtMs: null,
+      runId: nextRunId,
+      peakPresence: null,
+      standbyReady: ready,
+    };
+    store.siteConfig = sanitizeSiteConfig({
+      ...store.siteConfig,
+      newYearShow: nextShow,
+    });
+    store.siteConfigUpdatedAt = new Date(serverNowMs).toISOString();
+    writeDevNewYearShowState(nextShow);
+    return {
+      config: store.siteConfig,
+      updatedAt: store.siteConfigUpdatedAt,
+      serverNowMs,
+      leadMs: null,
+    };
+  }
+  return rawAdminRequest(token, 'POST', ADMIN_API_PATH, {
+    action: 'newYearShow.setStandbyReady',
+    ready,
+  });
+}
+
 export async function adminTriggerNewYearShowNextMinute(
   token: string,
 ): Promise<AdminNewYearShowActionResult> {
@@ -771,7 +810,12 @@ export async function adminTriggerNewYearShowNextMinute(
     const prevShow = readDevNewYearShowState() ?? store.siteConfig.newYearShow;
     const triggerAtMs = computeNextMinuteTriggerMs(serverNowMs);
     const nextRunId = Math.max(prevShow.runId + 1, serverNowMs);
-    const nextShow = { triggerAtMs, runId: nextRunId, peakPresence: null };
+    const nextShow = {
+      triggerAtMs,
+      runId: nextRunId,
+      peakPresence: null,
+      standbyReady: false,
+    };
     store.siteConfig = sanitizeSiteConfig({
       ...store.siteConfig,
       newYearShow: nextShow,
@@ -798,7 +842,12 @@ export async function adminResetNewYearShow(
     const serverNowMs = Date.now();
     const prevShow = readDevNewYearShowState() ?? store.siteConfig.newYearShow;
     const nextRunId = Math.max(prevShow.runId + 1, serverNowMs);
-    const nextShow = { triggerAtMs: null, runId: nextRunId, peakPresence: null };
+    const nextShow = {
+      triggerAtMs: null,
+      runId: nextRunId,
+      peakPresence: null,
+      standbyReady: false,
+    };
     store.siteConfig = sanitizeSiteConfig({
       ...store.siteConfig,
       newYearShow: nextShow,
