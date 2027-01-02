@@ -1,5 +1,5 @@
 import { appendFile } from 'node:fs/promises';
-import { runEdgeOneToSupabaseBackup } from '../shared/dbBackup.js';
+import { runEdgeOneToSupabaseBackup } from '../shared/server/dbBackup.js';
 
 function isTruthyEnv(value) {
   return /^(1|true|yes)$/i.test(String(value ?? '').trim());

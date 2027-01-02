@@ -1,3 +1,10 @@
+export interface BannedWordRow {
+  word?: unknown;
+  category?: unknown;
+  exact_only?: unknown;
+  created_at?: unknown;
+}
+
 export interface BannedWordItem {
   word: string;
   category: string;
@@ -12,6 +19,7 @@ export interface MatchedBannedWord {
 }
 
 export function cleanWord(raw: string): string;
+export function mapBannedWordRow(row: BannedWordRow): Required<BannedWordItem>;
 export function matchBannedWords(
   displayName: string,
   bannedWords: readonly BannedWordItem[],

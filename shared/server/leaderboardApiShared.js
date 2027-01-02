@@ -1,5 +1,5 @@
-import { fetchAllBannedWordsCached } from './bannedWords.js';
-import { validatePlayerName } from './playerNameGuard.js';
+import { validatePlayerName } from '../domain/playerNameGuard.js';
+import { fetchAllBannedWordsCached } from './bannedWordsStore.js';
 import { matchBannedWordsServer } from './serverWordFilter.js';
 import { fetchSiteConfigFromDb } from './siteConfigApi.js';
 import {

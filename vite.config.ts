@@ -7,12 +7,12 @@ import tailwindcss from '@tailwindcss/vite';
 import {
   PRESENCE_TTL_SECONDS,
   isValidPresenceClientId,
-} from './shared/nyPresenceApi.js';
+} from './shared/domain/nyPresenceProtocol.js';
 import {
   TIME_API_405_HEADERS,
   getTimeApiHeaders,
   isAllowedTimeMethod,
-} from './shared/serverTime.js';
+} from './shared/domain/serverTime.js';
 
 function normalizeBase(raw?: string): string {
   if (!raw || raw === '/') return '/';

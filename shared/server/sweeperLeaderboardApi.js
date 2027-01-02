@@ -12,10 +12,9 @@ import {
   normalizeRankForClient,
   prepareLeaderboardPost,
 } from './leaderboardApiShared.js';
-import { normalizePlayerKey, validatePlayerName } from './playerNameGuard.js';
+import { normalizePlayerKey, validatePlayerName } from '../domain/playerNameGuard.js';
 import { normalizeForServerWordFilter } from './serverWordFilter.js';
 import {
-  MAX_SCORE,
   cancelResponseBody,
   getClientIp,
   getSupabaseConfig,
@@ -24,39 +23,55 @@ import {
   supabaseFetch,
 } from './supabaseClient.js';
 
-// 公开提交上限独立于管理端 MAX_SCORE：单局 3 球+多球常规 5k–50k，199999 足以覆盖超长耐力局（≥40 次 5× 满额清场）
-const MAX_SUBMIT_SCORE = 199999;
+const MAX_ELAPSED_SECONDS = 999;
+const MIN_ELAPSED_SECONDS_BY_DIFFICULTY = {
+  easy: 1,
+  medium: 3,
+  hard: 5,
+};
+const VALID_DIFFICULTIES = new Set(['easy', 'medium', 'hard']);
 
 const { getRateLimiter, postRateLimiter } = createLeaderboardRateLimiters();
+
+function parseDifficulty(raw, allowDefault = false) {
+  if (raw === undefined || raw === null || raw === '') {
+    return allowDefault ? 'easy' : null;
+  }
+  if (typeof raw !== 'string') return null;
+  const normalized = raw.trim().toLowerCase();
+  return VALID_DIFFICULTIES.has(normalized) ? normalized : null;
+}
 
 function mapRow(row) {
   return {
     displayName: String(row.display_name ?? ''),
-    score: Number(row.score ?? 0),
+    elapsedSeconds: Number(row.elapsed_seconds ?? 0),
     updatedAt: String(row.updated_at ?? ''),
   };
 }
 
-async function fetchTopEntries(config) {
+async function fetchTopEntries(config, difficulty) {
   const query =
-    `/rest/v1/pinball_leaderboard` +
-    `?select=display_name,score,updated_at` +
+    `/rest/v1/sweeper_leaderboard` +
+    `?select=display_name,elapsed_seconds,updated_at` +
+    `&difficulty=eq.${encodeURIComponent(difficulty)}` +
     `&is_hidden=eq.false` +
-    `&order=score.desc,updated_at.asc` +
+    `&order=elapsed_seconds.asc,updated_at.asc` +
     `&limit=${LEADERBOARD_TOP_LIMIT}`;
   const res = await supabaseFetch(config, query);
   if (!res.ok) {
     const errBody = await readJsonSafe(res);
-    throw createUpstreamError('Supabase pinball top query failed', res, errBody);
+    throw createUpstreamError('Supabase sweeper top query failed', res, errBody);
   }
   const rows = await readJsonSafe(res);
   return Array.isArray(rows) ? rows.map(mapRow) : [];
 }
 
-async function fetchPlayerRow(config, nameNorm) {
+async function fetchPlayerRow(config, difficulty, nameNorm) {
   const rowQuery =
-    `/rest/v1/pinball_leaderboard` +
-    `?select=display_name,score,updated_at,is_hidden` +
+    `/rest/v1/sweeper_leaderboard` +
+    `?select=display_name,elapsed_seconds,updated_at,is_hidden` +
+    `&difficulty=eq.${encodeURIComponent(difficulty)}` +
     `&name_norm=eq.${encodeURIComponent(nameNorm)}` +
     `&limit=1`;
   const rowRes = await supabaseFetch(config, rowQuery);
@@ -71,7 +86,7 @@ async function fetchPlayerRow(config, nameNorm) {
   return row;
 }
 
-async function resolvePlayerStanding(config, nameNorm, entries, prefetchedRowPromise) {
+async function resolvePlayerStanding(config, difficulty, nameNorm, entries, prefetchedRowPromise) {
   const idx = entries.findIndex((entry) => normalizePlayerKey(entry.displayName) === nameNorm);
   if (idx >= 0) {
     return {
@@ -83,11 +98,11 @@ async function resolvePlayerStanding(config, nameNorm, entries, prefetchedRowPro
   const row = await prefetchedRowPromise;
   if (!row) return null;
 
-  const score = Number(row.score ?? 0);
+  const elapsedSeconds = Number(row.elapsed_seconds ?? 0);
   const updatedAt = String(row.updated_at ?? '');
-  const filter = `or=(score.gt.${score},and(score.eq.${score},updated_at.lt.${encodeURIComponent(updatedAt)}))`;
+  const filter = `or=(elapsed_seconds.lt.${elapsedSeconds},and(elapsed_seconds.eq.${elapsedSeconds},updated_at.lt.${encodeURIComponent(updatedAt)}))`;
   const aheadQuery =
-    `/rest/v1/pinball_leaderboard?select=name_norm&is_hidden=eq.false&${filter}&limit=${LEADERBOARD_MAX_EXACT_RANK}`;
+    `/rest/v1/sweeper_leaderboard?select=name_norm&difficulty=eq.${encodeURIComponent(difficulty)}&is_hidden=eq.false&${filter}&limit=${LEADERBOARD_MAX_EXACT_RANK}`;
   const aheadRes = await supabaseFetch(config, aheadQuery);
 
   let rank = null;
@@ -104,13 +119,13 @@ async function resolvePlayerStanding(config, nameNorm, entries, prefetchedRowPro
   }
   return {
     displayName: String(row.display_name ?? ''),
-    score,
+    elapsedSeconds,
     updatedAt,
     rank,
   };
 }
 
-export async function handlePinballLeaderboardRequest(request, env, options) {
+export async function handleSweeperLeaderboardRequest(request, env, options) {
   const methodCheck = checkLeaderboardMethod(request);
   if (methodCheck.response) return methodCheck.response;
   const { method } = methodCheck;
@@ -133,20 +148,31 @@ export async function handlePinballLeaderboardRequest(request, env, options) {
       }
 
       const url = new URL(request.url);
+      const difficulty = parseDifficulty(url.searchParams.get('difficulty'), true);
+      if (!difficulty) {
+        return jsonResponse({ error: 'invalid-difficulty' }, 400);
+      }
+
       const rawName = url.searchParams.get('name') || '';
       const nameCheck = rawName.trim() ? validatePlayerName(rawName) : null;
-      const topPromise = fetchTopEntries(config);
+      const topPromise = fetchTopEntries(config, difficulty);
       const playerRowPromise =
         nameCheck && nameCheck.ok
-          ? fetchPlayerRow(config, nameCheck.normalizedKey).catch(() => null)
+          ? fetchPlayerRow(config, difficulty, nameCheck.normalizedKey).catch(() => null)
           : null;
 
       const entries = await topPromise;
       const player =
         nameCheck && nameCheck.ok && playerRowPromise
-          ? await resolvePlayerStanding(config, nameCheck.normalizedKey, entries, playerRowPromise)
+          ? await resolvePlayerStanding(
+              config,
+              difficulty,
+              nameCheck.normalizedKey,
+              entries,
+              playerRowPromise,
+            )
           : null;
-      return jsonResponse({ entries, player }, 200);
+      return jsonResponse({ difficulty, entries, player }, 200);
     }
 
     const post = await prepareLeaderboardPost(request, env, postRateLimiter, clientIp);
@@ -162,29 +188,36 @@ export async function handlePinballLeaderboardRequest(request, env, options) {
       return jsonResponse({ error: 'leaderboard-readonly', mode }, 403);
     }
 
-    const rawScore = body?.score;
-    const scoreCap = Math.min(MAX_SCORE, MAX_SUBMIT_SCORE);
-    if (
-      typeof rawScore !== 'number' ||
-      !Number.isFinite(rawScore) ||
-      !Number.isInteger(rawScore) ||
-      rawScore <= 0 ||
-      rawScore > scoreCap
-    ) {
-      return jsonResponse({ error: 'invalid-score' }, 400);
+    const difficulty = parseDifficulty(body?.difficulty, false);
+    if (!difficulty) {
+      return jsonResponse({ error: 'invalid-difficulty' }, 400);
     }
 
+    const rawSeconds = body?.elapsedSeconds;
+    const minSeconds = MIN_ELAPSED_SECONDS_BY_DIFFICULTY[difficulty] ?? 1;
+    if (
+      typeof rawSeconds !== 'number' ||
+      !Number.isFinite(rawSeconds) ||
+      !Number.isInteger(rawSeconds) ||
+      rawSeconds < minSeconds ||
+      rawSeconds > MAX_ELAPSED_SECONDS
+    ) {
+      return jsonResponse({ error: 'invalid-time' }, 400);
+    }
+
+    // 数据库端 RPC 不执行 OpenCC 繁转简与词表侧去分隔符，提交前需先用服务端规则权威校验，RPC 校验仅作纵深防御
     if (await isBannedPlayerName(config, nameCheck.name)) {
       return jsonResponse({ error: 'invalid-name', reason: 'banned-word' }, 400);
     }
 
-    const rpcRes = await supabaseFetch(config, '/rest/v1/rpc/submit_pinball_score', {
+    const rpcRes = await supabaseFetch(config, '/rest/v1/rpc/submit_sweeper_time', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
+        p_difficulty: difficulty,
         p_name_norm: nameCheck.normalizedKey,
         p_display_name: nameCheck.name,
-        p_score: rawScore,
+        p_elapsed_seconds: rawSeconds,
         p_compact_name: normalizeForServerWordFilter(nameCheck.name),
       }),
     });
@@ -194,22 +227,23 @@ export async function handlePinballLeaderboardRequest(request, env, options) {
       if (rpcRes.status === 400 && String(errBody?.message ?? '').includes('BANNED_WORD')) {
         return jsonResponse({ error: 'invalid-name', reason: 'banned-word' }, 400);
       }
-      throw createUpstreamError('Supabase pinball RPC failed', rpcRes, errBody);
+      throw createUpstreamError('Supabase sweeper RPC failed', rpcRes, errBody);
     }
 
     const rpcRows = await readJsonSafe(rpcRes);
     const row = Array.isArray(rpcRows) ? rpcRows[0] : rpcRows;
-    const entries = await fetchTopEntries(config);
+    const entries = await fetchTopEntries(config, difficulty);
 
     const entry = {
       displayName: String(row?.display_name ?? nameCheck.name),
-      score: Number(row?.score ?? rawScore),
+      elapsedSeconds: Number(row?.elapsed_seconds ?? rawSeconds),
       updatedAt: String(row?.updated_at ?? new Date().toISOString()),
     };
     const rank = normalizeRankForClient(row?.rank);
 
     return jsonResponse(
       {
+        difficulty,
         updated: Boolean(row?.updated),
         entry,
         rank,
@@ -218,6 +252,6 @@ export async function handlePinballLeaderboardRequest(request, env, options) {
       200,
     );
   } catch (err) {
-    return handleLeaderboardError('[pinball-leaderboard]', err);
+    return handleLeaderboardError('[sweeper-leaderboard]', err);
   }
 }

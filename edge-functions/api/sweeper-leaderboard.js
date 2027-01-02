@@ -1,4 +1,4 @@
-import { handleSweeperLeaderboardRequest } from '../../shared/sweeperLeaderboardApi.js';
+import { handleSweeperLeaderboardRequest } from '../../shared/server/sweeperLeaderboardApi.js';
 
 export function onRequest(context) {
   return handleSweeperLeaderboardRequest(context?.request, context?.env, { platform: 'edgeone' });

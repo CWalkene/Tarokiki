@@ -1,6 +1,6 @@
 import * as OpenCC from 'opencc-js/t2cn';
-import { matchBannedWords } from './bannedWords.js';
-import { normalizeForWordFilter } from './playerNameGuard.js';
+import { matchBannedWords } from '../domain/bannedWords.js';
+import { normalizeForWordFilter } from '../domain/playerNameGuard.js';
 
 const twToCn = OpenCC.Converter({ from: 'tw', to: 'cn' });
 const hkToCn = OpenCC.Converter({ from: 'hk', to: 'cn' });

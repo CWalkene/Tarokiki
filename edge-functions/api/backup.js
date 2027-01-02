@@ -1,4 +1,4 @@
-import { handleDbBackupRequest } from '../../shared/dbBackup.js';
+import { handleDbBackupRequest } from '../../shared/server/dbBackup.js';
 
 export function onRequest(context) {
   return handleDbBackupRequest(context?.request, context?.env, { platform: 'edgeone' });

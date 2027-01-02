@@ -2,7 +2,7 @@ import {
   DEFAULT_SITE_CONFIG,
   SITE_CONFIG_KEY,
   sanitizeSiteConfig,
-} from './siteConfig.js';
+} from '../domain/siteConfig.js';
 import {
   getSupabaseConfig,
   isMissingTableError,

@@ -12,7 +12,7 @@ import {
   normalizeRankForClient,
   prepareLeaderboardPost,
 } from './leaderboardApiShared.js';
-import { normalizePlayerKey, validatePlayerName } from './playerNameGuard.js';
+import { normalizePlayerKey, validatePlayerName } from '../domain/playerNameGuard.js';
 import { normalizeForServerWordFilter } from './serverWordFilter.js';
 import {
   MAX_SCORE,
@@ -24,8 +24,8 @@ import {
   supabaseFetch,
 } from './supabaseClient.js';
 
-// 公开提交上限独立于管理端 MAX_SCORE：单次双 Lv.9 消除理论约 1200–2500 分，30000 足以覆盖超长耐力局
-const MAX_SUBMIT_SCORE = 30000;
+// 公开提交上限独立于管理端 MAX_SCORE：单局 3 球+多球常规 5k–50k，199999 足以覆盖超长耐力局（≥40 次 5× 满额清场）
+const MAX_SUBMIT_SCORE = 199999;
 
 const { getRateLimiter, postRateLimiter } = createLeaderboardRateLimiters();
 
@@ -39,7 +39,7 @@ function mapRow(row) {
 
 async function fetchTopEntries(config) {
   const query =
-    `/rest/v1/merge_leaderboard` +
+    `/rest/v1/pinball_leaderboard` +
     `?select=display_name,score,updated_at` +
     `&is_hidden=eq.false` +
     `&order=score.desc,updated_at.asc` +
@@ -47,7 +47,7 @@ async function fetchTopEntries(config) {
   const res = await supabaseFetch(config, query);
   if (!res.ok) {
     const errBody = await readJsonSafe(res);
-    throw createUpstreamError('Supabase top query failed', res, errBody);
+    throw createUpstreamError('Supabase pinball top query failed', res, errBody);
   }
   const rows = await readJsonSafe(res);
   return Array.isArray(rows) ? rows.map(mapRow) : [];
@@ -55,7 +55,7 @@ async function fetchTopEntries(config) {
 
 async function fetchPlayerRow(config, nameNorm) {
   const rowQuery =
-    `/rest/v1/merge_leaderboard` +
+    `/rest/v1/pinball_leaderboard` +
     `?select=display_name,score,updated_at,is_hidden` +
     `&name_norm=eq.${encodeURIComponent(nameNorm)}` +
     `&limit=1`;
@@ -86,9 +86,8 @@ async function resolvePlayerStanding(config, nameNorm, entries, prefetchedRowPro
   const score = Number(row.score ?? 0);
   const updatedAt = String(row.updated_at ?? '');
   const filter = `or=(score.gt.${score},and(score.eq.${score},updated_at.lt.${encodeURIComponent(updatedAt)}))`;
-  // 最多取 LEADERBOARD_MAX_EXACT_RANK 行（低于 PostgREST 默认 1000 行上限），既封顶查询开销，满额即表示 999+
   const aheadQuery =
-    `/rest/v1/merge_leaderboard?select=name_norm&is_hidden=eq.false&${filter}&limit=${LEADERBOARD_MAX_EXACT_RANK}`;
+    `/rest/v1/pinball_leaderboard?select=name_norm&is_hidden=eq.false&${filter}&limit=${LEADERBOARD_MAX_EXACT_RANK}`;
   const aheadRes = await supabaseFetch(config, aheadQuery);
 
   let rank = null;
@@ -111,7 +110,7 @@ async function resolvePlayerStanding(config, nameNorm, entries, prefetchedRowPro
   };
 }
 
-export async function handleMergeLeaderboardRequest(request, env, options) {
+export async function handlePinballLeaderboardRequest(request, env, options) {
   const methodCheck = checkLeaderboardMethod(request);
   if (methodCheck.response) return methodCheck.response;
   const { method } = methodCheck;
@@ -137,7 +136,6 @@ export async function handleMergeLeaderboardRequest(request, env, options) {
       const rawName = url.searchParams.get('name') || '';
       const nameCheck = rawName.trim() ? validatePlayerName(rawName) : null;
       const topPromise = fetchTopEntries(config);
-      // 并发预取本人记录，避免不在前 20 名时串行多等一轮往返
       const playerRowPromise =
         nameCheck && nameCheck.ok
           ? fetchPlayerRow(config, nameCheck.normalizedKey).catch(() => null)
@@ -151,7 +149,6 @@ export async function handleMergeLeaderboardRequest(request, env, options) {
       return jsonResponse({ entries, player }, 200);
     }
 
-    // POST：校验来源、Content-Type、速率限制、动态开关、昵称和分数后通过数据库原子 RPC 更新
     const post = await prepareLeaderboardPost(request, env, postRateLimiter, clientIp);
     if (post.response) return post.response;
     const { body, nameCheck } = post;
@@ -177,12 +174,11 @@ export async function handleMergeLeaderboardRequest(request, env, options) {
       return jsonResponse({ error: 'invalid-score' }, 400);
     }
 
-    // 数据库端 RPC 不执行 OpenCC 繁转简与词表侧去分隔符，提交前需先用服务端规则权威校验，RPC 校验仅作纵深防御
     if (await isBannedPlayerName(config, nameCheck.name)) {
       return jsonResponse({ error: 'invalid-name', reason: 'banned-word' }, 400);
     }
 
-    const rpcRes = await supabaseFetch(config, '/rest/v1/rpc/submit_merge_score', {
+    const rpcRes = await supabaseFetch(config, '/rest/v1/rpc/submit_pinball_score', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -198,7 +194,7 @@ export async function handleMergeLeaderboardRequest(request, env, options) {
       if (rpcRes.status === 400 && String(errBody?.message ?? '').includes('BANNED_WORD')) {
         return jsonResponse({ error: 'invalid-name', reason: 'banned-word' }, 400);
       }
-      throw createUpstreamError('Supabase RPC failed', rpcRes, errBody);
+      throw createUpstreamError('Supabase pinball RPC failed', rpcRes, errBody);
     }
 
     const rpcRows = await readJsonSafe(rpcRes);
@@ -222,6 +218,6 @@ export async function handleMergeLeaderboardRequest(request, env, options) {
       200,
     );
   } catch (err) {
-    return handleLeaderboardError('[merge-leaderboard]', err);
+    return handleLeaderboardError('[pinball-leaderboard]', err);
   }
 }

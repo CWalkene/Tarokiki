@@ -1,4 +1,4 @@
-import { handleTimeApiRequest } from '../../shared/serverTime.js';
+import { handleTimeApiRequest } from '../../shared/domain/serverTime.js';
 
 export function onRequest(context) {
   return handleTimeApiRequest(context?.request);

@@ -1,11 +1,11 @@
-import { handleAdminRequest } from '../shared/adminApi.js';
-import { handleDbBackupRequest } from '../shared/dbBackup.js';
-import { handleMergeLeaderboardRequest } from '../shared/mergeLeaderboardApi.js';
-import { handleNyPresenceRequest } from '../shared/nyPresenceApi.js';
-import { handlePinballLeaderboardRequest } from '../shared/pinballLeaderboardApi.js';
-import { handleSweeperLeaderboardRequest } from '../shared/sweeperLeaderboardApi.js';
-import { handleTimeApiRequest } from '../shared/serverTime.js';
-import { handleSiteConfigRequest } from '../shared/siteConfigApi.js';
+import { handleAdminRequest } from '../shared/server/adminApi.js';
+import { handleDbBackupRequest } from '../shared/server/dbBackup.js';
+import { handleMergeLeaderboardRequest } from '../shared/server/mergeLeaderboardApi.js';
+import { handleNyPresenceRequest } from '../shared/server/nyPresenceApi.js';
+import { handlePinballLeaderboardRequest } from '../shared/server/pinballLeaderboardApi.js';
+import { handleSweeperLeaderboardRequest } from '../shared/server/sweeperLeaderboardApi.js';
+import { handleTimeApiRequest } from '../shared/domain/serverTime.js';
+import { handleSiteConfigRequest } from '../shared/server/siteConfigApi.js';
 
 export default {
   async fetch(request, env) {

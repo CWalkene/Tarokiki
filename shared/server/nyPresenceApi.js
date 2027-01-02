@@ -1,4 +1,8 @@
-import { SITE_CONFIG_KEY } from './siteConfig.js';
+import {
+  PRESENCE_TTL_SECONDS,
+  isValidPresenceClientId,
+} from '../domain/nyPresenceProtocol.js';
+import { SITE_CONFIG_KEY } from '../domain/siteConfig.js';
 import {
   fetchNewYearShowCached,
   updateNewYearShowCache,
@@ -18,11 +22,11 @@ import {
   supabaseFetch,
 } from './supabaseClient.js';
 
-export const PRESENCE_TTL_SECONDS = 100;
+export { PRESENCE_TTL_SECONDS, isValidPresenceClientId };
+
 const COUNT_CACHE_TTL_MS = 15 * 1000;
 const PEAK_RECORD_WINDOW_MS = 10 * 60 * 1000;
 const MISSING_PEAK_RPC_WARN_INTERVAL_MS = 10 * 60 * 1000;
-const CLIENT_ID_RE = /^[a-zA-Z0-9_-]{8,64}$/;
 const MAX_BODY_BYTES = 512;
 
 // 放宽单 IP 额度以容纳宿舍/校园网等共享 NAT 并发心跳，并对 POST 叠加按 clientId 的细粒度防刷
@@ -141,17 +145,13 @@ async function recordPeakPresenceIfNeeded(config, count) {
   }
 }
 
-export function isValidPresenceClientId(value) {
-  return typeof value === 'string' && CLIENT_ID_RE.test(value.trim());
-}
-
 async function readClientId(request) {
   try {
     const rawText = await request.text();
     if (!rawText || rawText.length > MAX_BODY_BYTES) return null;
     const body = JSON.parse(rawText);
     const rawId = typeof body?.clientId === 'string' ? body.clientId.trim() : '';
-    return CLIENT_ID_RE.test(rawId) ? rawId : null;
+    return isValidPresenceClientId(rawId) ? rawId : null;
   } catch {
     return null;
   }
