@@ -1,7 +1,7 @@
 import { getLocale } from '../../i18n/locale';
 import { localizeTrack } from '../../i18n/trackTranslations';
 import type { Track } from '../../types/music';
-import { resolveAsset } from '../../utils/assets';
+import { resolveAsset } from '../../lib/assets';
 
 export function syncMediaSessionMetadata(currentTrack: Track | null, isPlaying: boolean): void {
   if (typeof navigator === 'undefined' || !('mediaSession' in navigator)) return;

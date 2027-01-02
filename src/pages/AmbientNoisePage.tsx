@@ -10,15 +10,15 @@ import {
   Trees,
   Waves,
 } from 'lucide-react';
-import { AmbientBackdrop } from '../components/AmbientBackdrop';
-import { StarSparkle } from '../components/EditorialOrnaments';
+import { AmbientBackdrop } from '../features/ambient-noise/AmbientBackdrop';
+import { StarSparkle } from '../components/ui/EditorialOrnaments';
 import { useLocale } from '../context/LocaleContext';
 import { useRadioActions, useRadioPlayback } from '../context/RadioContext';
 import {
   type AmbientSceneId,
   ambientNoiseEngine,
-} from '../utils/ambientNoiseAudio';
-import { formatTime } from '../utils/assets';
+} from '../audio/ambientNoiseAudio';
+import { formatTime } from '../lib/assets';
 
 interface SceneStyleMeta {
   id: AmbientSceneId;

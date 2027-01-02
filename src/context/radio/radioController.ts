@@ -2,17 +2,17 @@ import { getLocale, subscribeLocale } from '../../i18n/locale';
 import { localizeTrack } from '../../i18n/trackTranslations';
 import { TRANSLATIONS } from '../../i18n/translations';
 import type { PlayMode, Track } from '../../types/music';
-import { ambientNoiseEngine } from '../../utils/ambientNoiseAudio';
-import { recordTrackPlay, recordTrackSwitch } from '../../utils/siteTelemetry';
-import { resolveAsset } from '../../utils/assets';
-import { isHolidayActive, subscribeHoliday } from '../../utils/holidays';
+import { stopOtherExclusiveAudio } from '../../audio/audioFocus';
+import { recordTrackPlay, recordTrackSwitch } from '../../services/siteTelemetry';
+import { resolveAsset } from '../../lib/assets';
+import { isHolidayActive, subscribeHoliday } from '../../services/holidays';
 import {
   SILENT_WAV_DATA_URL,
   acquirePlaybackAudioSession,
   isIOSLikeDevice,
   releasePlaybackAudioSession,
-} from '../../utils/audioCompat';
-import { clamp } from '../../utils/random';
+} from '../../audio/audioCompat';
+import { clamp } from '../../lib/random';
 import { AutoplayRecoveryController } from './autoplayRecovery';
 import { CHRISTMAS_TRACK_IDS, CHRISTMAS_TRACKS } from './christmasTracks';
 import { IOSFadeController, type IOSFadeHooks } from './iosFadeController';
@@ -219,8 +219,8 @@ export class RadioPlayerController {
     if (!anyChanged) return;
 
     this.state = next;
-    if (!prev.isPlaying && next.isPlaying && ambientNoiseEngine.isPlaying()) {
-      ambientNoiseEngine.pause();
+    if (!prev.isPlaying && next.isPlaying) {
+      stopOtherExclusiveAudio('radio');
     }
     if (playbackChanged) {
       this.playbackSnapshot = {

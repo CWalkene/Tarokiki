@@ -1,7 +1,7 @@
 import type { Track } from '../../types/music';
-import { resolveAsset } from '../../utils/assets';
-import { acquirePlaybackAudioSession, releasePlaybackAudioSession } from '../../utils/audioCompat';
-import { safeStopAndDisconnect, sharedAudio } from '../../utils/sharedAudio';
+import { resolveAsset } from '../../lib/assets';
+import { acquirePlaybackAudioSession, releasePlaybackAudioSession } from '../../audio/audioCompat';
+import { safeStopAndDisconnect, sharedAudio } from '../../audio/sharedAudio';
 
 const IOS_FADE_SESSION_OWNER = 'radio-ios-fade';
 

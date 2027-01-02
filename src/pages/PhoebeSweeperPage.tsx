@@ -13,18 +13,18 @@ import {
   VolumeX,
   X,
 } from 'lucide-react';
-import { StarSparkle } from '../components/EditorialOrnaments';
-import { getPlayerNameErrorText } from '../utils/leaderboardShared';
+import { StarSparkle } from '../components/ui/EditorialOrnaments';
+import { getPlayerNameErrorText } from '../services/leaderboard/shared';
 import {
   SweeperLeaderboardModal,
   SweeperLeaderboardPanel,
-} from '../components/SweeperLeaderboardModal';
-import { triggerHaptic } from '../components/merge/prefs';
-import { useSweeperLeaderboard } from '../components/sweeper/useSweeperLeaderboard';
+} from '../features/sweeper/SweeperLeaderboardModal';
+import { triggerHaptic } from '../features/merge/prefs';
+import { useSweeperLeaderboard } from '../features/sweeper/useSweeperLeaderboard';
 import { useLocale } from '../context/LocaleContext';
 import { useRadioActions } from '../context/RadioContext';
-import { resolveAsset } from '../utils/assets';
-import { useHoliday } from '../utils/holidays';
+import { resolveAsset } from '../lib/assets';
+import { useHoliday } from '../services/holidays';
 import {
   DEFAULT_DIFFICULTY,
   SWEEPER_DIFFICULTIES,
@@ -41,7 +41,7 @@ import {
   type SweeperBoard,
   type SweeperCell,
   type SweeperDifficultyId,
-} from '../utils/phoebeSweeper';
+} from '../features/sweeper/phoebeSweeper';
 import {
   playSweeperFlagSound,
   playSweeperHitSound,
@@ -49,10 +49,10 @@ import {
   playSweeperWinSound,
   releaseSweeperAudioSession,
   warmUpSweeperAudio,
-} from '../utils/phoebeSweeperAudio';
-import { phoebeVoice } from '../utils/phoebeVoice';
-import { useSiteConfig } from '../utils/siteConfig';
-import { MAX_PLAYER_NAME_LENGTH } from '../utils/sweeperLeaderboard';
+} from '../audio/phoebeSweeperAudio';
+import { phoebeVoice } from '../audio/phoebeVoice';
+import { useSiteConfig } from '../services/siteConfig';
+import { MAX_PLAYER_NAME_LENGTH } from '../features/sweeper/sweeperLeaderboard';
 import '../styles/sweeper.css';
 
 const LONG_PRESS_MS = 320;

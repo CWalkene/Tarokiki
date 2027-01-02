@@ -1,18 +1,18 @@
 import React, { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowLeft, Check, Pause, Play, RotateCcw } from 'lucide-react';
-import { StarSparkle } from '../components/EditorialOrnaments';
+import { StarSparkle } from '../components/ui/EditorialOrnaments';
 import { useLocale } from '../context/LocaleContext';
 import { useRadioActions } from '../context/RadioContext';
-import { resolveAsset } from '../utils/assets';
-import { phoebeVoice } from '../utils/phoebeVoice';
+import { resolveAsset } from '../lib/assets';
+import { phoebeVoice } from '../audio/phoebeVoice';
 import {
   MAX_POMODORO_MINUTES,
   MIN_POMODORO_MINUTES,
   formatPomodoroClock,
   pomodoroTimer,
-} from '../utils/pomodoroTimer';
-import { clamp } from '../utils/random';
+} from '../services/pomodoroTimer';
+import { clamp } from '../lib/random';
 import '../styles/pomodoro.css';
 
 const PRESET_MINUTES = [5, 15, 25, 45] as const;

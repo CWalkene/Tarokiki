@@ -7,15 +7,15 @@ import {
   StarfieldCanvas,
   StarSparkle,
   TarokikiWordmark,
-} from '../components/EditorialOrnaments';
-import { PlatformBadges } from '../components/PlatformBadges';
+} from '../components/ui/EditorialOrnaments';
+import { PlatformBadges } from '../components/ui/PlatformBadges';
 import { useLocale } from '../context/LocaleContext';
 import { useRadioActions, useRadioPlayback } from '../context/RadioContext';
 import { localizeTrack } from '../i18n/trackTranslations';
 import { buttonHoverMotion } from '../styles/buttonStyles';
-import { resolveAsset } from '../utils/assets';
-import { preloadConcertBackdrop } from '../utils/concertBackdrop';
-import { preloadRoute } from '../utils/routePreload';
+import { resolveAsset } from '../lib/assets';
+import { preloadConcertBackdrop } from '../lib/concertBackdrop';
+import { preloadRoute } from '../lib/routePreloader';
 
 export type GatePhase = 'idle' | 'morphing' | 'entered';
 

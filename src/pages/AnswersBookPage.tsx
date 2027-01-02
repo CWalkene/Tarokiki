@@ -5,8 +5,8 @@ import {
   Volume2,
   VolumeX,
 } from 'lucide-react';
-import { BookPageCurl, type BookPageCurlHandle } from '../components/BookPageCurl';
-import { StarSparkle } from '../components/EditorialOrnaments';
+import { BookPageCurl, type BookPageCurlHandle } from '../features/answers-book/BookPageCurl';
+import { StarSparkle } from '../components/ui/EditorialOrnaments';
 import { useLocale } from '../context/LocaleContext';
 import {
   ANSWER_ENTRIES,
@@ -14,7 +14,7 @@ import {
   type AnswerEntry,
   type AnswerTone,
   formatBookPage,
-} from '../data/answersBookData';
+} from '../features/answers-book/answersBookData';
 import {
   playAnswerRevealSound,
   playBookCloseSound,
@@ -22,8 +22,8 @@ import {
   playPageFlipSound,
   releaseAnswersBookAudioSession,
   warmUpAnswersBookAudio,
-} from '../utils/answersBookAudio';
-import { wrapBalancedText } from '../utils/balancedWrap';
+} from '../audio/answersBookAudio';
+import { wrapBalancedText } from '../lib/balancedWrap';
 import '../styles/answers-book.css';
 
 interface TurnLeaf {

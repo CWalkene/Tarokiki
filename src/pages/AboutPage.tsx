@@ -1,9 +1,9 @@
 import React, { useMemo } from 'react';
 import { ArrowUpRight } from 'lucide-react';
-import { StarSparkle } from '../components/EditorialOrnaments';
+import { StarSparkle } from '../components/ui/EditorialOrnaments';
 import { useLocale } from '../context/LocaleContext';
 import { getMilestones, getOfficialPlatforms, getProfileFacts } from '../data/siteData';
-import { resolveAsset } from '../utils/assets';
+import { resolveAsset } from '../lib/assets';
 
 function renderWithNoWrapBookTitles(text: string): React.ReactNode {
   const parts = text.split(/(《[^》]+》)/g);

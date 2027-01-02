@@ -1,7 +1,7 @@
 import React, { useEffect, useRef } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowLeft } from 'lucide-react';
-import { NewYearCountdownTool } from '../components/NewYearCountdownTool';
+import { NewYearCountdownTool } from '../features/new-year/NewYearCountdownTool';
 import { useLocale } from '../context/LocaleContext';
 
 export const NewYearCountdownPage: React.FC = () => {

@@ -1,20 +1,20 @@
 import React, { Suspense, lazy, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
-import { DreamyBackdrop } from './components/DreamyBackdrop';
-import { ErrorBoundary } from './components/ErrorBoundary';
-import { SnowEffect } from './components/SnowEffect';
-import { Layout } from './components/Layout';
-import { OpeningGate } from './components/OpeningGate';
-import { PomodoroTabSync } from './components/PomodoroTabSync';
-import { RadioDock } from './components/RadioDock';
-import { SiteLockdownScreen } from './components/SiteLockdownScreen';
-import { ToolMaintenanceScreen } from './components/ToolMaintenanceScreen';
+import { DreamyBackdrop } from './components/shell/DreamyBackdrop';
+import { ErrorBoundary } from './components/shell/ErrorBoundary';
+import { SnowEffect } from './components/shell/SnowEffect';
+import { Layout } from './components/shell/Layout';
+import { OpeningGate } from './components/shell/OpeningGate';
+import { PomodoroTabSync } from './components/shell/PomodoroTabSync';
+import { RadioDock } from './components/shell/RadioDock';
+import { SiteLockdownScreen } from './components/shell/SiteLockdownScreen';
+import { ToolMaintenanceScreen } from './components/shell/ToolMaintenanceScreen';
 import { useLocale } from './context/LocaleContext';
 import { RadioProvider, useRadioActions } from './context/RadioContext';
 import { type GatePhase, HomePage } from './pages/HomePage';
-import { useAdminSessionState } from './utils/adminSession';
-import { scheduleConcertBackdropPreload } from './utils/concertBackdrop';
-import { type ManagedToolId, useSiteConfig, useSiteConfigLoaded } from './utils/siteConfig';
+import { useAdminSessionState } from './services/adminSession';
+import { scheduleConcertBackdropPreload } from './lib/concertBackdrop';
+import { type ManagedToolId, useSiteConfig, useSiteConfigLoaded } from './services/siteConfig';
 import {
   AboutPage,
   AdminPage,
@@ -30,12 +30,12 @@ import {
   RadixLabPage,
   ReceiptPrinterPage,
   ToolsPage,
-} from './utils/routePreload';
-import { isLiveRoute } from './utils/routeTheme';
-import { forceScrollToTop } from './utils/scroll';
+} from './app/routePreload';
+import { isLiveRoute } from './lib/routeTheme';
+import { forceScrollToTop } from './lib/scroll';
 
 const loadPhoebePet = () =>
-  import('./components/PhoebePet').then((m) => ({ default: m.PhoebePet }));
+  import('./features/phoebe/PhoebePet').then((m) => ({ default: m.PhoebePet }));
 const PhoebePet = lazy(loadPhoebePet);
 
 const TOOL_CONFIG_WAIT_TIMEOUT_MS = 1200;

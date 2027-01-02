@@ -13,13 +13,13 @@ import {
   Play,
   X,
 } from 'lucide-react';
-import { StarSparkle } from '../components/EditorialOrnaments';
+import { StarSparkle } from '../components/ui/EditorialOrnaments';
 import { useLocale } from '../context/LocaleContext';
 import { useRadioActions, useRadioPlayback } from '../context/RadioContext';
 import { getConcertPhotoWall, getConcerts } from '../data/siteData';
 import { useAnimatedMount, useModalDialogSync } from '../hooks/useOverlay';
-import { ambientNoiseEngine } from '../utils/ambientNoiseAudio';
-import { resolveAsset } from '../utils/assets';
+import { hasActiveExclusiveAudio } from '../audio/audioFocus';
+import { resolveAsset } from '../lib/assets';
 
 interface LightboxSlide {
   id: string;
@@ -154,7 +154,7 @@ export const LivePage: React.FC = () => {
 
   // 当前页面会话首次进入演出页时切到 Brand New Sky 并确保播放，已触发过则不再重复切换
   useEffect(() => {
-    if (fromCountdown || ambientNoiseEngine.isPlaying()) return;
+    if (fromCountdown || hasActiveExclusiveAudio('radio')) return;
     ensureTrackPlaying(THEME_TRACK_ID, { onceKey: LIVE_THEME_ONCE_KEY });
   }, [ensureTrackPlaying, fromCountdown]);
 

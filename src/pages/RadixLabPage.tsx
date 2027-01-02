@@ -8,7 +8,7 @@ import {
   SlidersHorizontal,
   Sparkles,
 } from 'lucide-react';
-import { StarSparkle } from '../components/EditorialOrnaments';
+import { StarSparkle } from '../components/ui/EditorialOrnaments';
 import { useLocale } from '../context/LocaleContext';
 import {
   MAX_RADIX,
@@ -28,7 +28,7 @@ import {
   getRadixPrefix,
   parseRadixString,
   parseSignedBinaryString,
-} from '../utils/radixConverter';
+} from '../features/radix-lab/radixConverter';
 import '../styles/radix.css';
 
 type CardId = 'bin' | 'oct' | 'dec' | 'hex' | 'custom';

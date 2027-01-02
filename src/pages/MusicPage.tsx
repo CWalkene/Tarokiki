@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react';
-import { TrackCard } from '../components/TrackCard';
-import { StarSparkle } from '../components/EditorialOrnaments';
+import { TrackCard } from '../features/music/TrackCard';
+import { StarSparkle } from '../components/ui/EditorialOrnaments';
 import { useLocale } from '../context/LocaleContext';
 import { useRadioActions, useRadioPlayback } from '../context/RadioContext';
 import { localizeTrack } from '../i18n/trackTranslations';

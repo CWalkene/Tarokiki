@@ -11,32 +11,32 @@ import {
   Volume2,
   VolumeX,
 } from 'lucide-react';
-import { StarSparkle } from '../components/EditorialOrnaments';
-import { LanguageToggle } from '../components/LanguageToggle';
-import { getPlayerNameErrorText } from '../utils/leaderboardShared';
+import { StarSparkle } from '../components/ui/EditorialOrnaments';
+import { LanguageToggle } from '../components/ui/LanguageToggle';
+import { getPlayerNameErrorText } from '../services/leaderboard/shared';
 import {
   PinballLeaderboardModal,
   PinballLeaderboardPanel,
-} from '../components/PinballLeaderboardModal';
-import { triggerHaptic } from '../components/merge/prefs';
+} from '../features/pinball/PinballLeaderboardModal';
+import { triggerHaptic } from '../features/merge/prefs';
 import {
   loadPinballBestScore,
   loadPinballMuted,
   savePinballBestScore,
   savePinballMuted,
-} from '../components/pinball/prefs';
+} from '../features/pinball/prefs';
 import {
   MAX_CANVAS_DPR,
   renderPinballWorld,
   type PinballAssets,
   type PinballBannerLabels,
-} from '../components/pinball/render';
-import { usePinballLeaderboard } from '../components/pinball/usePinballLeaderboard';
+} from '../features/pinball/render';
+import { usePinballLeaderboard } from '../features/pinball/usePinballLeaderboard';
 import { useLocale } from '../context/LocaleContext';
 import { useRadioActions } from '../context/RadioContext';
-import { resolveAsset } from '../utils/assets';
-import { useHoliday } from '../utils/holidays';
-import { releasePlaybackAudioSession } from '../utils/audioCompat';
+import { resolveAsset } from '../lib/assets';
+import { useHoliday } from '../services/holidays';
+import { releasePlaybackAudioSession } from '../audio/audioCompat';
 import {
   INITIAL_BALLS,
   WORLD_HEIGHT,
@@ -49,10 +49,10 @@ import {
   stepPinballWorld,
   type PinballEvent,
   type PinballWorldState,
-} from '../utils/pinballGame';
-import { MAX_PLAYER_NAME_LENGTH } from '../utils/pinballLeaderboard';
-import { phoebeVoice } from '../utils/phoebeVoice';
-import { useSiteConfig } from '../utils/siteConfig';
+} from '../features/pinball/pinballGame';
+import { MAX_PLAYER_NAME_LENGTH } from '../features/pinball/pinballLeaderboard';
+import { phoebeVoice } from '../audio/phoebeVoice';
+import { useSiteConfig } from '../services/siteConfig';
 
 interface HudSnapshot {
   score: number;

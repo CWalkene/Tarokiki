@@ -18,17 +18,17 @@ import {
   X,
   AlertCircle,
 } from 'lucide-react';
-import { AdminBannedWordsTab } from '../components/admin/AdminBannedWordsTab';
-import { AdminLeaderboardTab } from '../components/admin/AdminLeaderboardTab';
-import { AnimatedPresence } from '../components/admin/AdminMotion';
-import { AdminOverviewTab } from '../components/admin/AdminOverviewTab';
+import { AdminBannedWordsTab } from '../features/admin/AdminBannedWordsTab';
+import { AdminLeaderboardTab } from '../features/admin/AdminLeaderboardTab';
+import { AnimatedPresence } from '../features/admin/AdminMotion';
+import { AdminOverviewTab } from '../features/admin/AdminOverviewTab';
 import {
   type AdminLeaderboardFocusTarget,
   AdminRecentActivityTab,
-} from '../components/admin/AdminRecentActivityTab';
-import { AdminSiteConfigTab } from '../components/admin/AdminSiteConfigTab';
-import { StarSparkle } from '../components/EditorialOrnaments';
-import { useSiteConfig } from '../utils/siteConfig';
+} from '../features/admin/AdminRecentActivityTab';
+import { AdminSiteConfigTab } from '../features/admin/AdminSiteConfigTab';
+import { StarSparkle } from '../components/ui/EditorialOrnaments';
+import { useSiteConfig } from '../services/siteConfig';
 import {
   type AdminLeaderboardBoardId,
   type AdminStatus,
@@ -36,7 +36,7 @@ import {
   adminGetStatus,
   adminVerify,
   formatAdminError,
-} from '../utils/adminApi';
+} from '../services/adminApi';
 import {
   isAdminDemoActive,
   loadStoredAdminToken,
@@ -44,7 +44,7 @@ import {
   saveStoredAdminToken,
   setAdminDemoActive,
   subscribeAdminStorageChange,
-} from '../utils/adminSession';
+} from '../services/adminSession';
 
 function prefersReducedMotion(): boolean {
   return (

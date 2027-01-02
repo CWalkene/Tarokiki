@@ -1,7 +1,7 @@
 import type { Track } from '../../types/music';
-import { resolveAsset } from '../../utils/assets';
-import { isJsonResponse } from '../../utils/http';
-import { isValidAudioResponse } from '../../utils/sharedAudio';
+import { resolveAsset } from '../../lib/assets';
+import { isJsonResponse } from '../../lib/http';
+import { isValidAudioResponse } from '../../audio/sharedAudio';
 
 export async function fetchPlaylistTracks(signal: AbortSignal): Promise<Track[]> {
   const res = await fetch(resolveAsset('playlist.json'), { signal });

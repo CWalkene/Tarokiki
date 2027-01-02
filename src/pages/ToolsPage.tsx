@@ -1,14 +1,14 @@
 import React, { useMemo } from 'react';
 import { Link } from 'react-router-dom';
 import { Pin } from 'lucide-react';
-import { StarSparkle } from '../components/EditorialOrnaments';
-import { ToolCardBackdrop, getToolCardTheme } from '../components/ToolCardBackdrop';
+import { StarSparkle } from '../components/ui/EditorialOrnaments';
+import { ToolCardBackdrop, getToolCardTheme } from '../features/tools/ToolCardBackdrop';
 import { useLocale } from '../context/LocaleContext';
 import { useRadioActions } from '../context/RadioContext';
-import { warmUpFireworkAudioFromUserGesture } from '../utils/fireworkAudio';
-import { preloadRoute } from '../utils/routePreload';
-import { useAdminSessionVerified } from '../utils/adminSession';
-import { type ManagedToolId, useSiteConfig } from '../utils/siteConfig';
+import { warmUpFireworkAudioFromUserGesture } from '../audio/fireworkAudio';
+import { preloadRoute } from '../lib/routePreloader';
+import { useAdminSessionVerified } from '../services/adminSession';
+import { type ManagedToolId, useSiteConfig } from '../services/siteConfig';
 
 interface ToolCardItem {
   id: ManagedToolId;

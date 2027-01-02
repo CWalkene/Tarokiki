@@ -1,4 +1,4 @@
-import { clamp } from '../../utils/random';
+import { clamp } from '../../lib/random';
 
 export class VolumeFader {
   private rafId: number | null = null;

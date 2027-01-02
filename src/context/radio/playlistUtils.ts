@@ -1,5 +1,5 @@
 import type { PlayMode, Track } from '../../types/music';
-import { shuffleWithoutRepeat } from '../../utils/random';
+import { shuffleWithoutRepeat } from '../../lib/random';
 
 export interface PickNextIndexParams {
   tracks: Track[];

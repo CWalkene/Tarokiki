@@ -1,17 +1,17 @@
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowLeft, Download, Printer, Scissors, Trash2 } from 'lucide-react';
-import { StarSparkle } from '../components/EditorialOrnaments';
-import { ReceiptSheet } from '../components/ReceiptSheet';
+import { StarSparkle } from '../components/ui/EditorialOrnaments';
+import { ReceiptSheet } from '../components/ui/ReceiptSheet';
 import { useLocale } from '../context/LocaleContext';
 import { useRadioActions, useRadioPlayback } from '../context/RadioContext';
-import { clamp } from '../utils/random';
+import { clamp } from '../lib/random';
 import {
   exportReceiptAsPng,
-  generateReceiptData,
   type ReceiptData,
   type ReceiptMode,
-} from '../utils/receiptGenerator';
+} from '../lib/receiptCanvas';
+import { generateReceiptData } from '../features/receipt-printer/receiptGenerator';
 import {
   playButtonClickSound,
   playPrinterStepTick,
@@ -21,9 +21,9 @@ import {
   releasePrinterAudioSession,
   warmUpPrinterAudio,
   warmUpPrinterAudioFromGesture,
-} from '../utils/receiptPrinterAudio';
-import { scrollByInstant } from '../utils/scroll';
-import { recordReceiptPrinted, useSiteTelemetry } from '../utils/siteTelemetry';
+} from '../audio/receiptPrinterAudio';
+import { scrollByInstant } from '../lib/scroll';
+import { recordReceiptPrinted, useSiteTelemetry } from '../services/siteTelemetry';
 import '../styles/receipt.css';
 
 type PrinterStatus = 'idle' | 'printing' | 'hanging' | 'tearing' | 'waiting';

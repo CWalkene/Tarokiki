@@ -1,19 +1,19 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowLeft, ChevronRight, Crown, Loader2, RotateCcw, Trophy, Volume2, VolumeX } from 'lucide-react';
-import { StarSparkle } from '../components/EditorialOrnaments';
+import { StarSparkle } from '../components/ui/EditorialOrnaments';
 import {
   LeaderboardPanel,
   MergeLeaderboardModal,
-} from '../components/MergeLeaderboardModal';
-import { getPlayerNameErrorText } from '../utils/leaderboardShared';
+} from '../features/merge/MergeLeaderboardModal';
+import { getPlayerNameErrorText } from '../services/leaderboard/shared';
 import {
   loadBestScore,
   loadMuted,
   saveBestScore,
   saveMuted,
   triggerHaptic,
-} from '../components/merge/prefs';
+} from '../features/merge/prefs';
 import {
   MAX_CANVAS_DPR,
   captureBallPoses,
@@ -21,10 +21,10 @@ import {
   detectBallMotion,
   isWorldSettledForIdle,
   renderWorld,
-} from '../components/merge/render';
-import { useMergeLeaderboard } from '../components/merge/useMergeLeaderboard';
+} from '../features/merge/render';
+import { useMergeLeaderboard } from '../features/merge/useMergeLeaderboard';
 import { useLocale } from '../context/LocaleContext';
-import { resolveAsset } from '../utils/assets';
+import { resolveAsset } from '../lib/assets';
 import {
   playBumpSound,
   playDropSound,
@@ -33,7 +33,7 @@ import {
   playMergeSound,
   releaseMergeAudioSession,
   warmUpMergeAudio,
-} from '../utils/mergeAudio';
+} from '../audio/mergeAudio';
 import {
   MAX_TIER,
   TIER_CONFIGS,
@@ -45,10 +45,10 @@ import {
   setAimX,
   stepWorld,
   type MergeWorldState,
-} from '../utils/mergeGame';
-import { MAX_PLAYER_NAME_LENGTH } from '../utils/mergeLeaderboard';
-import { clamp } from '../utils/random';
-import { useSiteConfig } from '../utils/siteConfig';
+} from '../features/merge/mergeGame';
+import { MAX_PLAYER_NAME_LENGTH } from '../features/merge/mergeLeaderboard';
+import { clamp } from '../lib/random';
+import { useSiteConfig } from '../services/siteConfig';
 
 const FIXED_DT = 1 / 60;
 const KEYBOARD_AIM_STEP = 18;
