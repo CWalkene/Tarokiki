@@ -2,7 +2,7 @@ import React from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { ArrowLeft, Wrench } from 'lucide-react';
 import { useLocale } from '../context/LocaleContext';
-import { resolveRouteTheme } from '../utils/routeTheme';
+import { isGameRoute, resolveRouteTheme } from '../utils/routeTheme';
 import { StarSparkle } from './EditorialOrnaments';
 
 export const ToolMaintenanceScreen: React.FC = () => {
@@ -51,11 +51,11 @@ export const ToolMaintenanceScreen: React.FC = () => {
         </p>
 
         <Link
-          to="/tools"
+          to={isGameRoute(pathname) ? '/games' : '/tools'}
           className="mt-7 inline-flex items-center gap-2 rounded-full bg-[linear-gradient(135deg,#e8a4bd_0%,#c97595_100%)] px-6 py-2.5 text-sm font-semibold text-white shadow-[0_12px_24px_-10px_rgba(201,117,149,0.55)] transition-transform hover:-translate-y-0.5"
         >
           <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-          <span>{t.common.backToTools}</span>
+          <span>{isGameRoute(pathname) ? t.nav.games : t.common.backToTools}</span>
         </Link>
       </section>
     </div>

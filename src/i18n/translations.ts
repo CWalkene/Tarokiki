@@ -26,6 +26,7 @@ export interface TranslationDictionary {
     music: string;
     live: string;
     tools: string;
+    games: string;
     about: string;
   };
   motto: {
@@ -624,6 +625,7 @@ export const TRANSLATIONS: Record<Locale, TranslationDictionary> = {
       music: '音乐',
       live: '演出',
       tools: '工具',
+      games: '游乐园',
       about: '关于',
     },
     motto: {
@@ -1250,6 +1252,7 @@ export const TRANSLATIONS: Record<Locale, TranslationDictionary> = {
       music: 'Music',
       live: 'Live',
       tools: 'Tools',
+      games: 'Games',
       about: 'About',
     },
     motto: {

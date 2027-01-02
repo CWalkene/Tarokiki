@@ -671,3 +671,10 @@ html.concert-portal-transition::view-transition-new(root) {
     display: none;
   }
 }
+
+@media (min-width: 48rem) and (max-width: 63.999rem) {
+  [data-primary-nav] .nav-link { padding-inline: 8px; white-space: nowrap; }
+}
+@media (max-width: 23rem) {
+  [data-primary-nav] .mobile-pill-link { padding-inline: 1px; font-size: 11px; }
+}

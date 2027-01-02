@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
-import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { ShieldAlert } from 'lucide-react';
 import { useLocale } from '../context/LocaleContext';
 import { useRadioActions } from '../context/RadioContext';
@@ -32,8 +32,16 @@ const NAV_ROUTES = [
   { to: '/music', key: 'music' },
   { to: '/live', key: 'live' },
   { to: '/tools', key: 'tools' },
+  { to: '/games', key: 'games' },
   { to: '/about', key: 'about' },
 ] as const;
+
+function primaryLinkClass(mobile: boolean, live: boolean, active: boolean) {
+  const base = mobile ? 'mobile-pill-link font-body text-[12px]' : 'nav-link font-body text-[13px]';
+  if (active) return base + ' nav-link--active';
+  if (live) return base + ' nav-link-live-special font-medium';
+  return base + ' font-medium text-[var(--color-ink-soft)]' + (mobile ? '' : ' hover:text-[var(--color-ink)]');
+}
 
 interface PillMetrics {
   left: number;
@@ -100,6 +108,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
   const hideFooter = isFullScreenToolPage || isPomodoroPage;
 
   const activeIndex = NAV_ROUTES.findIndex((item) =>
+    isGamePage ? item.key === 'games' :
     item.to === '/' ? pathname === '/' : pathname === item.to || pathname.startsWith(`${item.to}/`),
   );
 
@@ -589,7 +598,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
           className="glass-card relative mx-auto max-w-[460px] rounded-full p-1"
         >
           {isChristmas && <SnowCap variant="mobile-nav" />}
-          <div ref={mobileNavRef} className="relative grid grid-cols-5 items-center">
+          <div ref={mobileNavRef} className="relative grid grid-cols-6 items-center">
             <span
               aria-hidden="true"
               className={`nav-active-pill ${animateMobilePill ? 'nav-active-pill--animated' : ''}`}
@@ -602,25 +611,18 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
             {navItems.map((item, index) => {
               const isLiveItem = item.to === '/live';
               return (
-                <NavLink
+                <Link
                   key={item.to}
                   ref={(el) => {
                     mobileItemRefs.current[index] = el;
                   }}
                   to={item.to}
                   state={isLiveItem && isCountdownPage ? { fromCountdown: true } : undefined}
-                  end={item.to === '/'}
+                  aria-current={index === activeIndex ? 'page' : undefined}
                   onClick={
                     isLiveItem ? handleLiveLinkClick : (e) => handleStandardNavClick(index, e)
                   }
-                  className={({ isActive }) => {
-                    if (isLiveItem && !isActive) {
-                      return 'mobile-pill-link nav-link-live-special font-body text-[12px] font-medium';
-                    }
-                    return `mobile-pill-link font-body text-[12px] ${
-                      isActive ? 'nav-link--active' : 'font-medium text-[var(--color-ink-soft)]'
-                    }`;
-                  }}
+                  className={primaryLinkClass(true, isLiveItem, index === activeIndex)}
                 >
                   <span className="relative z-10 inline-flex items-center gap-1">
                     {isLiveItem && (
@@ -631,7 +633,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
                     )}
                     <span>{item.label}</span>
                   </span>
-                </NavLink>
+                </Link>
               );
             })}
           </div>
@@ -644,7 +646,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
         className="sticky top-0 z-40 hidden w-full pt-[env(safe-area-inset-top,0px)] md:block"
       >
         <div className="relative mx-auto max-w-[1200px] pt-4 pr-[max(2rem,env(safe-area-inset-right,0px))] pl-[max(2rem,env(safe-area-inset-left,0px))]">
-          <div className="glass-card relative flex h-[68px] items-center justify-between gap-6 rounded-full px-8">
+          <div className="glass-card relative flex h-[68px] items-center justify-between gap-2 rounded-full px-4 lg:gap-6 lg:px-8">
             {isChristmas && <SnowCap variant="desktop-header" />}
             <Link
               to="/"
@@ -677,7 +679,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
                   handleNavLeave();
                 }
               }}
-              className="relative flex items-center gap-3"
+              className="relative flex items-center gap-1 lg:gap-3"
             >
               <span
                 aria-hidden="true"
@@ -700,29 +702,20 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
               {navItems.map((item, index) => {
                 const isLiveItem = item.to === '/live';
                 return (
-                  <NavLink
+                  <Link
                     key={item.to}
                     ref={(el) => {
                       desktopItemRefs.current[index] = el;
                     }}
                     to={item.to}
                     state={isLiveItem && isCountdownPage ? { fromCountdown: true } : undefined}
-                    end={item.to === '/'}
+                    aria-current={index === activeIndex ? 'page' : undefined}
                     onClick={
                       isLiveItem ? handleLiveLinkClick : (e) => handleStandardNavClick(index, e)
                     }
                     onMouseEnter={() => handleNavEnter(index)}
                     onFocus={() => handleNavEnter(index)}
-                    className={({ isActive }) => {
-                      if (isLiveItem && !isActive) {
-                        return 'nav-link nav-link-live-special font-body text-[13px] font-medium';
-                      }
-                      return `nav-link font-body text-[13px] ${
-                        isActive
-                          ? 'nav-link--active'
-                          : 'font-medium text-[var(--color-ink-soft)] hover:text-[var(--color-ink)]'
-                      }`;
-                    }}
+                    className={primaryLinkClass(false, isLiveItem, index === activeIndex)}
                   >
                     <span className="relative z-10 inline-flex items-center gap-1.5">
                       {isLiveItem && (
@@ -733,7 +726,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
                       )}
                       <span>{item.label}</span>
                     </span>
-                  </NavLink>
+                  </Link>
                 );
               })}
             </nav>

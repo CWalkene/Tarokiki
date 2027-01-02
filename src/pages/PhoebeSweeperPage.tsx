@@ -1,3 +1,4 @@
+import { recordRound } from '../utils/arcade';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
@@ -339,6 +340,7 @@ export const PhoebeSweeperPage: React.FC = () => {
       setBoard(result.board);
 
       if (result.hitMine) {
+        recordRound({ game: 'sweeper', difficulty: result.board.difficulty.id, won: false, seconds: computeElapsedSeconds(startedAtRef.current) });
         if (startedAtRef.current !== null) {
           const finalTime = computeElapsedSeconds(startedAtRef.current, 0);
           startedAtRef.current = null;
@@ -360,6 +362,7 @@ export const PhoebeSweeperPage: React.FC = () => {
         const diffId = result.board.difficulty.id;
         const prevBest = loadSweeperBestTimes()[diffId];
         saveSweeperBestTime(diffId, finalTime);
+        recordRound({ game: 'sweeper', difficulty: diffId, won: true, seconds: finalTime });
         if (prevBest === undefined || finalTime < prevBest) {
           setIsNewRecord(true);
         }
@@ -603,12 +606,12 @@ export const PhoebeSweeperPage: React.FC = () => {
       <div className="page-rise flex select-none items-center justify-between gap-2 sm:grid sm:grid-cols-[1fr_auto_1fr] sm:gap-3">
         <div className="flex min-w-0 items-center gap-2 sm:justify-self-start">
           <Link
-            to="/tools"
-            aria-label={t.common.backToTools}
+            to="/games"
+            aria-label={isEn ? 'Back to Games' : '返回游乐园'}
             className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-[var(--color-ink-soft)] transition-colors hover:bg-[var(--color-rose)]/12 hover:text-[var(--color-rose-deep)] sm:h-auto sm:w-auto sm:justify-start sm:gap-1 sm:rounded-none sm:text-xs sm:font-medium sm:hover:bg-transparent"
           >
             <ArrowLeft className="h-4 w-4 sm:h-3.5 sm:w-3.5" aria-hidden="true" />
-            <span className="hidden sm:inline">{t.common.backToTools}</span>
+            <span className="hidden sm:inline">{isEn ? 'Back to Games' : '返回游乐园'}</span>
           </Link>
           <div className="flex min-w-0 items-center gap-1.5 sm:hidden">
             <h1 className="font-display shrink-0 text-xl font-medium text-[var(--color-ink)]">

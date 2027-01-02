@@ -54,6 +54,9 @@ const musicPageEntry = createPreloadablePage(() =>
 const livePageEntry = createPreloadablePage(() =>
   import('../pages/LivePage').then((m) => ({ default: m.LivePage })),
 );
+const gamesPageEntry = createPreloadablePage(() =>
+  import('../pages/GamesPage').then((m) => ({ default: m.GamesPage })),
+);
 const toolsPageEntry = createPreloadablePage(() =>
   import('../pages/ToolsPage').then((m) => ({ default: m.ToolsPage })),
 );
@@ -96,6 +99,7 @@ const adminPageEntry = createPreloadablePage(() =>
 
 export const MusicPage = musicPageEntry.Component;
 export const LivePage = livePageEntry.Component;
+export const GamesPage = gamesPageEntry.Component;
 export const ToolsPage = toolsPageEntry.Component;
 export const NewYearCountdownPage = newYearCountdownPageEntry.Component;
 export const NewYearStarfield = newYearStarfieldEntry.Component;
@@ -113,6 +117,7 @@ export const AdminPage = adminPageEntry.Component;
 const ROUTE_ENTRIES: Record<string, PreloadablePage> = {
   '/music': musicPageEntry,
   '/live': livePageEntry,
+  '/games': gamesPageEntry,
   '/tools': toolsPageEntry,
   '/tools/new-year-2027': newYearCountdownPageEntry,
   '/tools/ambient-noise': ambientNoisePageEntry,

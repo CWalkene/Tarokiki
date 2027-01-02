@@ -35,24 +35,6 @@ export const ToolsPage: React.FC = () => {
         usePortalTransition: true,
       },
       {
-        id: 'merge-tarokiki',
-        to: '/tools/merge-tarokiki',
-        title: t.tools.cards.mergeTarokiki.title,
-        subtitle: t.tools.cards.mergeTarokiki.subtitle,
-      },
-      {
-        id: 'phoebe-sweeper',
-        to: '/tools/phoebe-sweeper',
-        title: t.tools.cards.phoebeSweeper.title,
-        subtitle: t.tools.cards.phoebeSweeper.subtitle,
-      },
-      {
-        id: 'phoebe-pinball',
-        to: '/tools/phoebe-pinball',
-        title: t.tools.cards.phoebePinball.title,
-        subtitle: t.tools.cards.phoebePinball.subtitle,
-      },
-      {
         id: 'receipt-printer',
         to: '/tools/receipt-printer',
         title: t.tools.cards.receiptPrinter.title,
