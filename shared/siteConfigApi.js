@@ -60,9 +60,9 @@ export function updateNewYearShowCache(nextShow) {
   showStateCache.fetchedAt = Date.now();
 }
 
-export async function fetchNewYearShowCached(config) {
+export async function fetchNewYearShowCached(config, { ttlMs = SHOW_STATE_CACHE_TTL_MS } = {}) {
   const now = Date.now();
-  if (showStateCache.value && now - showStateCache.fetchedAt < SHOW_STATE_CACHE_TTL_MS) {
+  if (ttlMs > 0 && showStateCache.value && now - showStateCache.fetchedAt < ttlMs) {
     return showStateCache.value;
   }
   if (!showStateCache.inFlight) {
@@ -150,7 +150,8 @@ export async function handleSiteConfigRequest(request, env) {
 
   try {
     if (isShowScope) {
-      const newYearShow = await fetchNewYearShowCached(config);
+      // CDN 已承担 s-maxage=1 短缓存，跳过实例内存 TTL 避免叠加成 2s 旧窗口，同时保留 inFlight 合并防并发击穿
+      const newYearShow = await fetchNewYearShowCached(config, { ttlMs: 0 });
       return jsonResponse(
         { newYearShow, serverNowMs: Date.now() },
         200,

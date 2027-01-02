@@ -26,8 +26,11 @@ import { fetchNewYearShowState, type SiteNewYearShowConfig, useSiteConfig } from
 
 // 按访客设备所在本地时区的 2027-01-01 00:00:00 作为基础跨年时间点
 const TARGET_2027_MS = new Date(2027, 0, 1, 0, 0, 0, 0).getTime();
+const SHOW_STATE_POLL_READY_MS = 1_500;
 const SHOW_STATE_POLL_FAST_MS = 3_000;
 const SHOW_STATE_POLL_LIVE_MS = 8_000;
+const SHOW_STATE_REQUEST_TIMEOUT_MS = 3_500;
+const SHOW_STATE_TIMEOUT_RETRY_MS = 600;
 const SHOW_STATE_FOCUS_MIN_GAP_MS = 1_000;
 const LATE_JOIN_WINDOW_MS = 5 * 60 * 1000;
 const PREVIEW_LEAD_MS = 15_000;
@@ -219,6 +222,7 @@ export const NewYearCountdownTool: React.FC = () => {
   const previewOffsetRef = useRef<number | null>(null);
   const targetMsRef = useRef<number>(TARGET_2027_MS);
   const hasShowTargetRef = useRef(false);
+  const standbyReadyRef = useRef(false);
   const nowMsRef = useRef<number | null>(null);
   const activeRunIdRef = useRef<number | null>(null);
   const prevTriggerAtMsRef = useRef<number | null | undefined>(undefined);
@@ -261,9 +265,10 @@ export const NewYearCountdownTool: React.FC = () => {
   const hasShowTarget = showTargetMs !== null;
   targetMsRef.current = showTargetMs ?? TARGET_2027_MS;
   hasShowTargetRef.current = hasShowTarget;
+  standbyReadyRef.current = remoteShow.standbyReady;
   nowMsRef.current = nowMs;
 
-  // 轻量轮询服务端遥控指令：待命/倒数/结束后 3s 同步，播放期间 8s 同步；
+  // 轻量轮询服务端遥控指令：已预备 1.5s、待命/倒数/结束后 3s、播放期间 8s；单次 3.5s 超时快速重试防长尾卡死；
   // 普通访客在触发满 5 分钟窗口后自动停止轮询，debug 模式保持轮询供生产环境联调复测
   useEffect(() => {
     let disposed = false;
@@ -288,15 +293,20 @@ export const NewYearCountdownTool: React.FC = () => {
       window.removeEventListener('focus', handleResume);
     };
 
-    const nextPollIntervalMs = () =>
-      fireworkShowModeRef.current === 'live' ? SHOW_STATE_POLL_LIVE_MS : SHOW_STATE_POLL_FAST_MS;
+    const nextPollIntervalMs = (latestShow?: SiteNewYearShowConfig) => {
+      if (fireworkShowModeRef.current === 'live') return SHOW_STATE_POLL_LIVE_MS;
+      const isReadyStandby = latestShow
+        ? latestShow.triggerAtMs === null && latestShow.standbyReady
+        : !hasShowTargetRef.current && standbyReadyRef.current;
+      return isReadyStandby ? SHOW_STATE_POLL_READY_MS : SHOW_STATE_POLL_FAST_MS;
+    };
 
-    const scheduleNext = () => {
+    const scheduleNext = (delayMs = nextPollIntervalMs()) => {
       if (disposed || stopped) return;
       clearTimer();
       timerId = window.setTimeout(() => {
         void poll();
-      }, nextPollIntervalMs());
+      }, delayMs);
     };
 
     const poll = async (fromFocus = false) => {
@@ -314,11 +324,19 @@ export const NewYearCountdownTool: React.FC = () => {
         return;
       }
       lastPollAt = Date.now();
+      clearTimer();
       activeController?.abort();
       const controller = new AbortController();
       activeController = controller;
+      let timedOut = false;
+      let latestShow: SiteNewYearShowConfig | undefined;
+      const timeoutId = window.setTimeout(() => {
+        timedOut = true;
+        controller.abort();
+      }, SHOW_STATE_REQUEST_TIMEOUT_MS);
       try {
         const result = await fetchNewYearShowState(controller.signal);
+        latestShow = result?.newYearShow;
         if (!disposed && !debugMode && result?.newYearShow.triggerAtMs !== null && result) {
           const checkNow = result.serverNowMs ?? nowMsRef.current;
           if (
@@ -330,10 +348,11 @@ export const NewYearCountdownTool: React.FC = () => {
           }
         }
       } finally {
+        window.clearTimeout(timeoutId);
         if (activeController === controller) {
           activeController = null;
+          scheduleNext(timedOut ? SHOW_STATE_TIMEOUT_RETRY_MS : nextPollIntervalMs(latestShow));
         }
-        scheduleNext();
       }
     };
 
