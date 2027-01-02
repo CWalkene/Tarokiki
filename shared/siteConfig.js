@@ -1,3 +1,5 @@
+import { normalizePlayerKey, sanitizePlayerName } from './playerNameGuard.js';
+
 export const MANAGED_TOOL_IDS = [
   'new-year-2027',
   'merge-tarokiki',
@@ -12,6 +14,7 @@ export const MANAGED_TOOL_IDS = [
 
 export const SITE_CONFIG_KEY = 'global';
 export const NEW_YEAR_SHOW_MIN_LEAD_MS = 30_000;
+export const MAX_LEADERBOARD_PLAYER_TAGS = 30;
 
 const MIN_TRIGGER_EPOCH_MS = 1_700_000_000_000;
 const MAX_TRIGGER_EPOCH_MS = 4_102_444_800_000;
@@ -71,6 +74,7 @@ function createDefaultSiteConfig() {
       mode: 'open',
       noticeZh: '',
       noticeEn: '',
+      playerTags: [],
     },
     newYearShow: {
       triggerAtMs: null,
@@ -88,6 +92,26 @@ export const DEFAULT_SITE_CONFIG = createDefaultSiteConfig();
 function cleanText(raw, maxLen) {
   if (typeof raw !== 'string') return '';
   return raw.replace(/[\u0000-\u001f\u007f-\u009f]/g, '').trim().slice(0, maxLen);
+}
+
+function sanitizeLeaderboardPlayerTags(rawList) {
+  if (!Array.isArray(rawList)) return [];
+  const result = [];
+  const seen = new Set();
+  for (const item of rawList) {
+    if (!item || typeof item !== 'object') continue;
+    const name = sanitizePlayerName(item.name);
+    if (!name) continue;
+    const key = normalizePlayerKey(name);
+    if (!key || seen.has(key)) continue;
+    const tagZh = cleanText(item.tagZh, 12);
+    const tagEn = cleanText(item.tagEn, 16);
+    if (!tagZh && !tagEn) continue;
+    seen.add(key);
+    result.push({ name, tagZh, tagEn });
+    if (result.length >= MAX_LEADERBOARD_PLAYER_TAGS) break;
+  }
+  return result;
 }
 
 function cleanSafeLink(raw) {
@@ -210,6 +234,7 @@ export function sanitizeSiteConfig(raw) {
       mode: lbMode,
       noticeZh: cleanText(rawLb.noticeZh, 120),
       noticeEn: cleanText(rawLb.noticeEn, 180),
+      playerTags: sanitizeLeaderboardPlayerTags(rawLb.playerTags),
     },
     newYearShow: {
       triggerAtMs,

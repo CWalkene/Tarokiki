@@ -1,11 +1,70 @@
 import {
+  normalizePlayerKey,
   sanitizePlayerName,
   validatePlayerName,
   type PlayerNameInvalidReason,
 } from '../../shared/playerNameGuard';
 import { isJsonResponse } from './http';
+import type { LeaderboardPlayerTag } from './siteConfig';
 
 export const MAX_EXACT_RANK = 999;
+
+const LEADERBOARD_BADGE_BASE_CLASS =
+  'inline-flex h-5 shrink-0 items-center rounded-full border px-1.5 text-[10px] leading-none font-medium';
+
+export const LEADERBOARD_SELF_BADGE_CLASS = `${LEADERBOARD_BADGE_BASE_CLASS} border-[var(--color-rose)]/35 bg-white/90 text-[var(--color-rose-deep)]`;
+
+export const LEADERBOARD_FEATURED_BADGE_CLASS = `${LEADERBOARD_BADGE_BASE_CLASS} border-[#e6c696]/70 bg-[#fffaf0] text-[#9f7030]`;
+
+export const LEADERBOARD_PLAYER_TAG_BADGE_CLASS = `${LEADERBOARD_BADGE_BASE_CLASS} border-[var(--color-line)] bg-white/85 text-[var(--color-ink-soft)]`;
+
+export interface ResolvedLeaderboardPlayerTag {
+  label: string;
+  isOfficial: boolean;
+}
+
+export function isOfficialPlayerTag(tagZh: string): boolean {
+  return tagZh.trim() === '本人';
+}
+
+export function buildPlayerTagMap(
+  tags: readonly LeaderboardPlayerTag[],
+  locale: 'zh' | 'en',
+): Map<string, ResolvedLeaderboardPlayerTag> {
+  const map = new Map<string, ResolvedLeaderboardPlayerTag>();
+  for (const item of tags) {
+    const key = normalizePlayerKey(item.name);
+    if (!key || map.has(key)) continue;
+    const tagZh = item.tagZh.trim();
+    const tagEn = item.tagEn.trim();
+    const label = locale === 'en' ? tagEn || tagZh : tagZh || tagEn;
+    if (label) {
+      map.set(key, {
+        label,
+        isOfficial: isOfficialPlayerTag(tagZh),
+      });
+    }
+  }
+  return map;
+}
+
+export function getLeaderboardRowClass(options: {
+  isSelf: boolean;
+  isFeatured: boolean;
+}): string {
+  if (options.isSelf) {
+    // 双向原生 sticky 直接复用同一行，滚到原位时逐帧无缝卡回列表；6px 外圈遮住上下边缘避免圆角漏字
+    return 'sticky top-1.5 bottom-1.5 z-10 border-[var(--color-rose)]/55 bg-[#fdf0f4] shadow-[0_0_0_6px_rgba(255,251,246,0.97),0_8px_18px_-14px_rgba(148,96,118,0.42)]';
+  }
+  if (options.isFeatured) {
+    return 'page-rise border-transparent bg-[rgba(255,255,255,0.88)] shadow-[0_4px_14px_-12px_rgba(148,96,118,0.3)]';
+  }
+  return 'page-rise border-transparent bg-[rgba(255,255,255,0.62)]';
+}
+
+export function getExternalPinnedRowClass(): string {
+  return 'border-[var(--color-rose)]/50 bg-white/75';
+}
 
 export function formatLeaderboardRank(rank: number | null | undefined): string {
   if (typeof rank !== 'number' || !Number.isFinite(rank) || rank <= 0) return '—';

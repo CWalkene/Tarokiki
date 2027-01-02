@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Link } from 'react-router-dom';
 import {
@@ -9,27 +9,38 @@ import {
   Loader2,
   Megaphone,
   Pin,
+  Plus,
   RotateCcw,
   Snowflake,
+  Trash2,
   Trophy,
   Wrench,
 } from 'lucide-react';
+import { MAX_PLAYER_NAME_LENGTH, normalizePlayerKey } from '../../../shared/playerNameGuard';
 import {
   AdminApiError,
   adminGetSiteConfig,
   adminSaveSiteConfig,
   formatAdminError,
 } from '../../utils/adminApi';
+import { LeaderboardPlayerTagBadge } from '../MergeLeaderboardModal';
+import { isOfficialPlayerTag } from '../../utils/leaderboardShared';
 import { AdminCheckbox } from './AdminCheckbox';
 import { useSortableGrid } from './useSortableGrid';
 import {
   DEFAULT_SITE_CONFIG,
+  MAX_LEADERBOARD_PLAYER_TAGS,
+  type LeaderboardPlayerTag,
   type ManagedToolId,
   type SiteConfig,
   applyLocalSiteConfig,
   getSiteConfigSnapshot,
   sanitizeSiteConfig,
 } from '../../utils/siteConfig';
+
+interface EditablePlayerTagRow extends LeaderboardPlayerTag {
+  id: number;
+}
 
 interface AdminSiteConfigTabProps {
   token: string;
@@ -57,7 +68,31 @@ export const AdminSiteConfigTab: React.FC<AdminSiteConfigTabProps> = ({
   onUnauthorized,
 }) => {
   const [draft, setDraft] = useState<SiteConfig>(DEFAULT_SITE_CONFIG);
+  const tagRowIdRef = useRef(0);
+  const [tagRows, setTagRows] = useState<EditablePlayerTagRow[]>([]);
   const [tableReady, setTableReady] = useState(true);
+
+  const toEditableTagRows = useCallback(
+    (tags: readonly LeaderboardPlayerTag[]): EditablePlayerTagRow[] =>
+      tags.map((item) => ({
+        id: ++tagRowIdRef.current,
+        name: item.name,
+        tagZh: item.tagZh,
+        tagEn: item.tagEn,
+      })),
+    [],
+  );
+
+  const syncTagRows = useCallback((nextRows: EditablePlayerTagRow[]) => {
+    setTagRows(nextRows);
+    setDraft((prev) => ({
+      ...prev,
+      leaderboard: {
+        ...prev.leaderboard,
+        playerTags: nextRows.map(({ name, tagZh, tagEn }) => ({ name, tagZh, tagEn })),
+      },
+    }));
+  }, []);
   const [updatedAt, setUpdatedAt] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -109,6 +144,7 @@ export const AdminSiteConfigTab: React.FC<AdminSiteConfigTabProps> = ({
     try {
       const res = await adminGetSiteConfig(token);
       setDraft(res.config);
+      setTagRows(toEditableTagRows(res.config.leaderboard.playerTags));
       setTableReady(res.tableReady);
       setUpdatedAt(res.updatedAt);
       if (res.tableReady) {
@@ -123,7 +159,7 @@ export const AdminSiteConfigTab: React.FC<AdminSiteConfigTabProps> = ({
     } finally {
       setLoading(false);
     }
-  }, [onNotify, onUnauthorized, token]);
+  }, [onNotify, onUnauthorized, toEditableTagRows, token]);
 
   useEffect(() => {
     void loadConfig();
@@ -168,6 +204,7 @@ export const AdminSiteConfigTab: React.FC<AdminSiteConfigTabProps> = ({
       };
       const res = await adminSaveSiteConfig(token, payload);
       setDraft(res.config);
+      setTagRows(toEditableTagRows(res.config.leaderboard.playerTags));
       setUpdatedAt(res.updatedAt);
       applyLocalSiteConfig(res.config);
       onNotify('success', '全站动态配置已保存并立即生效');
@@ -338,13 +375,14 @@ export const AdminSiteConfigTab: React.FC<AdminSiteConfigTabProps> = ({
         <div className="flex items-center gap-2">
           <button
             type="button"
-            onClick={() =>
+            onClick={() => {
               setDraft({
                 ...sanitizeSiteConfig(DEFAULT_SITE_CONFIG),
                 lockdown: { enabled: getSiteConfigSnapshot().lockdown.enabled },
                 newYearShow: getSiteConfigSnapshot().newYearShow,
-              })
-            }
+              });
+              setTagRows([]);
+            }}
             className="glass-card inline-flex cursor-pointer items-center gap-1.5 rounded-full px-3.5 py-2 text-xs font-medium text-[var(--color-ink-soft)] hover:text-[var(--color-ink)]"
           >
             <RotateCcw className="h-3.5 w-3.5" />
@@ -593,6 +631,129 @@ export const AdminSiteConfigTab: React.FC<AdminSiteConfigTabProps> = ({
               />
             </div>
           )}
+
+          <div className="space-y-2.5 border-t border-[var(--color-line)]/80 pt-3">
+            <div className="flex items-center justify-between gap-2 text-xs">
+              <span className="font-medium text-[var(--color-ink)]">玩家专属标签</span>
+              <div className="flex items-center gap-2">
+                <span className="font-mono text-[11px] text-[var(--color-ink-mute)]">
+                  {tagRows.length} / {MAX_LEADERBOARD_PLAYER_TAGS}
+                </span>
+                <button
+                  type="button"
+                  disabled={tagRows.length >= MAX_LEADERBOARD_PLAYER_TAGS}
+                  onClick={() =>
+                    syncTagRows([
+                      ...tagRows,
+                      { id: ++tagRowIdRef.current, name: '', tagZh: '', tagEn: '' },
+                    ])
+                  }
+                  className="inline-flex cursor-pointer items-center gap-1 rounded-full border border-[var(--color-rose)]/45 bg-white/90 px-2.5 py-1 text-[11px] font-medium text-[var(--color-rose-deep)] transition-colors hover:bg-[var(--color-rose)]/12 disabled:cursor-not-allowed disabled:opacity-45"
+                >
+                  <Plus className="h-3 w-3" />
+                  <span>添加标签</span>
+                </button>
+              </div>
+            </div>
+            <p className="text-[11px] leading-relaxed text-[var(--color-ink-soft)]">
+              按昵称匹配（不区分大小写与全半角），英文留空时默认沿用中文；中文标签为「本人」时使用暖金细标，其余标签使用中性细标。
+            </p>
+            {tagRows.length === 0 ? (
+              <div className="rounded-2xl border border-dashed border-[var(--color-line)] bg-white/55 px-3 py-3 text-center text-[11px] text-[var(--color-ink-mute)]">
+                暂未配置玩家标签，点击右上角「添加标签」即可为指定玩家设置专属身份徽章。
+              </div>
+            ) : (
+              <div className="space-y-2">
+                {tagRows.map((row, idx) => {
+                  const key = normalizePlayerKey(row.name);
+                  const isDup =
+                    Boolean(key) &&
+                    tagRows.some((other, otherIdx) => otherIdx < idx && normalizePlayerKey(other.name) === key);
+                  const previewLabel = row.tagZh.trim() || row.tagEn.trim();
+                  const isOfficial = isOfficialPlayerTag(row.tagZh);
+                  return (
+                    <div
+                      key={row.id}
+                      className="space-y-1.5 rounded-2xl border border-[var(--color-line)] bg-white/75 p-2.5"
+                    >
+                      <div className="grid gap-1.5 sm:grid-cols-[minmax(0,1.2fr)_minmax(0,0.9fr)_minmax(0,0.9fr)_auto]">
+                        <input
+                          type="text"
+                          maxLength={MAX_PLAYER_NAME_LENGTH}
+                          value={row.name}
+                          onChange={(e) =>
+                            syncTagRows(
+                              tagRows.map((item) =>
+                                item.id === row.id ? { ...item, name: e.target.value } : item,
+                              ),
+                            )
+                          }
+                          placeholder="玩家昵称"
+                          aria-label="玩家昵称"
+                          className={`min-w-0 rounded-xl border bg-white px-2.5 py-1.5 text-xs outline-none focus:border-[var(--color-rose)] ${
+                            isDup ? 'border-[#d94a6c]' : 'border-[var(--color-line)]'
+                          }`}
+                        />
+                        <input
+                          type="text"
+                          maxLength={12}
+                          value={row.tagZh}
+                          onChange={(e) =>
+                            syncTagRows(
+                              tagRows.map((item) =>
+                                item.id === row.id ? { ...item, tagZh: e.target.value } : item,
+                              ),
+                            )
+                          }
+                          placeholder="中文标签（如：本人）"
+                          aria-label="中文标签"
+                          className="min-w-0 rounded-xl border border-[var(--color-line)] bg-white px-2.5 py-1.5 text-xs outline-none focus:border-[var(--color-rose)]"
+                        />
+                        <input
+                          type="text"
+                          maxLength={16}
+                          value={row.tagEn}
+                          onChange={(e) =>
+                            syncTagRows(
+                              tagRows.map((item) =>
+                                item.id === row.id ? { ...item, tagEn: e.target.value } : item,
+                              ),
+                            )
+                          }
+                          placeholder="EN（可选）"
+                          aria-label="英文标签"
+                          className="min-w-0 rounded-xl border border-[var(--color-line)] bg-white px-2.5 py-1.5 text-xs outline-none focus:border-[var(--color-rose)]"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => syncTagRows(tagRows.filter((item) => item.id !== row.id))}
+                          aria-label="删除该玩家标签"
+                          title="删除"
+                          className="inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center self-center rounded-xl text-[var(--color-ink-mute)] transition-colors hover:bg-[#fdecef] hover:text-[#c93f62]"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                      {(isDup || (row.name.trim() && previewLabel)) && (
+                        <div className="flex flex-wrap items-center justify-between gap-2 px-0.5 text-[11px]">
+                          {isDup ? (
+                            <span className="text-[#c93f62]">昵称与上方重复，保存时将保留前一条</span>
+                          ) : (
+                            <span className="inline-flex items-center gap-1.5 rounded-full border border-[var(--color-line)] bg-white/90 py-1 pl-2.5 pr-1.5 text-[11px] font-medium text-[var(--color-ink)]">
+                              <bdi>{row.name.trim()}</bdi>
+                              <LeaderboardPlayerTagBadge
+                                tag={{ label: previewLabel, isOfficial }}
+                              />
+                            </span>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
         </section>
       </div>
 

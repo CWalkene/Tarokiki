@@ -12,6 +12,7 @@ import { isJsonResponse } from './http';
 export type {
   AnnouncementTone,
   HolidayOverrideMode,
+  LeaderboardPlayerTag,
   LeaderboardServiceMode,
   ManagedToolId,
   SiteAnnouncementConfig,
@@ -24,6 +25,7 @@ export type {
 export {
   DEFAULT_SITE_CONFIG,
   MANAGED_TOOL_IDS,
+  MAX_LEADERBOARD_PLAYER_TAGS,
   NEW_YEAR_SHOW_MIN_LEAD_MS,
   computeNextMinuteTriggerMs,
   sanitizeSiteConfig,

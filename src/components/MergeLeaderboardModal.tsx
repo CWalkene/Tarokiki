@@ -7,6 +7,16 @@ import {
   useModalDialogSync,
 } from '../hooks/useOverlay';
 import {
+  LEADERBOARD_FEATURED_BADGE_CLASS,
+  LEADERBOARD_PLAYER_TAG_BADGE_CLASS,
+  LEADERBOARD_SELF_BADGE_CLASS,
+  buildPlayerTagMap,
+  getExternalPinnedRowClass,
+  getLeaderboardRowClass,
+  type ResolvedLeaderboardPlayerTag,
+} from '../utils/leaderboardShared';
+import { useSiteConfig } from '../utils/siteConfig';
+import {
   MAX_PLAYER_NAME_LENGTH,
   formatLeaderboardRank,
   getDevLeaderboardMode,
@@ -46,6 +56,18 @@ export function getPlayerNameErrorText(
   }
 }
 
+export const LeaderboardPlayerTagBadge: React.FC<{
+  tag: ResolvedLeaderboardPlayerTag;
+}> = ({ tag }) => (
+  <span
+    className={
+      tag.isOfficial ? LEADERBOARD_FEATURED_BADGE_CLASS : LEADERBOARD_PLAYER_TAG_BADGE_CLASS
+    }
+  >
+    {tag.label}
+  </span>
+);
+
 interface LeaderboardPanelProps {
   status: LeaderboardViewStatus;
   entries: LeaderboardEntry[];
@@ -69,7 +91,8 @@ const LeaderboardPanelInner: React.FC<LeaderboardPanelProps> = ({
   readOnlyNotice,
   className = '',
 }) => {
-  const { t } = useLocale();
+  const { locale, t } = useLocale();
+  const siteConfig = useSiteConfig();
   const nameInputId = useId();
   const nameErrorId = useId();
   const [editing, setEditing] = useState(false);
@@ -92,12 +115,17 @@ const LeaderboardPanelInner: React.FC<LeaderboardPanelProps> = ({
   }, [playerName]);
 
   const playerKey = useMemo(() => normalizePlayerKey(playerName), [playerName]);
+  const playerTagMap = useMemo(
+    () => buildPlayerTagMap(siteConfig.leaderboard.playerTags, locale),
+    [locale, siteConfig.leaderboard.playerTags],
+  );
 
   const { renderedEntries, inPreviewList } = useMemo(() => {
     let foundSelf = false;
     const items = entries.map((entry, idx) => {
       const key = normalizePlayerKey(entry.displayName);
       const isSelf = Boolean(playerKey) && key === playerKey;
+      const playerTag = playerTagMap.get(key) ?? null;
       if (isSelf) foundSelf = true;
       const rank = idx + 1;
       return {
@@ -105,10 +133,11 @@ const LeaderboardPanelInner: React.FC<LeaderboardPanelProps> = ({
         rank,
         listKey: `${key}-${rank}`,
         isSelf,
+        playerTag,
       };
     });
     return { renderedEntries: items, inPreviewList: foundSelf };
-  }, [entries, playerKey]);
+  }, [entries, playerKey, playerTagMap]);
 
   // 仅当玩家不在前 100 列表内时，在底部独立固定展示本人站位
   const externalPinnedSelf = useMemo(
@@ -120,6 +149,9 @@ const LeaderboardPanelInner: React.FC<LeaderboardPanelProps> = ({
         : null,
     [inPreviewList, playerKey, playerStanding],
   );
+  const externalPlayerTag = externalPinnedSelf
+    ? (playerTagMap.get(normalizePlayerKey(externalPinnedSelf.displayName)) ?? null)
+    : null;
 
   const nameErrorText = getPlayerNameErrorText(nameError, t.mergeTarokiki.leaderboard);
 
@@ -281,7 +313,8 @@ const LeaderboardPanelInner: React.FC<LeaderboardPanelProps> = ({
           </div>
         ) : (
           <ol className="space-y-1.5 py-3">
-            {renderedEntries.map(({ entry, rank, listKey, isSelf }, idx) => {
+            {renderedEntries.map(({ entry, rank, listKey, isSelf, playerTag }, idx) => {
+              const isOfficial = Boolean(playerTag?.isOfficial);
               const badgeClass =
                 rank === 1
                   ? 'bg-[#fff2cf] text-[#b5741a] border-[#e6be73]/70'
@@ -298,12 +331,9 @@ const LeaderboardPanelInner: React.FC<LeaderboardPanelProps> = ({
                       ? undefined
                       : ({ '--page-rise-delay': `${40 + Math.min(idx, 12) * 45}ms` } as React.CSSProperties)
                   }
-                  className={`flex items-center gap-2.5 rounded-2xl border px-2.5 py-2 text-sm transition-colors ${
-                    isSelf
-                      ? // 双向原生 sticky 直接复用同一行，滚到原位时逐帧无缝卡回列表；6px 外圈遮住上下边缘避免圆角漏字
-                        'sticky top-1.5 bottom-1.5 z-10 border-[var(--color-rose)]/55 bg-[#fdf0f4] shadow-[0_0_0_6px_rgba(255,251,246,0.97),0_8px_18px_-14px_rgba(148,96,118,0.42)]'
-                      : 'page-rise border-transparent bg-[rgba(255,255,255,0.62)]'
-                  }`}
+                  className={`flex items-center gap-2.5 rounded-2xl border px-2.5 py-2 text-sm transition-colors ${getLeaderboardRowClass(
+                    { isSelf, isFeatured: isOfficial },
+                  )}`}
                 >
                   <span
                     className={`font-countdown-num inline-flex h-6 min-w-6 shrink-0 items-center justify-center rounded-full border px-1 text-xs font-semibold tabular-nums whitespace-nowrap ${badgeClass}`}
@@ -313,8 +343,9 @@ const LeaderboardPanelInner: React.FC<LeaderboardPanelProps> = ({
                   <bdi className="min-w-0 flex-1 truncate text-[13px] font-medium text-[var(--color-ink)]">
                     {entry.displayName}
                   </bdi>
+                  {playerTag && <LeaderboardPlayerTagBadge tag={playerTag} />}
                   {isSelf && (
-                    <span className="shrink-0 rounded-full bg-white/85 px-1.5 py-0.5 text-[10px] font-medium text-[var(--color-rose-deep)]">
+                    <span className={LEADERBOARD_SELF_BADGE_CLASS}>
                       {t.mergeTarokiki.leaderboard.youBadge}
                     </span>
                   )}
@@ -331,14 +362,17 @@ const LeaderboardPanelInner: React.FC<LeaderboardPanelProps> = ({
       {/* 玩家不在当前榜单窗口内时，固定在底部展示本人名次与分数 */}
       {externalPinnedSelf && (
         <div className="shrink-0 border-t border-[var(--color-rose)]/25 bg-[rgba(255,244,248,0.88)] px-3.5 py-2.5">
-          <div className="flex items-center gap-2.5 rounded-2xl border border-[var(--color-rose)]/50 bg-white/75 px-2.5 py-2 text-sm">
+          <div
+            className={`flex items-center gap-2.5 rounded-2xl border px-2.5 py-2 text-sm ${getExternalPinnedRowClass()}`}
+          >
             <span className="font-countdown-num inline-flex h-6 min-w-6 shrink-0 items-center justify-center rounded-full bg-[rgba(232,164,189,0.25)] px-1 text-[11px] font-semibold tabular-nums whitespace-nowrap text-[var(--color-rose-deep)]">
               {formatLeaderboardRank(externalPinnedSelf.rank)}
             </span>
             <bdi className="min-w-0 flex-1 truncate text-[13px] font-medium text-[var(--color-ink)]">
               {externalPinnedSelf.displayName}
             </bdi>
-            <span className="shrink-0 rounded-full bg-[rgba(232,164,189,0.2)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--color-rose-deep)]">
+            {externalPlayerTag && <LeaderboardPlayerTagBadge tag={externalPlayerTag} />}
+            <span className={LEADERBOARD_SELF_BADGE_CLASS}>
               {t.mergeTarokiki.leaderboard.youBadge}
             </span>
             <span className="font-countdown-num shrink-0 text-[15px] font-semibold tabular-nums text-[var(--color-rose-deep)]">

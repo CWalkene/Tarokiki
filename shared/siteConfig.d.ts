@@ -40,6 +40,12 @@ export interface SiteNewYearShowConfig {
   standbyReady: boolean;
 }
 
+export interface LeaderboardPlayerTag {
+  name: string;
+  tagZh: string;
+  tagEn: string;
+}
+
 export interface SiteConfig {
   lockdown: SiteLockdownConfig;
   announcement: SiteAnnouncementConfig;
@@ -50,6 +56,7 @@ export interface SiteConfig {
     mode: LeaderboardServiceMode;
     noticeZh: string;
     noticeEn: string;
+    playerTags: LeaderboardPlayerTag[];
   };
   newYearShow: SiteNewYearShowConfig;
   toolOrder: ManagedToolId[];
@@ -59,6 +66,7 @@ export interface SiteConfig {
 export const MANAGED_TOOL_IDS: readonly ManagedToolId[];
 export const SITE_CONFIG_KEY: string;
 export const NEW_YEAR_SHOW_MIN_LEAD_MS: number;
+export const MAX_LEADERBOARD_PLAYER_TAGS: number;
 export const DEFAULT_SITE_CONFIG: SiteConfig;
 
 export function computeNextMinuteTriggerMs(nowMs?: number, minLeadMs?: number): number;
