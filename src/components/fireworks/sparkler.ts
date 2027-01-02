@@ -1,8 +1,8 @@
 import type { SpriteRect } from './types';
 
-const TRAIL_CAP = 2048;
-const TRAIL_HOLD_SEC = 1.5;
-const TRAIL_LIFE_SEC = 3.6;
+const TRAIL_CAP = 4096;
+const TRAIL_HOLD_SEC = 2.4;
+const TRAIL_LIFE_SEC = 5.6;
 const TRAIL_BUCKETS = 6;
 const MIN_POINT_DIST_SQ = 4 * 4;
 
