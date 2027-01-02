@@ -31,13 +31,13 @@ a.arc-game:hover { transform: translateY(-3px); border-color: var(--color-rose);
 .arc-panel { padding: 28px 20px; }
 .arc-panel small, .arc-row time { color: #776080; font-size: 12px; }
 .arc-sticker { text-align: center; font-size: 12px; }
-.arc-sticker > div, .arc-medal {
+.arc-sticker > .arc-thumb, .arc-medal {
   display: grid; place-items: center; flex-shrink: 0; border-radius: 50%; border: 1px dashed #d4b8cb;
   background: #f9eff5; color: #a87d98; width: 46px; height: 46px;
 }
-.arc-sticker > div { width: 64px; height: 64px; margin: 0 auto 10px; box-shadow: 0 0 0 4px #fffa; }
-.arc-sticker:nth-child(3n+2) > div { background: #f0ebfb; }
-.arc-sticker:nth-child(3n) > div { background: #fff1e0; }
+.arc-sticker > .arc-thumb { width: 64px; height: 64px; margin: 0 auto 10px; box-shadow: 0 0 0 4px #fffa; }
+.arc-sticker:nth-child(3n+2) > .arc-thumb { background: #f0ebfb; }
+.arc-sticker:nth-child(3n) > .arc-thumb { background: #fff1e0; }
 .arc-sticker img { width: 100%; height: 100%; object-fit: cover; border-radius: 50%; }
 .arc-medal[data-open=true] { background: #ffedc8; border-color: #dbb977; color: #be7717; }
 .arc-row { display: grid; grid-template-columns: 1fr 1fr auto; align-items: center; gap: 6px; padding: 12px 0; border-top: 1px dashed #e4d3df; font-size: 14px; }
@@ -64,3 +64,38 @@ a.arc-game:hover { transform: translateY(-3px); border-color: var(--color-rose);
   main:has(.arc-page) ~ footer .font-handwriting-cn,
   body:has(.arc-page) footer .font-handwriting-cn { white-space: normal; font-size: 1.45rem; }
 }
+
+.arc-item:enabled { cursor: zoom-in; }
+.arc-item:disabled { cursor: default; opacity: 1; }
+.arc-item:focus-visible, .arc-viewer button:focus-visible { outline: 2px solid #aa5678; outline-offset: 3px; }
+.arc-thumb { position: relative; }
+.arc-thumb img + svg {
+  position: absolute; right: -3px; bottom: -1px; background: white; color: #994463;
+  border-radius: 50%; padding: 2px; box-shadow: 0 1px 5px #53234133;
+}
+.arc-item:enabled:hover .arc-thumb, .arc-item:enabled:hover .arc-medal { box-shadow: 0 0 0 4px #edbdd080; }
+html:has(.arc-viewer[open]) { overflow: hidden; }
+.arc-viewer {
+  margin: auto; width: min(390px, 92vw); max-height: 92dvh; padding: 0;
+  background: linear-gradient(150deg,#fffdfa,#fff2f5 65%,#f3edfb);
+  color: var(--color-ink); border: 1px solid white; border-radius: 28px;
+  box-shadow: 0 20px 70px #38203740; text-align: center;
+}
+.arc-viewer::backdrop { background: #291a34a6; backdrop-filter: blur(6px); }
+.arc-viewer > div { position: relative; padding: 52px 20px 28px; }
+.arc-viewer button {
+  position: absolute; right: 9px; top: 8px; width: 42px; height: 42px;
+  display: grid; place-items: center; cursor: pointer; border-radius: 50%; color: #924765;
+}
+.arc-viewer button:hover { background: #f7dce5; }
+.arc-viewer img, .arc-emblem {
+  width: min(100%, 300px, 52dvh); aspect-ratio: 1; object-fit: contain; margin: 0 auto 20px;
+}
+.arc-viewer img { border-radius: 16px; }
+.arc-emblem {
+  display: grid; place-items: center; color: #a96820; width: min(72%, 208px, 45dvh);
+  background: radial-gradient(circle at 34% 26%,#fffdf4,#ffdf9c); border-radius: 50%;
+  border: 5px double #dbad64; outline: 1px dashed #da9e6d; outline-offset: 5px;
+}
+.arc-emblem svg { width: 52%; height: 52%; }
+.arc-viewer p { margin-top: 6px; font-size: 14px; color: #865572; }

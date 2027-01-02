@@ -1,6 +1,6 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Album, ArrowUpRight, Award, History, LockKeyhole, Star, Ticket } from 'lucide-react';
+import { Album, ArrowUpRight, Award, History, LockKeyhole, Star, Ticket, Trophy, Flag, Orbit, FerrisWheel, X, ZoomIn, type LucideIcon } from 'lucide-react';
 import { StarSparkle } from '../components/EditorialOrnaments';
 import { ToolCardBackdrop, getToolCardTheme } from '../components/ToolCardBackdrop';
 import { loadBestScore } from '../components/merge/prefs';
@@ -54,6 +54,12 @@ export function GamesPage() {
   const config = useSiteConfig();
   const admin = useAdminSessionVerified();
   const [tab, select] = useState(0);
+  const viewer = useRef<HTMLDialogElement>(null);
+  const [detail, setDetail] = useState<{ title: string; hint: string; image?: string; icon?: LucideIcon }>();
+  const enlarge = (item: NonNullable<typeof detail>) => {
+    setDetail(item);
+    viewer.current?.showModal();
+  };
   const [{ merge, pinball, times, rounds }, update] = useState(snapshot);
   useEffect(() => {
     const refresh = () => update(snapshot());
@@ -65,31 +71,47 @@ export function GamesPage() {
   const names = { merge: t.tools.cards.mergeTarokiki, sweeper: t.tools.cards.phoebeSweeper, pinball: t.tools.cards.phoebePinball };
   const cleared = Object.keys(times).length;
   const scores = (value: number) => value ? value.toLocaleString() + tr(' 分',' pts') : '—';
+  const levelCount = SWEEPER_DIFFICULTIES.length;
+  const scoreStickers = (best: number, goals: readonly number[], art: readonly number[]) =>
+    goals.map((goal, i) => ({ image: portrait(art[i]), hint: scores(goal), open: best >= goal }));
   const games = [
-    { id: 'merge-tarokiki', key: 'merge', best: scores(merge) },
-    { id: 'phoebe-sweeper', key: 'sweeper', best: cleared + tr(' / 3 难度通关',' / 3 cleared') },
-    { id: 'phoebe-pinball', key: 'pinball', best: scores(pinball) },
+    {
+      id: 'merge-tarokiki', key: 'merge', best: scores(merge),
+      stickers: scoreStickers(merge, mergeGoals, [1, 2, 3]),
+    },
+    {
+      id: 'phoebe-sweeper', key: 'sweeper',
+      best: cleared + ' / ' + levelCount + tr(' 难度通关',' cleared'),
+      stickers: SWEEPER_DIFFICULTIES.map(({id}) => ({
+        image: portrait({ easy: 4, medium: 5, hard: 6 }[id]),
+        hint: levels[id] + ' ≤ ' + timeGoals[id] + tr(' 秒','s'),
+        open: (times[id] ?? Infinity) <= timeGoals[id],
+      })),
+    },
+    {
+      id: 'phoebe-pinball', key: 'pinball', best: scores(pinball),
+      stickers: scoreStickers(pinball, pinballGoals, [7, 8, 9]),
+    },
   ] as const;
   const visible = games.filter(g => config.tools[g.id]?.visible !== false).sort((a,b) =>
     Number(!!config.tools[b.id]?.pinned) - Number(!!config.tools[a.id]?.pinned) ||
     config.toolOrder.indexOf(a.id) - config.toolOrder.indexOf(b.id));
-  const stickers = [
-    ...mergeGoals.map((goal,i) => ({ n: i+1, game: names.merge.title, hint: scores(goal), open: merge >= goal })),
-    ...SWEEPER_DIFFICULTIES.map(({id},i) => ({ n: i+4, game: names.sweeper.title, hint: levels[id] + ' ≤ ' + timeGoals[id] + tr(' 秒','s'), open: (times[id] ?? Infinity) <= timeGoals[id] })),
-    ...pinballGoals.map((goal,i) => ({ n: i+7, game: names.pinball.title, hint: scores(goal), open: pinball >= goal })),
-  ];
+  const albums = games.filter(game => game.stickers.length > 0);
+  const stickers = albums.flatMap(({key, stickers}) =>
+    stickers.map(sticker => ({ ...sticker, game: names[key].title, key: key + ':' + sticker.image })),
+  );
   const collected = stickers.filter(s => s.open).length;
   const badges = [
-    [tr('初次入园','First visit'), tr('获得第一枚贴纸','Collect one sticker'), collected > 0],
-    [tr('芋圆满杯','Full cup'), names.merge.title + ' · ' + scores(mergeGoals[1]), merge >= mergeGoals[1]],
-    [tr('步步为营','Clear path'), tr('扫雷三个难度全部通关','Clear all three sweeper levels'), cleared === 3],
-    [tr('弹无虚发','On target'), names.pinball.title + ' · ' + scores(pinballGoals[1]), pinball >= pinballGoals[1]],
-    [tr('全园畅玩','All aboard'), tr('每款游戏各收集至少一枚贴纸','Collect a sticker in each game'), merge >= mergeGoals[0] && pinball >= pinballGoals[0] && stickers.slice(3, 6).some(s => s.open)],
-    [tr('圆满收官','Complete set'), tr('集齐九枚贴纸','Collect all nine stickers'), collected === 9],
+    [tr('初次入园','First visit'), tr('获得第一枚贴纸','Collect one sticker'), collected > 0, Ticket],
+    [tr('芋圆满杯','Full cup'), names.merge.title + ' · ' + scores(mergeGoals[1]), merge >= mergeGoals[1], Trophy],
+    [tr('步步为营','Clear path'), tr('通关扫雷所有难度','Clear all sweeper levels'), cleared === levelCount, Flag],
+    [tr('弹无虚发','On target'), names.pinball.title + ' · ' + scores(pinballGoals[1]), pinball >= pinballGoals[1], Orbit],
+    [tr('全园畅玩','All aboard'), tr('每款游戏各收集至少一枚贴纸','Collect a sticker in each game'), albums.length > 0 && albums.every(game => game.stickers.some(s => s.open)), FerrisWheel],
+    [tr('圆满收官','Complete set'), tr('集齐全部贴纸','Collect all stickers'), collected > 0 && collected === stickers.length, Star],
   ] as const;
   const sections = [
-    [Album, tr('图鉴','Album'), collected + '/9'],
-    [Award, tr('成就','Awards'), badges.filter(b => b[2]).length + '/6'],
+    [Album, tr('图鉴','Album'), collected + '/' + stickers.length],
+    [Award, tr('成就','Awards'), badges.filter(b => b[2]).length + '/' + badges.length],
     [History, tr('游戏记录','History'), rounds.length],
   ] as const;
   return (
@@ -98,7 +120,7 @@ export function GamesPage() {
         <div className="relative z-10">
           <p className="eyebrow inline-flex items-center gap-2"><StarSparkle size={12} /> TAROKIKI · ARCADE</p>
           <h1 className="font-display page-title mt-3 text-4xl font-medium md:text-6xl">{tr('Kiki 游乐园','Kiki Arcade')}</h1>
-          <p className="mt-4 text-sm text-[var(--color-ink-soft)]">{tr('收集九枚芋圆贴纸，留住每一次新纪录。','Collect nine stickers and keep your personal bests.')}</p>
+          <p className="mt-4 text-sm text-[var(--color-ink-soft)]">{tr('收集芋圆贴纸，留住每一次新纪录。','Collect stickers and keep your personal bests.')}</p>
         </div>
         <Wheel />
         <div className="arc-stub" aria-hidden="true"><Ticket size={21}/><span className="font-script">Admit One</span><i /></div>
@@ -133,17 +155,22 @@ export function GamesPage() {
             </button>)}
         </div>
         <div className="arc-panel" aria-label={sections[tab][1]} role="region">
-          {tab === 0 && <div className="grid grid-cols-3 gap-x-2 gap-y-5 lg:grid-cols-9">
-            {stickers.map(({n,game,hint,open}) => <div key={n} className="arc-sticker">
-              <div>{open ? <img src={portrait(n)} alt={tr('已解锁','Unlocked')} /> : <LockKeyhole size={17} aria-label={tr('未解锁','Locked')} />}</div>
-              <p>{game}</p><small>{hint}</small>
-            </div>)}
+          {tab === 0 && <div className="grid grid-cols-3 gap-x-2 gap-y-5 lg:grid-cols-[repeat(auto-fit,minmax(96px,1fr))]">
+            {stickers.map(({key,image,game,hint,open}) => <button key={key} className="arc-sticker arc-item" type="button"
+              disabled={!open} aria-haspopup={open ? 'dialog' : undefined}
+              onClick={() => enlarge({title:game,hint,image})}>
+              <span className="arc-thumb">{open ? <><img src={image} alt={tr('已解锁','Unlocked')} /><ZoomIn size={18} aria-label={tr('放大查看','Enlarge')} /></> : <LockKeyhole size={17} aria-label={tr('未解锁','Locked')} />}</span>
+              <span className="block">{game}</span><small>{hint}</small>
+            </button>)}
           </div>}
           {tab === 1 && <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
-            {badges.map(([label,hint,open]) => <div className="flex items-center gap-3" key={label}>
-              <span className="arc-medal" data-open={open}>{open ? <Star size={19} fill="currentColor" aria-label={tr('已达成','Earned')} /> : <LockKeyhole size={16} aria-label={tr('未达成','Locked')} />}</span>
-              <div><h3 className="font-medium">{label}</h3><small>{hint}</small></div>
-            </div>)}
+            {badges.map(([label,hint,open,Icon]) => <button type="button" className="arc-item flex items-center gap-3 text-left" key={label}
+              disabled={!open} aria-haspopup={open ? 'dialog' : undefined}
+              onClick={() => enlarge({title:label,hint,icon:Icon})}>
+              <span className="arc-medal" data-open={open}>{open ? <Icon size={21} aria-label={tr('已达成','Earned')} /> : <LockKeyhole size={16} aria-label={tr('未达成','Locked')} />}</span>
+              <span><span className="block font-medium">{label}</span><small>{hint}</small></span>
+              {open && <ZoomIn className="ml-auto shrink-0" size={16} aria-label={tr('放大查看','Enlarge')} />}
+            </button>)}
           </div>}
           {tab === 2 && <>
             <p className="mb-3 text-sm">{tr('扫雷最佳用时','Sweeper best times')} · {SWEEPER_DIFFICULTIES.map(({id}) => levels[id] + ' ' + (times[id] == null ? '—' : times[id] + 's')).join(' / ')}</p>
@@ -156,6 +183,17 @@ export function GamesPage() {
           </>}
         </div>
       </section>
+      <dialog ref={viewer} className="arc-viewer" aria-labelledby="arc-title" aria-describedby="arc-hint"
+        onClick={e => { if (e.target === e.currentTarget) e.currentTarget.close(); }}
+        onClose={() => setDetail(undefined)}>
+        <div>
+          <button type="button" aria-label={tr('关闭','Close')} onClick={() => viewer.current?.close()}><X size={21}/></button>
+          {detail?.image && <img src={detail.image} alt={detail.title} />}
+          {detail?.icon && <span className="arc-emblem"><detail.icon strokeWidth={1.4} /></span>}
+          <h2 id="arc-title" className="font-display text-2xl">{detail?.title}</h2>
+          <p id="arc-hint">{detail?.hint}</p>
+        </div>
+      </dialog>
       <p className="mt-4 text-center text-xs text-[var(--color-ink-soft)]">{tr(
         '按本机最佳成绩解锁，扫雷需在限时内通关。仅在此浏览器保存最近 ' + historyLimit + ' 局结算记录。',
         'Use personal bests and timed sweeper clears to unlock stickers. The last ' + historyLimit + ' completed rounds are saved in this browser.'
