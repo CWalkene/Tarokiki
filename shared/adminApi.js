@@ -12,6 +12,7 @@ import {
 } from './playerNameGuard.js';
 import { matchBannedWordsServer, normalizeForServerWordFilter } from './serverWordFilter.js';
 import {
+  DEFAULT_SITE_CONFIG,
   SITE_CONFIG_KEY,
   computeNextMinuteTriggerMs,
   sanitizeSiteConfig,
@@ -1173,7 +1174,67 @@ async function handleSiteConfigSave(config, body) {
   return jsonResponse({ error: 'config-conflict' }, 409);
 }
 
+const NEW_YEAR_SHOW_RPC_RETRY_MS = 60_000;
+let newYearShowRpcMissingUntil = 0;
+
 async function handleNewYearShowAction(config, mode, body = null) {
+  const serverNowMs = Date.now();
+  const desiredTriggerAtMs =
+    mode === 'triggerNextMinute' ? computeNextMinuteTriggerMs(serverNowMs) : null;
+  const desiredStandbyReady = mode === 'setStandbyReady' ? Boolean(body?.ready) : false;
+
+  // 优先走单次原子 RPC（1 次 PG 往返，无乐观锁重试）；旧库未执行迁移时静默回退至两步读写
+  if (Date.now() >= newYearShowRpcMissingUntil) {
+    const rpcRes = await supabaseFetch(config, '/rest/v1/rpc/admin_update_new_year_show', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        p_config_key: SITE_CONFIG_KEY,
+        p_mode: mode,
+        p_trigger_at_ms: desiredTriggerAtMs,
+        p_standby_ready: desiredStandbyReady,
+        p_server_now_ms: serverNowMs,
+        p_default_config: DEFAULT_SITE_CONFIG,
+      }),
+    });
+
+    if (rpcRes.ok) {
+      const rpcRows = await readJsonSafe(rpcRes);
+      const row = Array.isArray(rpcRows) ? rpcRows[0] : rpcRows;
+      if (row && typeof row === 'object' && 'value' in row) {
+        const finalConfig = sanitizeSiteConfig(row.value);
+        updateNewYearShowCache(finalConfig.newYearShow);
+        const finalTriggerAtMs = finalConfig.newYearShow.triggerAtMs;
+        return jsonResponse(
+          {
+            config: finalConfig,
+            updatedAt: row.updated_at ? String(row.updated_at) : new Date(serverNowMs).toISOString(),
+            serverNowMs,
+            leadMs: finalTriggerAtMs !== null ? Math.max(0, finalTriggerAtMs - serverNowMs) : null,
+          },
+          200,
+        );
+      }
+      throw new Error('Supabase admin_update_new_year_show RPC returned invalid payload');
+    }
+
+    const rpcErr = await readJsonSafe(rpcRes);
+    const rpcMsg = String(rpcErr?.message ?? '');
+    if (rpcMsg.includes('SHOW_ALREADY_ACTIVE')) {
+      return jsonResponse({ error: 'show-already-active' }, 409);
+    }
+    if (isMissingTableError(rpcRes.status, rpcErr)) {
+      return jsonResponse({ error: 'table-missing', table: 'site_config' }, 503);
+    }
+    if (isMissingFunctionError(rpcRes.status, rpcErr)) {
+      newYearShowRpcMissingUntil = Date.now() + NEW_YEAR_SHOW_RPC_RETRY_MS;
+    } else {
+      throw new Error(
+        `Supabase admin_update_new_year_show RPC failed: ${rpcRes.status} ${rpcErr?.code ?? ''}`.trim(),
+      );
+    }
+  }
+
   for (let attempt = 0; attempt < MAX_SITE_CONFIG_RETRIES; attempt += 1) {
     const latest = await fetchSiteConfigFromDb(config);
     if (!latest.tableReady) {
@@ -1182,11 +1243,11 @@ async function handleNewYearShowAction(config, mode, body = null) {
     if (mode === 'setStandbyReady' && latest.config.newYearShow?.triggerAtMs !== null) {
       return jsonResponse({ error: 'show-already-active' }, 409);
     }
-    const serverNowMs = Date.now();
+    const attemptNowMs = Date.now();
     const prevRunId = latest.config.newYearShow?.runId ?? 0;
-    const nextRunId = Math.max(prevRunId + 1, serverNowMs);
+    const nextRunId = Math.max(prevRunId + 1, attemptNowMs);
     const nextTriggerAtMs =
-      mode === 'triggerNextMinute' ? computeNextMinuteTriggerMs(serverNowMs) : null;
+      mode === 'triggerNextMinute' ? computeNextMinuteTriggerMs(attemptNowMs) : null;
     const nextStandbyReady = mode === 'setStandbyReady' ? Boolean(body?.ready) : false;
     const nextConfig = sanitizeSiteConfig({
       ...latest.config,
@@ -1206,8 +1267,8 @@ async function handleNewYearShowAction(config, mode, body = null) {
         {
           config: saved.config,
           updatedAt: saved.updatedAt,
-          serverNowMs,
-          leadMs: nextTriggerAtMs !== null ? Math.max(0, nextTriggerAtMs - serverNowMs) : null,
+          serverNowMs: attemptNowMs,
+          leadMs: nextTriggerAtMs !== null ? Math.max(0, nextTriggerAtMs - attemptNowMs) : null,
         },
         200,
       );

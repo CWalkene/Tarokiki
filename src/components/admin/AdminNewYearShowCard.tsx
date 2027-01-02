@@ -24,7 +24,6 @@ interface AdminNewYearShowCardProps {
   tableReady: boolean;
   serverTimeOffsetMs?: number | null;
   onNotify: (type: 'success' | 'error', text: string) => void;
-  onRefreshStatus: () => void;
   onUnauthorized?: (message?: string) => void;
 }
 
@@ -59,7 +58,6 @@ export const AdminNewYearShowCard: React.FC<AdminNewYearShowCardProps> = ({
   tableReady,
   serverTimeOffsetMs,
   onNotify,
-  onRefreshStatus,
   onUnauthorized,
 }) => {
   const siteConfig = useSiteConfig();
@@ -181,7 +179,6 @@ export const AdminNewYearShowCard: React.FC<AdminNewYearShowCardProps> = ({
           ? '已切换至预备文案，在线页面将在几秒内更新'
           : '已取消预备，在线页面将恢复默认待命文案',
       );
-      onRefreshStatus();
     } catch (err) {
       if (err instanceof AdminApiError && err.status === 401) {
         onUnauthorized?.(formatAdminError(err));
@@ -222,7 +219,6 @@ export const AdminNewYearShowCard: React.FC<AdminNewYearShowCardProps> = ({
             : '已完全重置，在线页面将在几秒内恢复待命态',
         );
       }
-      onRefreshStatus();
     } catch (err) {
       if (err instanceof AdminApiError && err.status === 401) {
         onUnauthorized?.(formatAdminError(err));

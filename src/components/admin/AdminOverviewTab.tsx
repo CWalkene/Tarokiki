@@ -335,7 +335,6 @@ export const AdminOverviewTab: React.FC<AdminOverviewTabProps> = ({
         tableReady={sc?.ready ?? true}
         serverTimeOffsetMs={audit.timeOk ? audit.timeOffsetMs : null}
         onNotify={onNotify}
-        onRefreshStatus={onRefreshStatus}
         onUnauthorized={onUnauthorized}
       />
 

@@ -13,6 +13,9 @@
 --   3. scripts/pinball-migration.sql
 --      菲比弹球排行榜表、提交/改名 RPC 及升级版 admin_get_status（依赖 01，存量库也可直接单独执行）
 --
+--   4. scripts/ny-show-rpc-migration.sql
+--      后台遥控状态单次原子更新 RPC（依赖 01，存量库可直接单独执行）
+--
 -- EdgeOne Makers PostgreSQL 绑定项目时推荐变量前缀：TAROKIKI_PG
 -- 平台会自动注入：TAROKIKI_PG_URL、TAROKIKI_PG_PUBLISHABLE_KEY、TAROKIKI_PG_SECRET_KEY
 -- 另需在项目环境变量中配置管理口令：ADMIN_TOKEN=<强随机口令，建议 24 位以上>
